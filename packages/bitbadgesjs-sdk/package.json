@@ -70,6 +70,26 @@
     "./builder/spec": {
       "import": "./dist/esm/builder/spec/index.js",
       "require": "./dist/cjs/builder/spec/index.js"
+    },
+    "./builder/codemode": {
+      "import": "./dist/esm/builder/codemode/index.js",
+      "require": "./dist/cjs/builder/codemode/index.js"
+    },
+    "./bb402": {
+      "import": "./dist/esm/bb402/index.js",
+      "require": "./dist/cjs/bb402/index.js"
+    },
+    "./builder/evals": {
+      "import": "./dist/esm/builder/evals/index.js",
+      "require": "./dist/cjs/builder/evals/index.js"
+    },
+    "./builder/signers": {
+      "import": "./dist/esm/builder/signers/index.js",
+      "require": "./dist/cjs/builder/signers/index.js"
+    },
+    "./builder/corpus": {
+      "import": "./dist/esm/builder/corpus/index.js",
+      "require": "./dist/cjs/builder/corpus/index.js"
     }
   },
   "bin": {
@@ -109,6 +129,21 @@
       ],
       "builder/spec": [
         "./dist/esm/builder/spec/index.d.ts"
+      ],
+      "builder/codemode": [
+        "./dist/esm/builder/codemode/index.d.ts"
+      ],
+      "bb402": [
+        "./dist/esm/bb402/index.d.ts"
+      ],
+      "builder/evals": [
+        "./dist/esm/builder/evals/index.d.ts"
+      ],
+      "builder/signers": [
+        "./dist/esm/builder/signers/index.d.ts"
+      ],
+      "builder/corpus": [
+        "./dist/esm/builder/corpus/index.d.ts"
       ]
     }
   },

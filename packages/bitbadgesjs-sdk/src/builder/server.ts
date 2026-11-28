@@ -30,6 +30,15 @@ import {
   verifyStandardsDeterministic,
   analyzeSimulationDiff
 } from './spec/index.js';
+import {
+  generateCodeModeDts,
+  searchCodeModeApi,
+  runBitBadgesScript
+} from './codemode/index.js';
+import {
+  findSimilarCollections,
+  DEFAULT_VERIFIED_CORPUS
+} from './corpus/index.js';
 
 /** Tools that rely on local CLI/filesystem/keyring/lifecycle binaries and are excluded in remote HTTP mode. */
 export const LOCAL_ONLY_MCP_TOOLS = new Set<string>([
@@ -48,8 +57,16 @@ export function inferToolAnnotations(toolName: string): {
   idempotentHint: boolean;
   openWorldHint: boolean;
 } {
+  if (toolName === 'run_bitbadges_script' || toolName === 'search_api' || toolName === 'describe_sdk' || toolName === 'find_similar_collections') {
+    return {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false
+    };
+  }
   const isRead =
-    /^(list_|get_|query_|search|lookup_|validate_|verify_|review_|audit_|analyze_|explain_|convert_|derive_|compute_|fetch_|diagnose_|simulate_|compile_|decompile_|diff_compile_)/.test(
+    /^(list_|get_|query_|search|lookup_|validate_|verify_|review_|audit_|analyze_|explain_|convert_|derive_|compute_|fetch_|diagnose_|simulate_|compile_|decompile_|diff_compile_|describe_|find_)/.test(
       toolName
     );
   const isDestructive = /^(reset_|remove_|delete_)/.test(toolName);
@@ -228,6 +245,60 @@ export function createServer(options: CreateServerOptions = {}): Server {
         description: 'Compute structured before/after semantic state diff, frozen permissions, and retained-power risks',
         inputSchema: { type: 'object', properties: { transaction: { type: 'object' }, existingCollection: { type: 'object' }, rawSimulation: { type: 'object' } }, required: ['transaction'] },
         annotations: inferToolAnnotations('simulate_transaction_diff')
+      },
+      {
+        name: 'search_api',
+        description: 'Search the BitBadges Code Mode bb.* SDK symbols and MCP tool catalog by keyword',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: 'Keyword or capability query' },
+            limit: { type: 'number', description: 'Maximum results per category (default 10)' }
+          },
+          required: ['query']
+        },
+        annotations: inferToolAnnotations('search_api')
+      },
+      {
+        name: 'describe_sdk',
+        description: 'Return compact TypeScript .d.ts declarations for the sandboxed Code Mode bb namespace',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            symbol: { type: 'string', description: 'Optional symbol/topic filter' }
+          }
+        },
+        annotations: inferToolAnnotations('describe_sdk')
+      },
+      {
+        name: 'run_bitbadges_script',
+        description: 'Execute a deterministic JavaScript snippet in a hardened Node VM sandbox exposing only the pure bb namespace',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            code: { type: 'string', description: 'JavaScript code to execute (<= 32 KiB)' },
+            timeoutMs: { type: 'number', description: 'Execution timeout in ms (default 1500, max 10000)' },
+            maxOutputBytes: { type: 'number', description: 'Output JSON cap in bytes (default 65536)' },
+            corpus: { type: 'array', description: 'Optional collection JSON array for bb.findSimilarCollections' }
+          },
+          required: ['code']
+        },
+        annotations: inferToolAnnotations('run_bitbadges_script')
+      },
+      {
+        name: 'find_similar_collections',
+        description: 'Rank verified-only collections from an audited corpus and return token-budgeted decompiled BitBadgesSpec v1 snippets',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            query: { description: 'Text string or structured capability query object' },
+            corpus: { type: 'array', description: 'Optional live collection JSON array (defaults to audited built-in reference corpus)' },
+            maxTokens: { type: 'number', description: 'Token budget for returned snippets (default 1500)' },
+            limit: { type: 'number', description: 'Max number of matches to return (default 5)' }
+          },
+          required: ['query']
+        },
+        annotations: inferToolAnnotations('find_similar_collections')
       }
     ];
     return { tools: [...baseTools, ...specTools] };
@@ -285,6 +356,38 @@ export function createServer(options: CreateServerOptions = {}): Server {
     if (name === 'simulate_transaction_diff') {
       const diff = analyzeSimulationDiff((args as any)?.transaction, (args as any)?.existingCollection, (args as any)?.rawSimulation);
       return { content: [{ type: 'text', text: JSON.stringify(diff, null, 2) }], structuredContent: diff as any };
+    }
+    if (name === 'search_api') {
+      const visibleTools = listTools(options.toolsets)
+        .filter((t) => mode === 'local' || !LOCAL_ONLY_MCP_TOOLS.has(t.name))
+        .map((t) => ({ name: t.name, description: t.description }));
+      const res = searchCodeModeApi(String((args as any)?.query ?? ''), visibleTools, (args as any)?.limit);
+      return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }], structuredContent: res as any };
+    }
+    if (name === 'describe_sdk') {
+      const dts = generateCodeModeDts(typeof (args as any)?.symbol === 'string' ? (args as any).symbol : undefined);
+      const payload = { dts, bytes: Buffer.byteLength(dts, 'utf8') };
+      return { content: [{ type: 'text', text: dts }], structuredContent: payload };
+    }
+    if (name === 'run_bitbadges_script') {
+      const res = runBitBadgesScript((args as any)?.code, {
+        timeoutMs: typeof (args as any)?.timeoutMs === 'number' ? (args as any).timeoutMs : undefined,
+        maxOutputBytes: typeof (args as any)?.maxOutputBytes === 'number' ? (args as any).maxOutputBytes : undefined,
+        corpus: Array.isArray((args as any)?.corpus) ? (args as any).corpus : undefined
+      });
+      return {
+        ...(res.ok ? {} : { isError: true }),
+        content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+        structuredContent: res as any
+      };
+    }
+    if (name === 'find_similar_collections') {
+      const corpus = Array.isArray((args as any)?.corpus) ? (args as any).corpus : DEFAULT_VERIFIED_CORPUS;
+      const res = findSimilarCollections((args as any)?.query ?? '', corpus, {
+        maxTokens: typeof (args as any)?.maxTokens === 'number' ? (args as any).maxTokens : undefined,
+        limit: typeof (args as any)?.limit === 'number' ? (args as any).limit : undefined
+      });
+      return { content: [{ type: 'text', text: JSON.stringify(res, null, 2) }], structuredContent: res as any };
     }
 
     const { text, result, isError, error } = await callTool(name, args);
