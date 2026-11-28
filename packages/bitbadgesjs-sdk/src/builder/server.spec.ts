@@ -10,7 +10,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createServer, getServerInstructions, getBuilderPackageVersion } from './server.js';
+import {
+  createServer,
+  getServerInstructions,
+  getBuilderPackageVersion,
+  LOCAL_ONLY_MCP_TOOLS,
+  inferToolAnnotations,
+  getWorkflowPrompts
+} from './server.js';
 import { handleBuilderCliArgs } from './index.js';
 import { listTools, callTool, toolRegistry, getToolToolsets, MCP_TOOLSET_NAMES } from './tools/registry.js';
 
@@ -168,6 +175,18 @@ describe('MCP server ergonomics (BB-313)', () => {
       if (saved === undefined) delete process.env.BITBADGES_MCP_TOOLSETS;
       else process.env.BITBADGES_MCP_TOOLSETS = saved;
     }
+  });
+
+  it('supports remote mode instructions, local-only tool exclusion, annotations, and 8 MCP prompts (BB-361, BB-369)', () => {
+    expect(getServerInstructions('remote')).toContain('REMOTE HTTP MODE');
+    expect(LOCAL_ONLY_MCP_TOOLS.has('run_lifecycle')).toBe(true);
+    expect(inferToolAnnotations('compile_spec').readOnlyHint).toBe(true);
+    expect(inferToolAnnotations('reset_session').destructiveHint).toBe(true);
+    const localPrompts = getWorkflowPrompts('local');
+    const remotePrompts = getWorkflowPrompts('remote');
+    expect(localPrompts).toHaveLength(8);
+    expect(remotePrompts.find((p) => p.name === 'broadcast')?.description).toContain('remote mode');
+    expect(() => createServer({ mode: 'remote' })).not.toThrow();
   });
 });
 
