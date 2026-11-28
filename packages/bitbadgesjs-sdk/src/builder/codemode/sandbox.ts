@@ -23,8 +23,8 @@ import {
   decompileCollection,
   diffCompileSpec,
   analyzeSimulationDiff,
-  type BitBadgesSpec,
-  type CompileSpecOptions
+  isExperimentalSolanaEnabled,
+  type BitBadgesSpec
 } from '../spec/index.js';
 
 export const DEFAULT_MAX_SCRIPT_BYTES = 32 * 1024; // 32 KiB
@@ -49,6 +49,8 @@ export function isExperimentalCodeModeEnabled(): boolean {
 export interface RunBitBadgesScriptOptions {
   /** Opt-in flag to allow experimental local Code Mode execution (default: `false` unless `BITBADGES_EXPERIMENTAL_CODEMODE=1`). */
   experimentalCodeMode?: boolean;
+  /** Host-enforced opt-in flag for experimental `ledger: 'solana'` inside scripts (default: `false` unless `BITBADGES_EXPERIMENTAL_SOLANA=1`). Scripts cannot override this. */
+  experimentalSolana?: boolean;
   /** Execution timeout in ms (default 1500, clamped 10..10000). */
   timeoutMs?: number;
   /** Maximum input script size in UTF-8 bytes (default 32 KiB). */
@@ -354,8 +356,9 @@ function truncateUtf8(str: string, maxBytes: number): string {
   return buf.subarray(0, end).toString('utf8');
 }
 
-function createHostDispatcher(logs: string[]): (method: string, argsJson: string) => string {
+function createHostDispatcher(logs: string[], allowSolana: boolean): (method: string, argsJson: string) => string {
   let totalLogBytes = 0;
+  const hostCompileOptions = { experimentalSolana: allowSolana };
 
   return (method: string, argsJson: string): string => {
     try {
@@ -385,7 +388,8 @@ function createHostDispatcher(logs: string[]): (method: string, argsJson: string
           return JSON.stringify({ ok: true, value: null });
         }
         case 'compileSpec': {
-          const value = compileSpec(args[0] as BitBadgesSpec, args[1] as CompileSpecOptions | undefined);
+          // Host policy strictly controls experimentalSolana — untrusted script args cannot override it
+          const value = compileSpec(args[0] as BitBadgesSpec, hostCompileOptions);
           return JSON.stringify({ ok: true, value });
         }
         case 'decompileCollection': {
@@ -393,10 +397,17 @@ function createHostDispatcher(logs: string[]): (method: string, argsJson: string
           return JSON.stringify({ ok: true, value });
         }
         case 'diffCompileSpec': {
-          const value = diffCompileSpec(args[0], args[1] as BitBadgesSpec, args[2] as CompileSpecOptions | undefined);
+          // Host policy strictly controls experimentalSolana — untrusted script args cannot override it
+          const value = diffCompileSpec(args[0], args[1] as BitBadgesSpec, hostCompileOptions);
           return JSON.stringify({ ok: true, value });
         }
         case 'analyzeSimulationDiff': {
+          if (args[0] && typeof args[0] === 'object' && (args[0] as { ledger?: unknown }).ledger === 'solana' && !allowSolana) {
+            return JSON.stringify({
+              ok: false,
+              error: 'ERR_EXPERIMENTAL_SOLANA_DISABLED: Experimental Solana ledger support is disabled by host policy'
+            });
+          }
           const value = analyzeSimulationDiff(args[0], args[1], args[2]);
           return JSON.stringify({ ok: true, value });
         }
@@ -716,7 +727,8 @@ export function runBitBadgesScript(
     microtaskMode: 'afterEvaluate'
   } as vm.CreateContextOptions);
 
-  const dispatcher = createHostDispatcher(logs);
+  const allowSolana = options.experimentalSolana ?? isExperimentalSolanaEnabled();
+  const dispatcher = createHostDispatcher(logs, allowSolana);
   let serializeVmResult: (val: unknown) => string;
   try {
     const bootstrapFn = new vm.Script(VM_BOOTSTRAP_SOURCE, { filename: 'bitbadges-bootstrap.js' }).runInContext(
