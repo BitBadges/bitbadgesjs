@@ -37,14 +37,29 @@ describe('BitBadgesSpec v1 TS parity with Rust bb-spec & bb-standards', () => {
     expect(diff.permissionsFrozen).toContain('canUpdateCollectionApprovals');
   });
 
-  it('rejects frozen mutations in diffCompileSpec and Solana memo overflow', () => {
-    const sol = compileSpec({
+  it('rejects frozen mutations in diffCompileSpec, gates experimental Solana off by default, and enforces Solana memo overflow when enabled', () => {
+    const solDisabled = compileSpec({
       ledger: 'solana',
       kind: 'credit',
       creator: '11111111111111111111111111111111',
       name: 'Credits',
-      minting: { memo: 'x'.repeat(SOLANA_MAX_MEMO_BYTES + 1) }
+      minting: { memo: 'short memo' }
     });
+    expect(solDisabled.ok).toBe(false);
+    if (!solDisabled.ok) {
+      expect(solDisabled.diagnostics.some((d) => d.code === 'ERR_EXPERIMENTAL_SOLANA_DISABLED')).toBe(true);
+    }
+
+    const sol = compileSpec(
+      {
+        ledger: 'solana',
+        kind: 'credit',
+        creator: '11111111111111111111111111111111',
+        name: 'Credits',
+        minting: { memo: 'x'.repeat(SOLANA_MAX_MEMO_BYTES + 1) }
+      },
+      { experimentalSolana: true }
+    );
     expect(sol.ok).toBe(false);
     if (!sol.ok) expect(sol.diagnostics.some((d) => d.code === 'ERR_SOLANA_MEMO_TOO_LONG')).toBe(true);
 
