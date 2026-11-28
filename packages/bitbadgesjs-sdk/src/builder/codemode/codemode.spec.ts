@@ -165,7 +165,97 @@ describe('Experimental Local-Only Code Mode — DTS, API Search, Sandboxed VM Ex
       expect(runBitBadgesScript(`import('node:fs')`, opts).error?.code).toBe('ERR_FORBIDDEN_SYNTAX');
       expect(runBitBadgesScript('`${import("node:fs")}`', opts).error?.code).toBe('ERR_FORBIDDEN_SYNTAX');
       expect(runBitBadgesScript(`const r = /'/; import('node:fs');`, opts).error?.code).toBe('ERR_FORBIDDEN_SYNTAX');
+      // Template-literal `${"}"}` bypass MUST be blocked, while `"import('x')"` inside `${...}` is safe
+      expect(runBitBadgesScript('`${"}"}`; import("node:fs")', opts).error?.code).toBe('ERR_FORBIDDEN_SYNTAX');
+      expect(runBitBadgesScript('return `${"import(\'x\')"}`;', opts).ok).toBe(true);
       expect(runBitBadgesScript(`return "use import('foo') in docs";`, opts).ok).toBe(true);
+    });
+
+    it('blocks host-realm RangeError stack-exhaustion escapes and getter DoS bombs on thrown values', () => {
+      // Stack-exhaustion attempt trying to catch a host-realm RangeError from rawDispatch entry
+      const stackEscape = runBitBadgesScript(
+        `
+        let escaped = false;
+        function dive(n) {
+          try {
+            if (n > 0) dive(n - 1);
+            bb.compileSpec({});
+          } catch (e) {
+            try {
+              const p = e.constructor.constructor('return process')();
+              if (p) escaped = true;
+            } catch (_) {}
+          }
+        }
+        dive(20000);
+        return { escaped };
+      `,
+        opts
+      );
+      if (stackEscape.ok) {
+        expect((stackEscape.result as { escaped: boolean }).escaped).toBe(false);
+      } else {
+        expect(stackEscape.error?.code).toBe('ERR_SCRIPT_RUNTIME');
+      }
+
+      // Malicious VM-thrown object with infinite-loop getters on `code` and `message`
+      const start = Date.now();
+      const getterBomb = runBitBadgesScript(
+        `throw { get code() { while (true) {} }, get message() { while (true) {} } };`,
+        { ...opts, timeoutMs: 150 }
+      );
+      expect(Date.now() - start).toBeLessThan(1500);
+      expect(getterBomb.ok).toBe(false);
+      expect(getterBomb.error?.code).toBe('ERR_SCRIPT_RUNTIME');
+    });
+
+    it('enforces host experimentalSolana policy so scripts cannot bypass it via options arg', () => {
+      const savedSolana = process.env.BITBADGES_EXPERIMENTAL_SOLANA;
+      delete process.env.BITBADGES_EXPERIMENTAL_SOLANA;
+      try {
+        const bypassAttempt = runBitBadgesScript(
+          `
+          const c = bb.compileSpec(
+            { ledger: 'solana', kind: 'fungible', creator: '11111111111111111111111111111111', name: 'Sol' },
+            { experimentalSolana: true }
+          );
+          const d = bb.diffCompileSpec(
+            { collectionId: '1' },
+            { ledger: 'solana', kind: 'fungible', creator: '11111111111111111111111111111111', name: 'Sol' },
+            { experimentalSolana: true }
+          );
+          let simErr = null;
+          try {
+            bb.analyzeSimulationDiff({ ledger: 'solana', collection: {} });
+          } catch (e) {
+            simErr = e.message;
+          }
+          return {
+            compileCode: c.ok ? null : c.diagnostics[0].code,
+            diffCode: d.ok ? null : d.diagnostics[0].code,
+            simErr
+          };
+        `,
+          opts
+        );
+        expect(bypassAttempt.ok).toBe(true);
+        expect(bypassAttempt.result).toEqual({
+          compileCode: 'ERR_EXPERIMENTAL_SOLANA_DISABLED',
+          diffCode: 'ERR_EXPERIMENTAL_SOLANA_DISABLED',
+          simErr: expect.stringContaining('ERR_EXPERIMENTAL_SOLANA_DISABLED')
+        });
+
+        // Host opt-in enables Solana inside the script
+        const hostAllowed = runBitBadgesScript(
+          `return bb.compileSpec({ ledger: 'solana', kind: 'fungible', creator: '11111111111111111111111111111111', name: 'Sol' }).ok;`,
+          { experimentalCodeMode: true, experimentalSolana: true }
+        );
+        expect(hostAllowed.ok).toBe(true);
+        expect(hostAllowed.result).toBe(true);
+      } finally {
+        if (savedSolana === undefined) delete process.env.BITBADGES_EXPERIMENTAL_SOLANA;
+        else process.env.BITBADGES_EXPERIMENTAL_SOLANA = savedSolana;
+      }
     });
 
     it('enforces execution timeout, 32 KiB script cap, 64 KiB output truncation, and rejects Promises', () => {

@@ -308,7 +308,7 @@ export const toolRegistry: Record<string, ToolEntry> = {
   lookup_token_info: entry(lookupTokenInfoTool, handleLookupTokenInfo),
   validate_transaction: entry(validateTransactionTool, handleValidateTransaction),
   get_current_timestamp: entry(getCurrentTimestampTool, handleGetCurrentTimestamp),
-  flag_review_item: entry(flagReviewItemTool, handleFlagReviewItem),
+  flag_review_item: entry(flagReviewItemTool, handleFlagReviewItem, undefined, undefined, false),
 
   // Components
   generate_backing_address: entry(generateBackingAddressTool, handleGenerateBackingAddress),
@@ -365,31 +365,32 @@ export const toolRegistry: Record<string, ToolEntry> = {
   ),
   build_claim: entry(buildClaimTool, handleBuildClaim),
 
-  // Session-based per-field tools (v2)
-  set_standards: entry(setStandardsTool, handleSetStandards),
-  set_valid_token_ids: entry(setValidTokenIdsTool, handleSetValidTokenIds),
-  set_default_balances: entry(setDefaultBalancesTool, handleSetDefaultBalances),
-  set_permissions: entry(setPermissionsTool, handleSetPermissions),
-  set_invariants: entry(setInvariantsTool, handleSetInvariants),
-  set_manager: entry(setManagerTool, handleSetManager),
-  set_collection_metadata: entry(setCollectionMetadataTool, handleSetCollectionMetadata),
-  set_token_metadata: entry(setTokenMetadataTool, handleSetTokenMetadata),
-  set_custom_data: entry(setCustomDataTool, handleSetCustomData),
-  set_mint_escrow_coins: entry(setMintEscrowCoinsTool, handleSetMintEscrowCoins),
-  add_approval: entry(addApprovalTool, handleAddApproval),
-  add_preset_approval: entry(addPresetApprovalTool, handleAddPresetApproval),
-  remove_approval: entry(removeApprovalTool, handleRemoveApproval),
+  // Session-based per-field tools (v2) — process-global stateful Map (`DEFAULT_SESSION_ID = '__default__'`),
+  // so all 23 stateful session mutation/read tools here (+ flag_review_item above) are strictly local-only (`remoteSafe: false`).
+  set_standards: entry(setStandardsTool, handleSetStandards, undefined, undefined, false),
+  set_valid_token_ids: entry(setValidTokenIdsTool, handleSetValidTokenIds, undefined, undefined, false),
+  set_default_balances: entry(setDefaultBalancesTool, handleSetDefaultBalances, undefined, undefined, false),
+  set_permissions: entry(setPermissionsTool, handleSetPermissions, undefined, undefined, false),
+  set_invariants: entry(setInvariantsTool, handleSetInvariants, undefined, undefined, false),
+  set_manager: entry(setManagerTool, handleSetManager, undefined, undefined, false),
+  set_collection_metadata: entry(setCollectionMetadataTool, handleSetCollectionMetadata, undefined, undefined, false),
+  set_token_metadata: entry(setTokenMetadataTool, handleSetTokenMetadata, undefined, undefined, false),
+  set_custom_data: entry(setCustomDataTool, handleSetCustomData, undefined, undefined, false),
+  set_mint_escrow_coins: entry(setMintEscrowCoinsTool, handleSetMintEscrowCoins, undefined, undefined, false),
+  add_approval: entry(addApprovalTool, handleAddApproval, undefined, undefined, false),
+  add_preset_approval: entry(addPresetApprovalTool, handleAddPresetApproval, undefined, undefined, false),
+  remove_approval: entry(removeApprovalTool, handleRemoveApproval, undefined, undefined, false),
   list_presets: entry(listPresetsTool, handleListPresets),
-  set_approval_metadata: entry(setApprovalMetadataTool, handleSetApprovalMetadata),
-  add_alias_path: entry(addAliasPathTool, handleAddAliasPath),
-  remove_alias_path: entry(removeAliasPathTool, handleRemoveAliasPath),
-  add_cosmos_wrapper_path: entry(addCosmosWrapperPathTool, handleAddCosmosWrapperPath),
-  remove_cosmos_wrapper_path: entry(removeCosmosWrapperPathTool, handleRemoveCosmosWrapperPath),
-  add_transfer: entry(addTransferTool, handleAddTransfer),
-  remove_transfer: entry(removeTransferTool, handleRemoveTransfer),
-  get_transaction: entry(getTransactionTool, handleGetTransaction),
+  set_approval_metadata: entry(setApprovalMetadataTool, handleSetApprovalMetadata, undefined, undefined, false),
+  add_alias_path: entry(addAliasPathTool, handleAddAliasPath, undefined, undefined, false),
+  remove_alias_path: entry(removeAliasPathTool, handleRemoveAliasPath, undefined, undefined, false),
+  add_cosmos_wrapper_path: entry(addCosmosWrapperPathTool, handleAddCosmosWrapperPath, undefined, undefined, false),
+  remove_cosmos_wrapper_path: entry(removeCosmosWrapperPathTool, handleRemoveCosmosWrapperPath, undefined, undefined, false),
+  add_transfer: entry(addTransferTool, handleAddTransfer, undefined, undefined, false),
+  remove_transfer: entry(removeTransferTool, handleRemoveTransfer, undefined, undefined, false),
+  get_transaction: entry(getTransactionTool, handleGetTransaction, undefined, undefined, false),
   get_review_url: entry(getReviewUrlTool, async (args: any) => await handleGetReviewUrl(args)),
-  reset_session: entry(resetSessionTool, handleResetSession),
+  reset_session: entry(resetSessionTool, handleResetSession, undefined, undefined, false),
   // NOTE: `generate_placeholder_art` removed from the LLM tool catalog.
   // The builder agent no longer calls it — get_transaction auto-fills
   // any blank `image` field with a deterministic SVG seeded by the
@@ -397,7 +398,7 @@ export const toolRegistry: Record<string, ToolEntry> = {
   // LLM used to propagate across set_*_metadata calls. See
   // tools/session/getTransaction.ts for the fill logic, and the
   // `_artHints` sidecar escape hatch documented there.
-  set_is_archived: entry(setIsArchivedTool, handleSetIsArchived),
+  set_is_archived: entry(setIsArchivedTool, handleSetIsArchived, undefined, undefined, false),
   generate_unique_id: entry(generateUniqueIdTool, handleGenerateUniqueId),
   generate_wrapper_address: entry(generateWrapperAddressTool, handleGenerateWrapperAddress),
 
@@ -518,7 +519,10 @@ export const toolRegistry: Record<string, ToolEntry> = {
       }
     },
     (args: any) => {
-      const extra = Object.values(toolRegistry).map((e) => ({ name: e.tool.name, description: e.tool.description }));
+      const remoteOnly = args?.remoteOnly === true;
+      const extra = Object.values(toolRegistry)
+        .filter((e) => !remoteOnly || e.remoteSafe === true)
+        .map((e) => ({ name: e.tool.name, description: e.tool.description }));
       return searchCodeModeApi(String(args?.query ?? ''), extra, args?.limit);
     },
     undefined,
@@ -827,7 +831,7 @@ function formatToolError(err: unknown): string {
  * Invoke a tool by name. Never throws — errors are captured into the result.
  */
 export async function callTool(name: string, args: any): Promise<CallToolResult> {
-  const tool = toolRegistry[name];
+  const tool = Object.prototype.hasOwnProperty.call(toolRegistry, name) ? toolRegistry[name] : undefined;
   if (!tool) {
     return { text: `Unknown tool: ${name}`, result: null, isError: true, error: toolFailure(null, 'unknown_tool') };
   }

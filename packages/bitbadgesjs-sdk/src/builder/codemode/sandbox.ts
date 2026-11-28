@@ -7,21 +7,24 @@
  * Executes agent-supplied JavaScript inside an isolated Node `vm` context with:
  * - `codeGeneration: { strings: false, wasm: false }` (blocks `eval`, `new Function`, Wasm)
  * - Null-prototype global object (`Object.create(null)`) — blocks `this.constructor.constructor`
- * - Pure VM-realm wrapper functions communicating with host exclusively via primitive JSON strings
- *   — completely defeats host-realm `bb.<fn>.constructor.constructor('return process')()` escapes
+ * - Pure VM-realm wrapper functions communicating with host exclusively via primitive JSON strings,
+ *   wrapped in `try/catch` so stack exhaustion on host entry NEVER leaks a host-realm `RangeError`
+ * - Untrusted VM-thrown values are NEVER inspected directly on the host (defeats getter/Proxy DoS)
  * - Frozen VM built-in prototypes and locked `Error.prepareStackTrace`
+ * - Proper lexer state stack for `hasForbiddenImportSyntax` (defeats `${"}"}` template-literal bypasses)
  * - Strict caps on input script bytes (32 KiB), execution timeout (default 1500 ms),
  *   bridge payload bytes (256 KiB), console logs (8 KiB), and output JSON bytes (64 KiB)
  */
 
 import vm from 'node:vm';
+import { types as utilTypes } from 'node:util';
 import {
   compileSpec,
   decompileCollection,
   diffCompileSpec,
   analyzeSimulationDiff,
-  type BitBadgesSpec,
-  type CompileSpecOptions
+  isExperimentalSolanaEnabled,
+  type BitBadgesSpec
 } from '../spec/index.js';
 
 export const DEFAULT_MAX_SCRIPT_BYTES = 32 * 1024; // 32 KiB
@@ -46,6 +49,8 @@ export function isExperimentalCodeModeEnabled(): boolean {
 export interface RunBitBadgesScriptOptions {
   /** Opt-in flag to allow experimental local Code Mode execution (default: `false` unless `BITBADGES_EXPERIMENTAL_CODEMODE=1`). */
   experimentalCodeMode?: boolean;
+  /** Host-enforced opt-in flag for experimental `ledger: 'solana'` inside scripts (default: `false` unless `BITBADGES_EXPERIMENTAL_SOLANA=1`). Scripts cannot override this. */
+  experimentalSolana?: boolean;
   /** Execution timeout in ms (default 1500, clamped 10..10000). */
   timeoutMs?: number;
   /** Maximum input script size in UTF-8 bytes (default 32 KiB). */
@@ -91,6 +96,8 @@ type HostMethodName =
 
 /**
  * Bootstrap script compiled and executed inside the VM realm BEFORE untrusted user code runs.
+ * Every call to `rawDispatch(...)` is wrapped in `try/catch` so stack-overflow `RangeError`s
+ * thrown on host-function entry NEVER escape to user code with a host-realm `.constructor`.
  */
 const VM_BOOTSTRAP_SOURCE = `
 (function __bitbadgesBootstrap(rawDispatch) {
@@ -123,7 +130,14 @@ const VM_BOOTSTRAP_SOURCE = `
       if (typeof argsJson !== 'string') {
         argsJson = '[]';
       }
-      const resStr = rawDispatch(_String(methodName), _String(argsJson));
+      let resStr;
+      try {
+        resStr = rawDispatch(_String(methodName), _String(argsJson));
+      } catch (_e) {
+        // CRITICAL: Never allow a host-realm RangeError (stack overflow on entry)
+        // or any other host error object to escape into the VM realm.
+        throw new _Error('Host dispatch failed for bb.' + methodName);
+      }
       let parsed;
       try {
         parsed = _parse(_String(resStr));
@@ -170,7 +184,11 @@ const VM_BOOTSTRAP_SOURCE = `
     } catch (_e) {
       serialized = '[unserializable log]';
     }
-    rawDispatch('__log', _stringify([level, serialized]));
+    try {
+      rawDispatch('__log', _stringify([level, serialized]));
+    } catch (_e) {
+      // Swallow host dispatch error (e.g. stack overflow) so no host Error escapes to VM
+    }
   }
 
   const safeConsole = _create(null);
@@ -268,26 +286,64 @@ const VM_BOOTSTRAP_SOURCE = `
 })
 `;
 
-function getErrorMessage(err: unknown): string {
-  if (typeof err === 'object' && err !== null && typeof (err as { message?: unknown }).message === 'string') {
-    return String((err as { message: string }).message);
+/**
+ * Safely read an own string data property from an unwrapped native Error instance
+ * without EVER invoking getters or Proxy traps (`utilTypes.isNativeError` is a C++
+ * internal-slot check that returns false for Proxies and plain objects).
+ */
+function readOwnNativeErrorStringProp(err: unknown, prop: 'code' | 'name' | 'message'): string | undefined {
+  if (!utilTypes.isNativeError(err)) return undefined;
+  const desc = Object.getOwnPropertyDescriptor(err, prop);
+  if (desc && 'value' in desc && typeof desc.value === 'string') {
+    return desc.value;
   }
-  return String(err);
+  return undefined;
 }
 
-function getErrorName(err: unknown): string {
-  if (typeof err === 'object' && err !== null && typeof (err as { name?: unknown }).name === 'string') {
-    return String((err as { name: string }).name);
+/**
+ * Only genuine unwrapped native V8 Error instances (such as V8's `ERR_SCRIPT_EXECUTION_TIMEOUT` Error,
+ * across both Node root realm and Jest VM realm) are checked via own data descriptors.
+ * Untrusted VM-thrown objects (`{ get code() { while(true){} } }`) and Proxies return `false` immediately!
+ */
+function isHostTimeoutError(err: unknown): boolean {
+  if (!utilTypes.isNativeError(err)) return false;
+  if (readOwnNativeErrorStringProp(err, 'code') === 'ERR_SCRIPT_EXECUTION_TIMEOUT') {
+    return true;
   }
-  return '';
+  const msg = readOwnNativeErrorStringProp(err, 'message');
+  return Boolean(msg && /Script execution timed out/i.test(msg));
 }
 
-function isTimeoutError(err: unknown): boolean {
-  if (typeof err === 'object' && err !== null) {
-    const code = (err as { code?: unknown }).code;
-    if (code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') return true;
+/**
+ * Safely extract a human-readable error message from a host OR untrusted VM-thrown value
+ * without ever invoking untrusted getters or Proxy traps on the host thread!
+ */
+function safeExtractErrorMessage(err: unknown): string {
+  if (utilTypes.isNativeError(err)) {
+    return readOwnNativeErrorStringProp(err, 'message') ?? 'Script error';
   }
-  return /timed out|timeout/i.test(getErrorMessage(err));
+  if (err === null || err === undefined || typeof err === 'string' || typeof err === 'number' || typeof err === 'boolean') {
+    return String(err);
+  }
+  // Untrusted VM-thrown non-Error object or Proxy: inspect ONLY inside a tightly-bounded VM script
+  // reading own data descriptor for `message` (never invoking getters).
+  try {
+    const errCtx = vm.createContext(
+      Object.assign(Object.create(null), { __err: err }),
+      { codeGeneration: { strings: false, wasm: false }, microtaskMode: 'afterEvaluate' } as vm.CreateContextOptions
+    );
+    const extracted = new vm.Script(
+      `(() => {
+        const d = Object.getOwnPropertyDescriptor(__err, 'message');
+        if (d && 'value' in d && typeof d.value === 'string') return d.value.slice(0, 512);
+        return 'Script threw a non-Error value';
+      })()`,
+      { filename: 'bitbadges-err-extract.js' }
+    ).runInContext(errCtx, { timeout: 25, breakOnSigint: true });
+    return typeof extracted === 'string' ? extracted : 'Script threw a non-Error value';
+  } catch {
+    return 'Script threw an uninspectable error';
+  }
 }
 
 function truncateUtf8(str: string, maxBytes: number): string {
@@ -300,8 +356,9 @@ function truncateUtf8(str: string, maxBytes: number): string {
   return buf.subarray(0, end).toString('utf8');
 }
 
-function createHostDispatcher(logs: string[]): (method: string, argsJson: string) => string {
+function createHostDispatcher(logs: string[], allowSolana: boolean): (method: string, argsJson: string) => string {
   let totalLogBytes = 0;
+  const hostCompileOptions = { experimentalSolana: allowSolana };
 
   return (method: string, argsJson: string): string => {
     try {
@@ -331,7 +388,8 @@ function createHostDispatcher(logs: string[]): (method: string, argsJson: string
           return JSON.stringify({ ok: true, value: null });
         }
         case 'compileSpec': {
-          const value = compileSpec(args[0] as BitBadgesSpec, args[1] as CompileSpecOptions | undefined);
+          // Host policy strictly controls experimentalSolana — untrusted script args cannot override it
+          const value = compileSpec(args[0] as BitBadgesSpec, hostCompileOptions);
           return JSON.stringify({ ok: true, value });
         }
         case 'decompileCollection': {
@@ -339,10 +397,17 @@ function createHostDispatcher(logs: string[]): (method: string, argsJson: string
           return JSON.stringify({ ok: true, value });
         }
         case 'diffCompileSpec': {
-          const value = diffCompileSpec(args[0], args[1] as BitBadgesSpec, args[2] as CompileSpecOptions | undefined);
+          // Host policy strictly controls experimentalSolana — untrusted script args cannot override it
+          const value = diffCompileSpec(args[0], args[1] as BitBadgesSpec, hostCompileOptions);
           return JSON.stringify({ ok: true, value });
         }
         case 'analyzeSimulationDiff': {
+          if (args[0] && typeof args[0] === 'object' && (args[0] as { ledger?: unknown }).ledger === 'solana' && !allowSolana) {
+            return JSON.stringify({
+              ok: false,
+              error: 'ERR_EXPERIMENTAL_SOLANA_DISABLED: Experimental Solana ledger support is disabled by host policy'
+            });
+          }
           const value = analyzeSimulationDiff(args[0], args[1], args[2]);
           return JSON.stringify({ ok: true, value });
         }
@@ -350,18 +415,26 @@ function createHostDispatcher(logs: string[]): (method: string, argsJson: string
           return JSON.stringify({ ok: false, error: `Unknown bb method: ${method}` });
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = err instanceof Error ? err.message : 'Host dispatch error';
       return JSON.stringify({ ok: false, error: message });
     }
   };
 }
 
+/**
+ * Strip comments, regex literals, and string/template literal static text while properly lexing
+ * nested `${ ... }` template expressions (including strings/comments/braces/nested templates inside
+ * `${...}`). Defeats `${"}"}; import('node:fs')` while allowing `${"import('x')"}`.
+ */
 function stripStringsAndComments(source: string): string {
   let out = '';
   let i = 0;
   const n = source.length;
   let lastSignificant = '';
   let lastWord = '';
+  // Stack of brace depths for active `${ ... }` template expressions
+  const templateBraceDepths: number[] = [];
+
   const regexPrefixWords = new Set([
     'return',
     'throw',
@@ -380,15 +453,45 @@ function stripStringsAndComments(source: string): string {
   ]);
   const regexPrefixChars = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '&', '|', '^', '~', '+', '-', '*', '%', '<', '>']);
 
+  /** Scan static characters of a template literal starting at index `i`. */
+  function scanTemplateBody(): void {
+    while (i < n) {
+      if (source[i] === '\\') {
+        i += 2;
+        continue;
+      }
+      if (source[i] === '$' && source[i + 1] === '{') {
+        out += ' (';
+        i += 2;
+        templateBraceDepths.push(0);
+        lastSignificant = '(';
+        lastWord = '';
+        return;
+      }
+      if (source[i] === '`') {
+        i += 1;
+        out += ' "" ';
+        lastSignificant = '`';
+        lastWord = '';
+        return;
+      }
+      i += 1;
+    }
+  }
+
   while (i < n) {
     const ch = source[i];
     const next = source[i + 1];
+
+    // Line comment
     if (ch === '/' && next === '/') {
       i += 2;
       while (i < n && source[i] !== '\n') i += 1;
       out += ' ';
       continue;
     }
+
+    // Block comment
     if (ch === '/' && next === '*') {
       i += 2;
       while (i < n && !(source[i] === '*' && source[i + 1] === '/')) i += 1;
@@ -396,6 +499,8 @@ function stripStringsAndComments(source: string): string {
       out += ' ';
       continue;
     }
+
+    // Regex literal
     if (ch === '/' && (regexPrefixChars.has(lastSignificant) || regexPrefixWords.has(lastWord))) {
       i += 1;
       let inClass = false;
@@ -420,6 +525,8 @@ function stripStringsAndComments(source: string): string {
       lastWord = '';
       continue;
     }
+
+    // Single or double quoted string
     if (ch === "'" || ch === '"') {
       const quote = ch;
       i += 1;
@@ -439,37 +546,44 @@ function stripStringsAndComments(source: string): string {
       lastWord = '';
       continue;
     }
+
+    // Template literal start
     if (ch === '`') {
       i += 1;
       out += ' ';
-      while (i < n) {
-        if (source[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (source[i] === '$' && source[i + 1] === '{') {
-          out += ' (';
-          i += 2;
-          let depth = 1;
-          while (i < n && depth > 0) {
-            if (source[i] === '{') depth += 1;
-            else if (source[i] === '}') depth -= 1;
-            if (depth > 0) out += source[i];
-            i += 1;
-          }
-          out += ') ';
-          continue;
-        }
-        if (source[i] === '`') {
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
-      lastSignificant = '`';
-      lastWord = '';
+      scanTemplateBody();
       continue;
     }
+
+    // Track braces when inside a `${ ... }` template expression
+    if (templateBraceDepths.length > 0) {
+      if (ch === '{') {
+        templateBraceDepths[templateBraceDepths.length - 1] += 1;
+        out += '{';
+        lastSignificant = '{';
+        lastWord = '';
+        i += 1;
+        continue;
+      }
+      if (ch === '}') {
+        const top = templateBraceDepths[templateBraceDepths.length - 1];
+        if (top > 0) {
+          templateBraceDepths[templateBraceDepths.length - 1] = top - 1;
+          out += '}';
+          lastSignificant = '}';
+          lastWord = '';
+          i += 1;
+          continue;
+        }
+        // Closing the active `${ ... }` expression -> resume enclosing template body!
+        templateBraceDepths.pop();
+        out += ') ';
+        i += 1;
+        scanTemplateBody();
+        continue;
+      }
+    }
+
     if (/[A-Za-z_$]/.test(ch)) {
       let word = '';
       while (i < n && /[A-Za-z0-9_$]/.test(source[i])) {
@@ -481,6 +595,7 @@ function stripStringsAndComments(source: string): string {
       lastWord = word;
       continue;
     }
+
     if (!/\s/.test(ch)) {
       lastSignificant = ch;
       lastWord = '';
@@ -504,9 +619,8 @@ function compileUserScript(code: string): vm.Script {
   try {
     return new vm.Script(`'use strict';\n${code}`, scriptOptions);
   } catch (err) {
-    const name = getErrorName(err);
-    const msg = getErrorMessage(err);
-    if ((err instanceof SyntaxError || name === 'SyntaxError') && /Illegal return statement/i.test(msg)) {
+    const msg = readOwnNativeErrorStringProp(err, 'message') ?? '';
+    if (utilTypes.isNativeError(err) && /Illegal return statement/i.test(msg)) {
       return new vm.Script(`(function() {\n'use strict';\n${code}\n})()`, scriptOptions);
     }
     throw err;
@@ -598,7 +712,7 @@ export function runBitBadgesScript(
       logs,
       error: {
         code: 'ERR_SCRIPT_SYNTAX',
-        message: getErrorMessage(err)
+        message: safeExtractErrorMessage(err)
       }
     };
   }
@@ -613,7 +727,8 @@ export function runBitBadgesScript(
     microtaskMode: 'afterEvaluate'
   } as vm.CreateContextOptions);
 
-  const dispatcher = createHostDispatcher(logs);
+  const allowSolana = options.experimentalSolana ?? isExperimentalSolanaEnabled();
+  const dispatcher = createHostDispatcher(logs, allowSolana);
   let serializeVmResult: (val: unknown) => string;
   try {
     const bootstrapFn = new vm.Script(VM_BOOTSTRAP_SOURCE, { filename: 'bitbadges-bootstrap.js' }).runInContext(
@@ -629,7 +744,7 @@ export function runBitBadgesScript(
       logs,
       error: {
         code: 'ERR_SCRIPT_RUNTIME',
-        message: `Failed to initialize sandbox: ${err instanceof Error ? err.message : String(err)}`
+        message: `Failed to initialize sandbox: ${safeExtractErrorMessage(err)}`
       }
     };
   }
@@ -642,7 +757,7 @@ export function runBitBadgesScript(
     });
   } catch (err) {
     const durationMs = Date.now() - startedAt;
-    if (isTimeoutError(err)) {
+    if (isHostTimeoutError(err)) {
       return {
         ok: false,
         maxOutputBytes,
@@ -661,7 +776,7 @@ export function runBitBadgesScript(
       logs,
       error: {
         code: 'ERR_SCRIPT_RUNTIME',
-        message: getErrorMessage(err)
+        message: safeExtractErrorMessage(err)
       }
     };
   }
@@ -681,7 +796,7 @@ export function runBitBadgesScript(
     );
   } catch (err) {
     const durationMs = Date.now() - startedAt;
-    if (isTimeoutError(err)) {
+    if (isHostTimeoutError(err)) {
       return {
         ok: false,
         maxOutputBytes,
@@ -700,7 +815,7 @@ export function runBitBadgesScript(
       logs,
       error: {
         code: 'ERR_OUTPUT_NOT_SERIALIZABLE',
-        message: err instanceof Error ? err.message : String(err)
+        message: safeExtractErrorMessage(err)
       }
     };
   }

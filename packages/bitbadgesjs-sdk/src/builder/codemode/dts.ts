@@ -75,11 +75,6 @@ type TargetLedger = 'cosmos' | 'solana';`
   | 'nft'
   | 'subscription'
   | 'smart_token'
-  | 'credit'
-  | 'payment'
-  | 'bounty'
-  | 'crowdfund'
-  | 'auction'
   | 'address_list'
   | 'agent_wallet';`
   },
@@ -114,6 +109,8 @@ type TargetLedger = 'cosmos' | 'solana';`
   name: string;
   description?: string;
   image?: string;
+  /** Optional explicit hosted collection metadata URI (e.g. ipfs://... or https://...). */
+  collectionMetadataUri?: string;
   tokenCount?: number;
   minting?: {
     who?: 'public' | 'manager';
