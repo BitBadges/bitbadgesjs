@@ -73,6 +73,7 @@ function scrubPemBlocks(input: string, record: (cat: string) => void): string {
 
   let out = '';
   let cursor = 0;
+  const missingEndLabels = new Set<string>();
 
   while (cursor < input.length) {
     const startIdx = input.indexOf(BEGIN_PREFIX, cursor);
@@ -96,10 +97,16 @@ function scrubPemBlocks(input: string, record: (cat: string) => void): string {
     }
 
     const bodyStart = headerEnd + DASHES.length;
+    if (missingEndLabels.has(label)) {
+      out += input.slice(cursor, bodyStart);
+      cursor = bodyStart;
+      continue;
+    }
     const exactEndMarker = `-----END ${label}-----`;
     const endIdx = input.indexOf(exactEndMarker, bodyStart);
     if (endIdx === -1) {
-      // No matching END marker; copy header prefix and advance linearly
+      missingEndLabels.add(label);
+      // No matching END marker anywhere in the remaining input; skip re-scanning this label
       out += input.slice(cursor, bodyStart);
       cursor = bodyStart;
       continue;
