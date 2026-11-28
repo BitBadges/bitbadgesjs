@@ -70,6 +70,10 @@
     "./builder/spec": {
       "import": "./dist/esm/builder/spec/index.js",
       "require": "./dist/cjs/builder/spec/index.js"
+    },
+    "./builder/adapters": {
+      "import": "./dist/esm/builder/adapters/index.js",
+      "require": "./dist/cjs/builder/adapters/index.js"
     }
   },
   "bin": {
@@ -109,6 +113,9 @@
       ],
       "builder/spec": [
         "./dist/esm/builder/spec/index.d.ts"
+      ],
+      "builder/adapters": [
+        "./dist/esm/builder/adapters/index.d.ts"
       ]
     }
   },
