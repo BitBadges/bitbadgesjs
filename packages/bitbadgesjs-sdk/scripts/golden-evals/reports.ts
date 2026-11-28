@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
+import { scrubSensitiveTelemetry } from '../../src/builder/evals/scrubber.js';
 
 const assertionSchema = z
   .object({
@@ -204,23 +205,28 @@ export function compareTrialReports(baseline: unknown, candidate: unknown) {
   };
 }
 
-export function redactTrace(input: unknown, secrets: string[] = []): unknown {
+function redactExplicitSecrets(input: unknown, secrets: string[]): unknown {
   if (typeof input === 'string') {
     return secrets
       .filter(Boolean)
       .sort((a, b) => b.length - a.length)
       .reduce((text, secret) => text.split(secret).join('[REDACTED]'), input);
   }
-  if (Array.isArray(input)) return input.map((value) => redactTrace(value, secrets));
+  if (Array.isArray(input)) return input.map((value) => redactExplicitSecrets(value, secrets));
   if (input !== null && typeof input === 'object') {
     return Object.fromEntries(
       Object.entries(input).map(([key, value]) => [
-        String(redactTrace(key, secrets)),
+        String(redactExplicitSecrets(key, secrets)),
         /api.?key|authorization|password|secret|private.?key|mnemonic|transaction|access.?token|refresh.?token/i.test(key)
           ? '[REDACTED]'
-          : redactTrace(value, secrets)
+          : redactExplicitSecrets(value, secrets)
       ])
     );
   }
   return input;
+}
+
+export function redactTrace(input: unknown, secrets: string[] = []): unknown {
+  const afterExplicit = redactExplicitSecrets(input, secrets);
+  return scrubSensitiveTelemetry(afterExplicit);
 }

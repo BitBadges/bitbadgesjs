@@ -19,7 +19,7 @@ import {
   getWorkflowPrompts
 } from './server.js';
 import { handleBuilderCliArgs } from './index.js';
-import { listTools, callTool, toolRegistry, getToolToolsets, MCP_TOOLSET_NAMES } from './tools/registry.js';
+import { listTools, callTool, toolRegistry, getToolToolsets, MCP_TOOLSET_NAMES, isToolRemoteSafe } from './tools/registry.js';
 
 const MODEL_ENV_VARS = [
   'ANTHROPIC_API_KEY',
@@ -177,9 +177,32 @@ describe('MCP server ergonomics (BB-313)', () => {
     }
   });
 
-  it('supports remote mode instructions, local-only tool exclusion, annotations, and 8 MCP prompts (BB-361, BB-369)', () => {
+  it('supports remote mode instructions, single-source-of-truth remoteSafe filtering, annotations, and 8 MCP prompts (BB-361, BB-369)', () => {
     expect(getServerInstructions('remote')).toContain('REMOTE HTTP MODE');
     expect(LOCAL_ONLY_MCP_TOOLS.has('run_lifecycle')).toBe(true);
+    expect(LOCAL_ONLY_MCP_TOOLS.has('lifecycle_schema')).toBe(true);
+    expect(LOCAL_ONLY_MCP_TOOLS.has('request_browser_review')).toBe(true);
+    expect(LOCAL_ONLY_MCP_TOOLS.has('run_bitbadges_script')).toBe(true);
+    expect(isToolRemoteSafe('request_browser_review')).toBe(false);
+    expect(isToolRemoteSafe('run_lifecycle')).toBe(false);
+    expect(isToolRemoteSafe('lifecycle_schema')).toBe(false);
+    expect(isToolRemoteSafe('run_bitbadges_script')).toBe(false);
+
+    // All standard_* CLI-spawning tools MUST be remoteSafe: false
+    const standardCliTools = Object.keys(toolRegistry).filter((n) => n.startsWith('standard_'));
+    expect(standardCliTools.length).toBeGreaterThan(0);
+    for (const name of standardCliTools) {
+      expect(isToolRemoteSafe(name)).toBe(false);
+      expect(LOCAL_ONLY_MCP_TOOLS.has(name)).toBe(true);
+    }
+
+    // Canonical spec tools registered in toolRegistry & remoteSafe: true (no duplicate verify_standards)
+    for (const name of ['compile_spec', 'decompile_collection', 'diff_compile_spec', 'simulate_transaction_diff']) {
+      expect(name in toolRegistry).toBe(true);
+      expect(isToolRemoteSafe(name)).toBe(true);
+    }
+    expect('verify_standards' in toolRegistry).toBe(false);
+
     expect(inferToolAnnotations('compile_spec').readOnlyHint).toBe(true);
     expect(inferToolAnnotations('reset_session').destructiveHint).toBe(true);
     const localPrompts = getWorkflowPrompts('local');

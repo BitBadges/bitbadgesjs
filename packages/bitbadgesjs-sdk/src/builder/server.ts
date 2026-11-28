@@ -21,26 +21,19 @@ import {
   GetPromptRequestSchema
 } from '@modelcontextprotocol/sdk/types.js';
 
-import { toolRegistry, listTools, callTool } from './tools/registry.js';
+import { toolRegistry, listTools, callTool, isToolRemoteSafe } from './tools/registry.js';
 import { listResources, readResource } from './resources/registry.js';
-import {
-  compileSpec,
-  decompileCollection,
-  diffCompileSpec,
-  verifyStandardsDeterministic,
-  analyzeSimulationDiff
-} from './spec/index.js';
 
-/** Tools that rely on local CLI/filesystem/keyring/lifecycle binaries and are excluded in remote HTTP mode. */
-export const LOCAL_ONLY_MCP_TOOLS = new Set<string>([
-  'run_lifecycle',
-  'verify_lifecycle_intent',
-  'get_lifecycle_capabilities',
-  'get_lifecycle_template',
-  'environment_diagnostics',
-  'list_signing_requests',
-  'signing_request_status'
-]);
+/**
+ * Tools that rely on local CLI/filesystem/keyring/lifecycle binaries, local browser-review daemons,
+ * or local-only Node `vm` Code Mode and are excluded in remote HTTP mode.
+ * Derived directly from `toolRegistry` (`entry.remoteSafe !== true`) as a single source of truth.
+ */
+export const LOCAL_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set<string>(
+  Object.entries(toolRegistry)
+    .filter(([, entry]) => entry.remoteSafe !== true)
+    .map(([name]) => name)
+);
 
 export function inferToolAnnotations(toolName: string): {
   readOnlyHint: boolean;
@@ -158,7 +151,7 @@ export interface CreateServerOptions {
 export function getServerInstructions(mode: 'local' | 'remote' = 'local'): string {
   const remotePrefix =
     mode === 'remote'
-      ? 'REMOTE HTTP MODE: Local filesystem, local keyring/burner signing, local bb CLI subprocesses, and local Go lifecycle binaries are unavailable. Use compile_spec, verify_standards, simulate_transaction_diff, and request_browser_review / get_review_url for browser wallet handoff.\n\n'
+      ? 'REMOTE HTTP MODE: Local filesystem, local keyring/burner signing, local bb CLI subprocesses, local browser-bridge daemons, local Go lifecycle binaries, and local Code Mode are unavailable. Use compile_spec, review_collection, simulate_transaction_diff, and get_review_url for browser wallet handoff.\n\n'
       : '';
   return `${remotePrefix}BitBadges MCP adapter. The bb CLI is the primary entry point, including Cosmos chain commands. This server provides unsigned construction, inspection and query tools; it does not sign or broadcast and never needs private keys.
 
@@ -190,101 +183,34 @@ export function createServer(options: CreateServerOptions = {}): Server {
     }
   );
 
-  // ListTools — dump registered tools in registry order (honoring BITBADGES_MCP_TOOLSETS + remote mode + MCP annotations).
+  // ListTools — dump registered tools in registry order (honoring BITBADGES_MCP_TOOLSETS + remoteSafe + MCP annotations).
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const baseTools = listTools(options.toolsets)
-      .filter((t) => mode === 'local' || !LOCAL_ONLY_MCP_TOOLS.has(t.name))
+    const tools = listTools(options.toolsets)
+      .filter((t) => mode === 'local' || isToolRemoteSafe(t.name))
       .map((t) => ({
         ...t,
         annotations: inferToolAnnotations(t.name)
       }));
-    const specTools = [
-      {
-        name: 'compile_spec',
-        description: 'Compile a compact BitBadgesSpec v1 policy spec into exact Cosmos or Solana tx JSON with auto-filled invariants and sourceMap',
-        inputSchema: { type: 'object', properties: { spec: { type: 'object' } }, required: ['spec'] },
-        annotations: inferToolAnnotations('compile_spec')
-      },
-      {
-        name: 'decompile_collection',
-        description: 'Decompile a live Cosmos or Solana collection JSON into compact BitBadgesSpec v1',
-        inputSchema: { type: 'object', properties: { collection: { type: 'object' } }, required: ['collection'] },
-        annotations: inferToolAnnotations('decompile_collection')
-      },
-      {
-        name: 'diff_compile_spec',
-        description: 'Compile minimal permission-aware update messages comparing existing collection vs desired BitBadgesSpec v1',
-        inputSchema: { type: 'object', properties: { existing: { type: 'object' }, desired: { type: 'object' } }, required: ['existing', 'desired'] },
-        annotations: inferToolAnnotations('diff_compile_spec')
-      },
-      {
-        name: 'verify_standards',
-        description: 'Deterministically verify claimed standards tags on a collection (separating verifiedStandards from untrusted claims)',
-        inputSchema: { type: 'object', properties: { collection: { type: 'object' } }, required: ['collection'] },
-        annotations: inferToolAnnotations('verify_standards')
-      },
-      {
-        name: 'simulate_transaction_diff',
-        description: 'Compute structured before/after semantic state diff, frozen permissions, and retained-power risks',
-        inputSchema: { type: 'object', properties: { transaction: { type: 'object' }, existingCollection: { type: 'object' }, rawSimulation: { type: 'object' } }, required: ['transaction'] },
-        annotations: inferToolAnnotations('simulate_transaction_diff')
-      }
-    ];
-    return { tools: [...baseTools, ...specTools] };
+    return { tools };
   });
 
-  // CallTool — dispatch through spec tools or registry, enforcing remote-vs-local capability boundaries.
+  // CallTool — dispatch through canonical toolRegistry, enforcing remote-vs-local capability boundaries.
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    if (mode === 'remote' && LOCAL_ONLY_MCP_TOOLS.has(name)) {
+    if (mode === 'remote' && !isToolRemoteSafe(name)) {
       const err = {
         code: 'ERR_LOCAL_ONLY_TOOL',
         category: 'capability',
         retryable: false,
         fieldPath: 'name',
         message: `Tool ${name} is only available in local stdio mode`,
-        fixHint: 'Use remote-compatible tools (compile_spec, verify_standards, simulate_transaction_diff, get_review_url) or run locally over stdio.'
+        fixHint: 'Use remote-compatible tools (compile_spec, review_collection, simulate_transaction_diff, get_review_url) or run locally over stdio.'
       };
       return {
         isError: true,
         content: [{ type: 'text', text: JSON.stringify(err, null, 2) }],
         structuredContent: { error: err }
       };
-    }
-
-    if (name === 'compile_spec') {
-      const res = compileSpec(((args as any)?.spec ?? args) as any);
-      if (!res.ok) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: JSON.stringify(res.diagnostics, null, 2) }],
-          structuredContent: { error: { code: res.diagnostics[0]?.code ?? 'ERR_SPEC_COMPILE', diagnostics: res.diagnostics } }
-        };
-      }
-      return { content: [{ type: 'text', text: JSON.stringify(res.compiled, null, 2) }], structuredContent: res.compiled as any };
-    }
-    if (name === 'decompile_collection') {
-      const dec = decompileCollection((args as any)?.collection ?? args);
-      return { content: [{ type: 'text', text: JSON.stringify(dec, null, 2) }], structuredContent: dec as any };
-    }
-    if (name === 'diff_compile_spec') {
-      const res = diffCompileSpec((args as any)?.existing, (args as any)?.desired);
-      if (!res.ok) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: JSON.stringify(res.diagnostics, null, 2) }],
-          structuredContent: { error: { code: res.diagnostics[0]?.code ?? 'ERR_DIFF_COMPILE', diagnostics: res.diagnostics } }
-        };
-      }
-      return { content: [{ type: 'text', text: JSON.stringify(res.diff, null, 2) }], structuredContent: res.diff as any };
-    }
-    if (name === 'verify_standards') {
-      const rep = verifyStandardsDeterministic((args as any)?.collection ?? args);
-      return { content: [{ type: 'text', text: JSON.stringify(rep, null, 2) }], structuredContent: rep as any };
-    }
-    if (name === 'simulate_transaction_diff') {
-      const diff = analyzeSimulationDiff((args as any)?.transaction, (args as any)?.existingCollection, (args as any)?.rawSimulation);
-      return { content: [{ type: 'text', text: JSON.stringify(diff, null, 2) }], structuredContent: diff as any };
     }
 
     const { text, result, isError, error } = await callTool(name, args);
