@@ -227,7 +227,26 @@ function buildPermissions(policy: MutabilityPolicy): Record<string, unknown> {
   };
 }
 
-export function compileSpec(spec: BitBadgesSpec): { ok: true; compiled: CompiledSpec } | { ok: false; diagnostics: SpecDiagnostic[] } {
+export interface CompileSpecOptions {
+  /** Opt-in flag to allow experimental `ledger: 'solana'` compilation (default: `false` unless `BITBADGES_EXPERIMENTAL_SOLANA=1`). */
+  experimentalSolana?: boolean;
+}
+
+/**
+ * Returns `true` only when the experimental Solana feature flag is explicitly enabled
+ * via `BITBADGES_EXPERIMENTAL_SOLANA=1|true|yes`. Disabled by default.
+ */
+export function isExperimentalSolanaEnabled(): boolean {
+  const raw = typeof process !== 'undefined' ? process.env?.BITBADGES_EXPERIMENTAL_SOLANA : undefined;
+  if (!raw) return false;
+  const norm = raw.trim().toLowerCase();
+  return norm === '1' || norm === 'true' || norm === 'yes';
+}
+
+export function compileSpec(
+  spec: BitBadgesSpec,
+  options?: CompileSpecOptions
+): { ok: true; compiled: CompiledSpec } | { ok: false; diagnostics: SpecDiagnostic[] } {
   const errors: SpecDiagnostic[] = [];
   const warnings: SpecDiagnostic[] = [];
   const version = spec.version ?? SPEC_VERSION;
@@ -235,6 +254,19 @@ export function compileSpec(spec: BitBadgesSpec): { ok: true; compiled: Compiled
   const mutability: MutabilityPolicy = spec.mutability ?? 'frozen';
   const transferPolicy: TransferPolicy = spec.transferPolicy ?? { mode: 'free' };
   const minting: MintingSpec = spec.minting ?? {};
+  const allowSolana = options?.experimentalSolana ?? isExperimentalSolanaEnabled();
+
+  if (ledger === 'solana' && !allowSolana) {
+    errors.push({
+      code: 'ERR_EXPERIMENTAL_SOLANA_DISABLED',
+      severity: 'error',
+      fieldPath: 'ledger',
+      message: 'Experimental Solana ledger support is disabled by default',
+      fixHint:
+        "Use `ledger: 'cosmos'` (default), or opt in via `BITBADGES_EXPERIMENTAL_SOLANA=1` or `compileSpec(spec, { experimentalSolana: true })`."
+    });
+    return { ok: false, diagnostics: errors };
+  }
 
   if (version !== SPEC_VERSION) {
     errors.push({
