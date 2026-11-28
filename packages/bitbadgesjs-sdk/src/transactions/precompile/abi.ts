@@ -5,9 +5,10 @@
  * All precompile methods accept a single JSON string parameter.
  */
 
-import { precompileAbiData } from './abi-data.js';
+import { precompileAbiData, gammPrecompileAbiData } from './abi-data.js';
 
 const precompileAbi = precompileAbiData;
+const gammPrecompileAbi = gammPrecompileAbiData;
 
 /**
  * Tokenization precompile contract address
@@ -73,4 +74,19 @@ export const PRECOMPILE_ABI = precompileAbi.abi;
  * Type for the precompile ABI
  */
 export type PrecompileAbi = typeof PRECOMPILE_ABI;
+
+/**
+ * GAMM Precompile ABI (0x1002)
+ *
+ * Includes both transaction methods and read-only view queries (`spotPrice`,
+ * `getTotalVolumeForPool`, `getTakerFeesTracker`, `estimateSwapExactAmountIn`,
+ * `estimateSwapExactAmountOut`, `getTotalPoolLiquidity`, `getTradingPairTakerFee`,
+ * `getNumPools`, etc.).
+ */
+export const GAMM_PRECOMPILE_ABI = gammPrecompileAbi.abi;
+
+/**
+ * Type for the GAMM precompile ABI
+ */
+export type GammPrecompileAbi = typeof GAMM_PRECOMPILE_ABI;
 

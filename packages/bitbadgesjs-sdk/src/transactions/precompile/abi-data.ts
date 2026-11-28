@@ -92,6 +92,63 @@ export const precompileAbiData = {
           type: 'string'
         }
       ],
+      name: 'getCollectionStats',
+      outputs: [
+        {
+          internalType: 'bytes',
+          name: 'stats',
+          type: 'bytes'
+        }
+      ],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [
+        {
+          internalType: 'string',
+          name: 'msgJson',
+          type: 'string'
+        }
+      ],
+      name: 'getBalanceForToken',
+      outputs: [
+        {
+          internalType: 'uint256',
+          name: 'balance',
+          type: 'uint256'
+        }
+      ],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [
+        {
+          internalType: 'string',
+          name: 'msgJson',
+          type: 'string'
+        }
+      ],
+      name: 'resolveDenom',
+      outputs: [
+        {
+          internalType: 'bytes',
+          name: 'response',
+          type: 'bytes'
+        }
+      ],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [
+        {
+          internalType: 'string',
+          name: 'msgJson',
+          type: 'string'
+        }
+      ],
       name: 'getBalance',
       outputs: [
         {
@@ -1034,6 +1091,285 @@ export const distributionPrecompileAbiData = {
           ]
         }
       ],
+      stateMutability: 'view',
+      type: 'function'
+    }
+  ]
+} as const;
+
+/**
+ * GAMM precompile ABI data (BitBadges liquidity pools precompile at 0x1002)
+ * Synced with bitbadgeschain x/gamm/precompile/abi.json
+ */
+export const gammPrecompileAbiData = {
+  _format: 'hh-sol-artifact-1',
+  contractName: 'IGammPrecompile',
+  sourceName: 'solidity/precompiles/gamm/IGammPrecompile.sol',
+  abi: [
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'joinPool',
+      outputs: [
+        { internalType: 'uint256', name: 'shareOutAmount', type: 'uint256' },
+        {
+          components: [
+            { internalType: 'string', name: 'denom', type: 'string' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }
+          ],
+          internalType: 'struct Coin[]',
+          name: 'tokenIn',
+          type: 'tuple[]'
+        }
+      ],
+      stateMutability: 'nonpayable',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'exitPool',
+      outputs: [
+        {
+          components: [
+            { internalType: 'string', name: 'denom', type: 'string' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }
+          ],
+          internalType: 'struct Coin[]',
+          name: 'tokenOut',
+          type: 'tuple[]'
+        }
+      ],
+      stateMutability: 'nonpayable',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'swapExactAmountIn',
+      outputs: [{ internalType: 'uint256', name: 'tokenOutAmount', type: 'uint256' }],
+      stateMutability: 'nonpayable',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'swapExactAmountInWithIBCTransfer',
+      outputs: [{ internalType: 'uint256', name: 'tokenOutAmount', type: 'uint256' }],
+      stateMutability: 'nonpayable',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'createPool',
+      outputs: [{ internalType: 'uint256', name: 'poolId', type: 'uint256' }],
+      stateMutability: 'nonpayable',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'getPool',
+      outputs: [{ internalType: 'bytes', name: 'pool', type: 'bytes' }],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'getPools',
+      outputs: [{ internalType: 'bytes', name: 'pools', type: 'bytes' }],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'getPoolType',
+      outputs: [{ internalType: 'string', name: 'poolType', type: 'string' }],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'calcJoinPoolNoSwapShares',
+      outputs: [
+        {
+          components: [
+            { internalType: 'string', name: 'denom', type: 'string' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }
+          ],
+          internalType: 'struct Coin[]',
+          name: 'tokensOut',
+          type: 'tuple[]'
+        },
+        { internalType: 'uint256', name: 'sharesOut', type: 'uint256' }
+      ],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'calcExitPoolCoinsFromShares',
+      outputs: [
+        {
+          components: [
+            { internalType: 'string', name: 'denom', type: 'string' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }
+          ],
+          internalType: 'struct Coin[]',
+          name: 'tokensOut',
+          type: 'tuple[]'
+        }
+      ],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'calcJoinPoolShares',
+      outputs: [
+        { internalType: 'uint256', name: 'shareOutAmount', type: 'uint256' },
+        {
+          components: [
+            { internalType: 'string', name: 'denom', type: 'string' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }
+          ],
+          internalType: 'struct Coin[]',
+          name: 'tokensOut',
+          type: 'tuple[]'
+        }
+      ],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'getPoolParams',
+      outputs: [{ internalType: 'bytes', name: 'params', type: 'bytes' }],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'getTotalShares',
+      outputs: [
+        {
+          components: [
+            { internalType: 'string', name: 'denom', type: 'string' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }
+          ],
+          internalType: 'struct Coin',
+          name: 'totalShares',
+          type: 'tuple'
+        }
+      ],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'getTotalLiquidity',
+      outputs: [
+        {
+          components: [
+            { internalType: 'string', name: 'denom', type: 'string' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }
+          ],
+          internalType: 'struct Coin[]',
+          name: 'liquidity',
+          type: 'tuple[]'
+        }
+      ],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'spotPrice',
+      outputs: [{ internalType: 'string', name: 'spotPrice', type: 'string' }],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'getTotalVolumeForPool',
+      outputs: [
+        {
+          components: [
+            { internalType: 'string', name: 'denom', type: 'string' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }
+          ],
+          internalType: 'struct Coin[]',
+          name: 'volume',
+          type: 'tuple[]'
+        }
+      ],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'getTakerFeesTracker',
+      outputs: [
+        {
+          components: [
+            { internalType: 'string', name: 'denom', type: 'string' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }
+          ],
+          internalType: 'struct Coin[]',
+          name: 'takerFeesToStakers',
+          type: 'tuple[]'
+        },
+        {
+          components: [
+            { internalType: 'string', name: 'denom', type: 'string' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }
+          ],
+          internalType: 'struct Coin[]',
+          name: 'takerFeesToCommunityPool',
+          type: 'tuple[]'
+        },
+        { internalType: 'int64', name: 'heightAccountingStartsFrom', type: 'int64' }
+      ],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'estimateSwapExactAmountIn',
+      outputs: [{ internalType: 'uint256', name: 'tokenOutAmount', type: 'uint256' }],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'estimateSwapExactAmountOut',
+      outputs: [{ internalType: 'uint256', name: 'tokenInAmount', type: 'uint256' }],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'getTotalPoolLiquidity',
+      outputs: [
+        {
+          components: [
+            { internalType: 'string', name: 'denom', type: 'string' },
+            { internalType: 'uint256', name: 'amount', type: 'uint256' }
+          ],
+          internalType: 'struct Coin[]',
+          name: 'liquidity',
+          type: 'tuple[]'
+        }
+      ],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'getTradingPairTakerFee',
+      outputs: [{ internalType: 'string', name: 'takerFee', type: 'string' }],
+      stateMutability: 'view',
+      type: 'function'
+    },
+    {
+      inputs: [{ internalType: 'string', name: 'msgJson', type: 'string' }],
+      name: 'getNumPools',
+      outputs: [{ internalType: 'uint64', name: 'numPools', type: 'uint64' }],
       stateMutability: 'view',
       type: 'function'
     }

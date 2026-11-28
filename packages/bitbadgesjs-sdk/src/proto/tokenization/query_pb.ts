@@ -6,7 +6,7 @@
 import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialMessage, PlainMessage } from "@bufbuild/protobuf";
 import { Message, proto3 } from "@bufbuild/protobuf";
 import { Params } from "./params_pb.js";
-import { CollectionStats, TokenCollection } from "./collections_pb.js";
+import { AliasPath, CollectionStats, CosmosCoinWrapperPath, TokenCollection } from "./collections_pb.js";
 import { UserBalanceStore } from "./user_balance_store_pb.js";
 import { AddressList } from "./address_lists_pb.js";
 import { ApprovalTracker } from "./approval_tracking_pb.js";
@@ -1398,6 +1398,114 @@ export class QueryGetBalanceForTokenResponse extends Message<QueryGetBalanceForT
 
   static equals(a: QueryGetBalanceForTokenResponse | PlainMessage<QueryGetBalanceForTokenResponse> | undefined, b: QueryGetBalanceForTokenResponse | PlainMessage<QueryGetBalanceForTokenResponse> | undefined): boolean {
     return proto3.util.equals(QueryGetBalanceForTokenResponse, a, b);
+  }
+}
+
+/**
+ * @generated from message tokenization.QueryResolveDenomRequest
+ */
+export class QueryResolveDenomRequest extends Message<QueryResolveDenomRequest> {
+  /**
+   * @generated from field: string denom = 1;
+   */
+  denom = "";
+
+  constructor(data?: PartialMessage<QueryResolveDenomRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "tokenization.QueryResolveDenomRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "denom", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): QueryResolveDenomRequest {
+    return new QueryResolveDenomRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): QueryResolveDenomRequest {
+    return new QueryResolveDenomRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): QueryResolveDenomRequest {
+    return new QueryResolveDenomRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: QueryResolveDenomRequest | PlainMessage<QueryResolveDenomRequest> | undefined, b: QueryResolveDenomRequest | PlainMessage<QueryResolveDenomRequest> | undefined): boolean {
+    return proto3.util.equals(QueryResolveDenomRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message tokenization.QueryResolveDenomResponse
+ */
+export class QueryResolveDenomResponse extends Message<QueryResolveDenomResponse> {
+  /**
+   * "wrapper" for badges:, "alias" for badgeslp:
+   *
+   * @generated from field: string pathType = 1;
+   */
+  pathType = "";
+
+  /**
+   * @generated from field: string collectionId = 2;
+   */
+  collectionId = "";
+
+  /**
+   * @generated from field: string baseDenom = 3;
+   */
+  baseDenom = "";
+
+  /**
+   * Populated when matched via an {id} placeholder on a wrapper path.
+   *
+   * @generated from field: string matchedTokenId = 4;
+   */
+  matchedTokenId = "";
+
+  /**
+   * @generated from field: tokenization.CosmosCoinWrapperPath wrapperPath = 5;
+   */
+  wrapperPath?: CosmosCoinWrapperPath;
+
+  /**
+   * @generated from field: tokenization.AliasPath aliasPath = 6;
+   */
+  aliasPath?: AliasPath;
+
+  constructor(data?: PartialMessage<QueryResolveDenomResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "tokenization.QueryResolveDenomResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "pathType", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "collectionId", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "baseDenom", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 4, name: "matchedTokenId", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "wrapperPath", kind: "message", T: CosmosCoinWrapperPath },
+    { no: 6, name: "aliasPath", kind: "message", T: AliasPath },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): QueryResolveDenomResponse {
+    return new QueryResolveDenomResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): QueryResolveDenomResponse {
+    return new QueryResolveDenomResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): QueryResolveDenomResponse {
+    return new QueryResolveDenomResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: QueryResolveDenomResponse | PlainMessage<QueryResolveDenomResponse> | undefined, b: QueryResolveDenomResponse | PlainMessage<QueryResolveDenomResponse> | undefined): boolean {
+    return proto3.util.equals(QueryResolveDenomResponse, a, b);
   }
 }
 
