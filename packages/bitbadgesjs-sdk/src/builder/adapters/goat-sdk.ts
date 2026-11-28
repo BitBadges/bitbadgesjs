@@ -170,7 +170,9 @@ export class BitBadgesGoatPlugin implements GoatPluginBase {
           specInput.creator = await resolveWalletAddressForLedger(targetLedger);
         }
 
-        const res = compileSpec(specInput as unknown as BitBadgesSpec);
+        const res = compileSpec(specInput as unknown as BitBadgesSpec, {
+          experimentalSolana: this.isSolanaEnabled()
+        });
         if (!res.ok) {
           return {
             ok: false,

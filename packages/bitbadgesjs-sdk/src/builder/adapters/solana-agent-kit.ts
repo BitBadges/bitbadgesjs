@@ -241,7 +241,7 @@ export function createBitBadgesSolanaPlugin(
       ledger: 'solana',
       creator
     };
-    const res = compileSpec(spec);
+    const res = compileSpec(spec, { experimentalSolana: isSolanaEnabled() });
     if (!res.ok) {
       return {
         ok: false,

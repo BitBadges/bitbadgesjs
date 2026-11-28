@@ -246,7 +246,9 @@ export class BitBadgesActionProvider {
           });
         }
 
-        const compiledRes = compileSpec(specInput as unknown as BitBadgesSpec);
+        const compiledRes = compileSpec(specInput as unknown as BitBadgesSpec, {
+          experimentalSolana: this.isSolanaEnabled()
+        });
         if (!compiledRes.ok) {
           return JSON.stringify({
             ok: false,

@@ -218,7 +218,9 @@ function buildWave1SpecTools(experimentalSolana?: boolean): Record<string, BitBa
         if ((parsed.data.spec as any)?.ledger === 'solana' && !isSolanaEnabled()) {
           return solanaDisabled();
         }
-        const res = compileSpec(parsed.data.spec as unknown as BitBadgesSpec);
+        const res = compileSpec(parsed.data.spec as unknown as BitBadgesSpec, {
+          experimentalSolana: isSolanaEnabled()
+        });
         if (!res.ok) {
           return makeError(
             res.diagnostics[0]?.code ?? 'ERR_SPEC_COMPILE',
