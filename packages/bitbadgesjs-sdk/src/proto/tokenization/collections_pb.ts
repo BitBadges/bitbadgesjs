@@ -4,7 +4,7 @@
 // @ts-nocheck
 
 import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialMessage, PlainMessage } from "@bufbuild/protobuf";
-import { Message, proto3 } from "@bufbuild/protobuf";
+import { Message, proto3, protoInt64 } from "@bufbuild/protobuf";
 import { CollectionMetadata, PathMetadata, TokenMetadata } from "./metadata_pb.js";
 import { CollectionPermissions } from "./permissions_pb.js";
 import { CollectionApproval } from "./approvals_pb.js";
@@ -146,6 +146,20 @@ export class TokenCollection extends Message<TokenCollection> {
    */
   aliasPaths: AliasPath[] = [];
 
+  /**
+   * The block height at which this collection was created (0 for pre-upgrade collections).
+   *
+   * @generated from field: uint64 createdBlock = 17;
+   */
+  createdBlock = protoInt64.zero;
+
+  /**
+   * The Unix timestamp in milliseconds at which this collection was created (0 for pre-upgrade collections).
+   *
+   * @generated from field: uint64 createdTimestamp = 18;
+   */
+  createdTimestamp = protoInt64.zero;
+
   constructor(data?: PartialMessage<TokenCollection>) {
     super();
     proto3.util.initPartial(data, this);
@@ -170,6 +184,8 @@ export class TokenCollection extends Message<TokenCollection> {
     { no: 14, name: "cosmosCoinWrapperPaths", kind: "message", T: CosmosCoinWrapperPath, repeated: true },
     { no: 15, name: "invariants", kind: "message", T: CollectionInvariants },
     { no: 16, name: "aliasPaths", kind: "message", T: AliasPath, repeated: true },
+    { no: 17, name: "createdBlock", kind: "scalar", T: 4 /* ScalarType.UINT64 */ },
+    { no: 18, name: "createdTimestamp", kind: "scalar", T: 4 /* ScalarType.UINT64 */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): TokenCollection {

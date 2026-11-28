@@ -36,8 +36,8 @@ export {
 } from './utils.js';
 
 export type { PrecompileCallResult } from './utils.js';
-export { PRECOMPILE_ABI, type PrecompileAbi } from './abi.js';
-export { stakingPrecompileAbiData, distributionPrecompileAbiData } from './abi-data.js';
+export { PRECOMPILE_ABI, GAMM_PRECOMPILE_ABI, type PrecompileAbi, type GammPrecompileAbi } from './abi.js';
+export { gammPrecompileAbiData, stakingPrecompileAbiData, distributionPrecompileAbiData } from './abi-data.js';
 
 export type { PrecompileFunctionParams, StakingPrecompileParams, DistributionPrecompileParams } from './data-converter.js';
 export { PrecompileFunction, mapMessageToFunction } from './function-mapper.js';
