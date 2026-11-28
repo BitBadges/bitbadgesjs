@@ -392,7 +392,30 @@ export function compileSpec(spec: BitBadgesSpec): { ok: true; compiled: Compiled
   const approvals: Record<string, unknown>[] = [];
   const aliasPaths: Record<string, unknown>[] = [];
 
-  if (spec.kind === 'smart_token' && spec.backing) {
+  if (spec.kind === 'address_list') {
+    approvals.push({
+      fromListId: 'Mint',
+      toListId: 'All',
+      initiatedByListId: creator,
+      transferTimes: foreverRange(),
+      tokenIds: validTokenIds,
+      ownershipTimes: foreverRange(),
+      approvalId: 'manager-add',
+      approvalCriteria: { overridesFromOutgoingApprovals: true, overridesToIncomingApprovals: true }
+    });
+    approvals.push({
+      fromListId: '!Mint',
+      toListId: BURN_ADDRESS,
+      initiatedByListId: creator,
+      transferTimes: foreverRange(),
+      tokenIds: validTokenIds,
+      ownershipTimes: foreverRange(),
+      approvalId: 'manager-remove',
+      approvalCriteria: { overridesFromOutgoingApprovals: true, overridesToIncomingApprovals: true }
+    });
+    sourceMap['collectionApprovals[0]'] = 'spec.kind(address_list)';
+    sourceMap['collectionApprovals[1]'] = 'spec.kind(address_list)';
+  } else if (spec.kind === 'smart_token' && spec.backing) {
     const backingAddr =
       ledger === 'cosmos' ? generateAliasAddressForDenom(spec.backing.denom) : `sol-backing:${spec.backing.denom}`;
     invariants.cosmosCoinBackedPath = {
@@ -417,6 +440,37 @@ export function compileSpec(spec: BitBadgesSpec): { ok: true; compiled: Compiled
       }
     });
     sourceMap['collectionApprovals[0]'] = 'spec.backing(mint)';
+    const unbackCriteria: Record<string, unknown> = { allowBackedMinting: true, mustPrioritize: true };
+    if (spec.backing.dailyWithdrawLimit) {
+      unbackCriteria.approvalAmounts = {
+        overallApprovalAmount: spec.backing.dailyWithdrawLimit,
+        perFromAddressApprovalAmount: spec.backing.dailyWithdrawLimit,
+        amountTrackerId: 'smart-token-unbacking',
+        resetTimeIntervals: { startTime: '1', intervalLength: String(DAY_MS) }
+      };
+    }
+    if (spec.backing.require2faCollectionId) {
+      unbackCriteria.mustOwnTokens = [
+        {
+          collectionId: spec.backing.require2faCollectionId,
+          amountRange: { start: '1', end: FOREVER_END },
+          tokenIds: [{ start: '1', end: '1' }],
+          ownershipTimes: foreverRange(),
+          mustSatisfyForAllAssets: true
+        }
+      ];
+    }
+    approvals.push({
+      fromListId: `!Mint:${backingAddr}`,
+      toListId: backingAddr,
+      initiatedByListId: 'All',
+      transferTimes: foreverRange(),
+      tokenIds: [{ start: '1', end: '1' }],
+      ownershipTimes: foreverRange(),
+      approvalId: 'smart-token-unbacking',
+      approvalCriteria: unbackCriteria
+    });
+    sourceMap['collectionApprovals[1]'] = 'spec.backing(redeem)';
   } else {
     const mintId =
       spec.kind === 'subscription'
@@ -505,6 +559,35 @@ export function compileSpec(spec: BitBadgesSpec): { ok: true; compiled: Compiled
       approvalCriteria: {}
     });
     sourceMap[`collectionApprovals[${idx}]`] = 'spec.transferPolicy(free)';
+  } else if (transferPolicy.mode === 'manager_only') {
+    const idx = approvals.length;
+    approvals.push({
+      fromListId: '!Mint',
+      toListId: 'All',
+      initiatedByListId: creator,
+      transferTimes: foreverRange(),
+      tokenIds: validTokenIds,
+      ownershipTimes: foreverRange(),
+      approvalId: 'manager-transfer',
+      approvalCriteria: {}
+    });
+    sourceMap[`collectionApprovals[${idx}]`] = 'spec.transferPolicy(manager_only)';
+  } else if (transferPolicy.mode === 'royalty') {
+    const idx = approvals.length;
+    const recip = normalizeAddress(transferPolicy.recipient, ledger) ?? transferPolicy.recipient;
+    approvals.push({
+      fromListId: '!Mint',
+      toListId: 'All',
+      initiatedByListId: 'All',
+      transferTimes: foreverRange(),
+      tokenIds: validTokenIds,
+      ownershipTimes: foreverRange(),
+      approvalId: 'royalty-transfer',
+      approvalCriteria: {
+        userApprovalSettings: { userRoyalties: { percentage: transferPolicy.bps / 100, payoutAddress: recip } }
+      }
+    });
+    sourceMap[`collectionApprovals[${idx}]`] = 'spec.transferPolicy(royalty)';
   } else if (transferPolicy.mode === 'allowlist_only') {
     const idx = approvals.length;
     const normList = transferPolicy.recipients.map((r) => normalizeAddress(r, ledger) ?? r);

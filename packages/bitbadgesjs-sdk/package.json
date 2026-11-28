@@ -66,6 +66,10 @@
     "./builder/tracing": {
       "import": "./dist/esm/builder/tracing/index.js",
       "require": "./dist/cjs/builder/tracing/index.js"
+    },
+    "./builder/spec": {
+      "import": "./dist/esm/builder/spec/index.js",
+      "require": "./dist/cjs/builder/spec/index.js"
     }
   },
   "bin": {
@@ -102,6 +106,9 @@
       ],
       "builder/tracing": [
         "./dist/esm/builder/tracing/index.d.ts"
+      ],
+      "builder/spec": [
+        "./dist/esm/builder/spec/index.d.ts"
       ]
     }
   },
