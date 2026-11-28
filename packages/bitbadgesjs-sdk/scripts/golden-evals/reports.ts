@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
+import { scrubSensitiveTelemetry } from '../../src/builder/evals/scrubber.js';
 
 const assertionSchema = z
   .object({
@@ -204,23 +205,39 @@ export function compareTrialReports(baseline: unknown, candidate: unknown) {
   };
 }
 
-export function redactTrace(input: unknown, secrets: string[] = []): unknown {
+function redactExplicitSecrets(input: unknown, secrets: string[], ancestors = new Set<object>()): unknown {
   if (typeof input === 'string') {
     return secrets
       .filter(Boolean)
       .sort((a, b) => b.length - a.length)
       .reduce((text, secret) => text.split(secret).join('[REDACTED]'), input);
   }
-  if (Array.isArray(input)) return input.map((value) => redactTrace(value, secrets));
-  if (input !== null && typeof input === 'object') {
+  if (input === null || typeof input !== 'object') return input;
+  if (input instanceof Date) return input.toISOString();
+  if (input instanceof Error) {
+    return {
+      name: input.name,
+      message: String(redactExplicitSecrets(input.message, secrets, ancestors))
+    };
+  }
+  if (ancestors.has(input)) return '[CIRCULAR]';
+  ancestors.add(input);
+  try {
+    if (Array.isArray(input)) return input.map((value) => redactExplicitSecrets(value, secrets, ancestors));
     return Object.fromEntries(
       Object.entries(input).map(([key, value]) => [
-        String(redactTrace(key, secrets)),
-        /api.?key|authorization|password|secret|private.?key|mnemonic|transaction|access.?token|refresh.?token/i.test(key)
+        String(redactExplicitSecrets(key, secrets, ancestors)),
+        /api.?key|authorization|password|passphrase|secret|private.?key|private.?params|mnemonic|transaction|access.?token|refresh.?token/i.test(key)
           ? '[REDACTED]'
-          : redactTrace(value, secrets)
+          : redactExplicitSecrets(value, secrets, ancestors)
       ])
     );
+  } finally {
+    ancestors.delete(input);
   }
-  return input;
+}
+
+export function redactTrace(input: unknown, secrets: string[] = []): unknown {
+  const afterExplicit = redactExplicitSecrets(input, secrets);
+  return scrubSensitiveTelemetry(afterExplicit);
 }

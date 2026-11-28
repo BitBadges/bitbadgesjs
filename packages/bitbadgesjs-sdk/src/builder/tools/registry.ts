@@ -99,6 +99,18 @@ import { artifactIdentity, canonicalJson, parseIntent, verifyIntent, repairArtif
 import { getSessionBinding } from '../session/artifactBinding.js';
 import { getTransaction, ensureStringNumbers } from '../session/sessionState.js';
 import { toolFailure, type ToolFailure } from './errors.js';
+import {
+  BITBADGES_SPEC_JSON_SCHEMA,
+  compileSpec,
+  decompileCollection,
+  diffCompileSpec,
+  analyzeSimulationDiff
+} from '../spec/index.js';
+import {
+  generateCodeModeDts,
+  searchCodeModeApi,
+  runBitBadgesScript
+} from '../codemode/index.js';
 
 // Re-export session persistence helpers so external consumers (e.g.
 // bitbadges-cli) can snapshot / restore session state across process
@@ -146,6 +158,12 @@ export interface ToolEntry {
    * results return `isError: false`.
    */
   isErrorResult?: (result: any) => boolean;
+  /**
+   * Single-source-of-truth capability boundary for hosted/remote HTTP MCP & AI SDK sessions.
+   * Must be `false` for tools that spawn local CLI/daemon/Go binaries, access local filesystem/keyring,
+   * or execute shared-heap Node `vm` code. Pure/HTTP tools set `true`.
+   */
+  remoteSafe?: boolean;
 }
 
 /** Helper to build a simple sync/async pass-through entry. */
@@ -153,9 +171,10 @@ function entry(
   tool: any,
   run: (args: any) => any,
   formatText?: (result: any) => string,
-  isErrorResult?: (result: any) => boolean
+  isErrorResult?: (result: any) => boolean,
+  remoteSafe = true
 ): ToolEntry {
-  return { tool, run, formatText, isErrorResult };
+  return { tool, run, formatText, isErrorResult, remoteSafe };
 }
 
 // Inline schemas for tools that were previously defined ad-hoc in server.ts.
@@ -191,15 +210,21 @@ const getSkillInstructionsTool: ToolSchema = {
  * The tool registry. Keys are builder tool names.
  */
 export const toolRegistry: Record<string, ToolEntry> = {
-  request_browser_review: entry({ name: 'request_browser_review', description: 'Create a pending general transaction request using the existing browser signing bridge. Returns request ID, URL, expiry and recovery instructions immediately. Human wallet signing is separate. Collection preview links alone are not transaction requests.', inputSchema: { type: 'object', properties: { artifact: { type: 'object', description: 'Explicit {messages:[{typeUrl,value}]} transaction.' }, expectedAddress: { type: 'string' }, network: { type: 'string', enum: ['mainnet', 'testnet', 'local'] }, signOnly: { type: 'boolean' }, timeoutSeconds: { type: 'integer', minimum: 60, maximum: 1800 }, review: { type: 'object', description: 'Optional version1 intent/evidence sidecar bound to artifact and signer/network.' } }, required: ['artifact', 'expectedAddress', 'network'] } }, requestBrowserReview),
-  verify_lifecycle_intent: entry({ name: 'verify_lifecycle_intent', description: 'Experimental: execute a scenario bound to the exact artifact and retain per-requirement static findings beside observed lifecycle evidence. Supplied assertions cannot prove complete intent coverage; unmatched requirements remain unverified. Read lifecycle_schema first.', inputSchema: { type: 'object', properties: { artifact: { type: 'object' }, intent: { type: 'object' }, scenario: { type: 'object' }, requiredCoverage: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['artifact', 'intent', 'scenario'] } }, args => verifyLifecycleIntent(args)),
+  request_browser_review: entry({ name: 'request_browser_review', description: 'Create a pending general transaction request using the existing browser signing bridge. Returns request ID, URL, expiry and recovery instructions immediately. Human wallet signing is separate. Collection preview links alone are not transaction requests.', inputSchema: { type: 'object', properties: { artifact: { type: 'object', description: 'Explicit {messages:[{typeUrl,value}]} transaction.' }, expectedAddress: { type: 'string' }, network: { type: 'string', enum: ['mainnet', 'testnet', 'local'] }, signOnly: { type: 'boolean' }, timeoutSeconds: { type: 'integer', minimum: 60, maximum: 1800 }, review: { type: 'object', description: 'Optional version1 intent/evidence sidecar bound to artifact and signer/network.' } }, required: ['artifact', 'expectedAddress', 'network'] } }, requestBrowserReview, undefined, undefined, false),
+  verify_lifecycle_intent: entry({ name: 'verify_lifecycle_intent', description: 'Experimental: execute a scenario bound to the exact artifact and retain per-requirement static findings beside observed lifecycle evidence. Supplied assertions cannot prove complete intent coverage; unmatched requirements remain unverified. Read lifecycle_schema first.', inputSchema: { type: 'object', properties: { artifact: { type: 'object' }, intent: { type: 'object' }, scenario: { type: 'object' }, requiredCoverage: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['artifact', 'intent', 'scenario'] } }, args => verifyLifecycleIntent(args), undefined, undefined, false),
   get_lifecycle_capabilities: entry(
     { name: 'get_lifecycle_capabilities', description: 'Discover experimental local lifecycle reference coverage for every installed standard, exclusions, and use/avoid guidance. Offline; no runner required. Not product certification.', inputSchema: { type: 'object', properties: {} } },
-    (args) => { z.object({}).strict().parse(args); return getLifecycleCapabilities(); }
+    (args) => { z.object({}).strict().parse(args); return getLifecycleCapabilities(); },
+    undefined,
+    undefined,
+    false
   ),
   get_lifecycle_template: entry(
     { name: 'get_lifecycle_template', description: 'Read a revision-pinned synthetic lifecycle reference and runnable input. Discover IDs with get_lifecycle_capabilities. Modified scenarios are caller-authored; references do not certify products.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
-    (args) => getLifecycleTemplate(z.object({ id: z.string() }).strict().parse(args).id)
+    (args) => getLifecycleTemplate(z.object({ id: z.string() }).strict().parse(args).id),
+    undefined,
+    undefined,
+    false
   ),
   run_lifecycle: entry(
     {
@@ -207,11 +232,17 @@ export const toolRegistry: Record<string, ToolEntry> = {
       description: 'Experimental: execute supplied assertions in isolated local module state. Not product certification. Never signs or broadcasts. Required external coverage remains unverified. Read get_lifecycle_capabilities and lifecycle_schema first.',
       inputSchema: { type: 'object', properties: { scenario: { type: 'object' }, requiredCoverage: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['scenario'] }
     },
-    (args) => runLifecycle(z.object({ scenario: z.record(z.unknown()), requiredCoverage: z.array(z.string().max(100)).max(30).optional() }).strict().parse(args))
+    (args) => runLifecycle(z.object({ scenario: z.record(z.unknown()), requiredCoverage: z.array(z.string().max(100)).max(30).optional() }).strict().parse(args)),
+    undefined,
+    undefined,
+    false
   ),
   lifecycle_schema: entry(
     { name: 'lifecycle_schema', description: 'Read the installed local runner scenario schema, including assertions and time controls. Offline; requires the optional runner executable.', inputSchema: { type: 'object', properties: {} } },
-    (args) => { z.object({}).strict().parse(args); return getLifecycleSchema(); }
+    (args) => { z.object({}).strict().parse(args); return getLifecycleSchema(); },
+    undefined,
+    undefined,
+    false
   ),
   environment_diagnostics: entry(
     { name: 'environment_diagnostics', description: 'Inspect local lifecycle runner availability and configured service readiness without returning credentials or making network calls.', inputSchema: { type: 'object', properties: {} } },
@@ -225,7 +256,10 @@ export const toolRegistry: Record<string, ToolEntry> = {
         runner: await lifecycleDiagnostics(),
         services: { simulation: process.env.BITBADGES_API_KEY ? 'configured-not-probed' : 'credentials-required', signing: 'wallet-and-browser-required', model: 'optional-not-probed' }
       };
-    }
+    },
+    undefined,
+    undefined,
+    false
   ),
   verify_intent: entry({ name: 'verify_intent', description: 'Compare exact user requirements against an explicit artifact. Returns satisfied, violated or unverified per requirement. Static evidence never establishes lifecycle or external-service success.', inputSchema: { type: 'object', properties: { artifact: { type: 'object' }, intent: { type: 'object', description: 'Version1 requirements and unresolvedDecisions. See installed task bundles.' } }, required: ['artifact', 'intent'] } },
     (args) => { const input = z.object({ artifact: z.record(z.unknown()), intent: z.unknown() }).strict().parse(args); return verifyIntent(input.artifact, input.intent); }),
@@ -236,10 +270,12 @@ export const toolRegistry: Record<string, ToolEntry> = {
   ...standardBuilderTools,
   ...createStandardActionTools(executeInstalledCli, () => getCapabilityCatalog().catalogHash),
   list_signing_requests: {
+    remoteSafe: false,
     tool: { name: 'list_signing_requests', description: 'List saved local browser request IDs. Does not sign or submit.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } } as ToolSchema,
     run: (args: unknown) => { z.object({}).strict().parse(args); return { requestIds: listSigningRequests() }; }
   },
   signing_request_status: {
+    remoteSafe: false,
     tool: { name: 'signing_request_status', description: 'Inspect a saved browser request. With resume=true, returns the same URL only while its original listener is live. Never creates or submits another transaction; unknown outcomes require reconciliation.', inputSchema: { type: 'object', properties: { requestId: { type: 'string', pattern: '^[a-f0-9]{32}$' }, resume: { type: 'boolean' }, verify: { type: 'boolean', description: 'Verify configured chain execution and request message binding.' } }, required: ['requestId'], additionalProperties: false } } as ToolSchema,
     run: (args: unknown) => { const input = z.object({ requestId: z.string().regex(/^[a-f0-9]{32}$/), resume: z.boolean().optional(), verify: z.boolean().optional() }).strict().parse(args); return getSigningRequestStatus(input.requestId, input.resume, input.verify); }
   },
@@ -272,7 +308,7 @@ export const toolRegistry: Record<string, ToolEntry> = {
   lookup_token_info: entry(lookupTokenInfoTool, handleLookupTokenInfo),
   validate_transaction: entry(validateTransactionTool, handleValidateTransaction),
   get_current_timestamp: entry(getCurrentTimestampTool, handleGetCurrentTimestamp),
-  flag_review_item: entry(flagReviewItemTool, handleFlagReviewItem),
+  flag_review_item: entry(flagReviewItemTool, handleFlagReviewItem, undefined, undefined, false),
 
   // Components
   generate_backing_address: entry(generateBackingAddressTool, handleGenerateBackingAddress),
@@ -329,31 +365,32 @@ export const toolRegistry: Record<string, ToolEntry> = {
   ),
   build_claim: entry(buildClaimTool, handleBuildClaim),
 
-  // Session-based per-field tools (v2)
-  set_standards: entry(setStandardsTool, handleSetStandards),
-  set_valid_token_ids: entry(setValidTokenIdsTool, handleSetValidTokenIds),
-  set_default_balances: entry(setDefaultBalancesTool, handleSetDefaultBalances),
-  set_permissions: entry(setPermissionsTool, handleSetPermissions),
-  set_invariants: entry(setInvariantsTool, handleSetInvariants),
-  set_manager: entry(setManagerTool, handleSetManager),
-  set_collection_metadata: entry(setCollectionMetadataTool, handleSetCollectionMetadata),
-  set_token_metadata: entry(setTokenMetadataTool, handleSetTokenMetadata),
-  set_custom_data: entry(setCustomDataTool, handleSetCustomData),
-  set_mint_escrow_coins: entry(setMintEscrowCoinsTool, handleSetMintEscrowCoins),
-  add_approval: entry(addApprovalTool, handleAddApproval),
-  add_preset_approval: entry(addPresetApprovalTool, handleAddPresetApproval),
-  remove_approval: entry(removeApprovalTool, handleRemoveApproval),
+  // Session-based per-field tools (v2) — process-global stateful Map (`DEFAULT_SESSION_ID = '__default__'`),
+  // so all 23 stateful session mutation/read tools here (+ flag_review_item above) are strictly local-only (`remoteSafe: false`).
+  set_standards: entry(setStandardsTool, handleSetStandards, undefined, undefined, false),
+  set_valid_token_ids: entry(setValidTokenIdsTool, handleSetValidTokenIds, undefined, undefined, false),
+  set_default_balances: entry(setDefaultBalancesTool, handleSetDefaultBalances, undefined, undefined, false),
+  set_permissions: entry(setPermissionsTool, handleSetPermissions, undefined, undefined, false),
+  set_invariants: entry(setInvariantsTool, handleSetInvariants, undefined, undefined, false),
+  set_manager: entry(setManagerTool, handleSetManager, undefined, undefined, false),
+  set_collection_metadata: entry(setCollectionMetadataTool, handleSetCollectionMetadata, undefined, undefined, false),
+  set_token_metadata: entry(setTokenMetadataTool, handleSetTokenMetadata, undefined, undefined, false),
+  set_custom_data: entry(setCustomDataTool, handleSetCustomData, undefined, undefined, false),
+  set_mint_escrow_coins: entry(setMintEscrowCoinsTool, handleSetMintEscrowCoins, undefined, undefined, false),
+  add_approval: entry(addApprovalTool, handleAddApproval, undefined, undefined, false),
+  add_preset_approval: entry(addPresetApprovalTool, handleAddPresetApproval, undefined, undefined, false),
+  remove_approval: entry(removeApprovalTool, handleRemoveApproval, undefined, undefined, false),
   list_presets: entry(listPresetsTool, handleListPresets),
-  set_approval_metadata: entry(setApprovalMetadataTool, handleSetApprovalMetadata),
-  add_alias_path: entry(addAliasPathTool, handleAddAliasPath),
-  remove_alias_path: entry(removeAliasPathTool, handleRemoveAliasPath),
-  add_cosmos_wrapper_path: entry(addCosmosWrapperPathTool, handleAddCosmosWrapperPath),
-  remove_cosmos_wrapper_path: entry(removeCosmosWrapperPathTool, handleRemoveCosmosWrapperPath),
-  add_transfer: entry(addTransferTool, handleAddTransfer),
-  remove_transfer: entry(removeTransferTool, handleRemoveTransfer),
-  get_transaction: entry(getTransactionTool, handleGetTransaction),
+  set_approval_metadata: entry(setApprovalMetadataTool, handleSetApprovalMetadata, undefined, undefined, false),
+  add_alias_path: entry(addAliasPathTool, handleAddAliasPath, undefined, undefined, false),
+  remove_alias_path: entry(removeAliasPathTool, handleRemoveAliasPath, undefined, undefined, false),
+  add_cosmos_wrapper_path: entry(addCosmosWrapperPathTool, handleAddCosmosWrapperPath, undefined, undefined, false),
+  remove_cosmos_wrapper_path: entry(removeCosmosWrapperPathTool, handleRemoveCosmosWrapperPath, undefined, undefined, false),
+  add_transfer: entry(addTransferTool, handleAddTransfer, undefined, undefined, false),
+  remove_transfer: entry(removeTransferTool, handleRemoveTransfer, undefined, undefined, false),
+  get_transaction: entry(getTransactionTool, handleGetTransaction, undefined, undefined, false),
   get_review_url: entry(getReviewUrlTool, async (args: any) => await handleGetReviewUrl(args)),
-  reset_session: entry(resetSessionTool, handleResetSession),
+  reset_session: entry(resetSessionTool, handleResetSession, undefined, undefined, false),
   // NOTE: `generate_placeholder_art` removed from the LLM tool catalog.
   // The builder agent no longer calls it — get_transaction auto-fills
   // any blank `image` field with a deterministic SVG seeded by the
@@ -361,10 +398,171 @@ export const toolRegistry: Record<string, ToolEntry> = {
   // LLM used to propagate across set_*_metadata calls. See
   // tools/session/getTransaction.ts for the fill logic, and the
   // `_artHints` sidecar escape hatch documented there.
-  set_is_archived: entry(setIsArchivedTool, handleSetIsArchived),
+  set_is_archived: entry(setIsArchivedTool, handleSetIsArchived, undefined, undefined, false),
   generate_unique_id: entry(generateUniqueIdTool, handleGenerateUniqueId),
-  generate_wrapper_address: entry(generateWrapperAddressTool, handleGenerateWrapperAddress)
+  generate_wrapper_address: entry(generateWrapperAddressTool, handleGenerateWrapperAddress),
+
+  // BitBadgesSpec v1 compiler, decompiler, minimal-diff updater, and structured simulation diff
+  compile_spec: entry(
+    {
+      name: 'compile_spec',
+      description:
+        "Compile a compact BitBadgesSpec v1 policy spec into canonical Cosmos tx JSON with auto-filled invariants and sourceMap (`ledger: 'solana'` is experimental and disabled by default).",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          spec: BITBADGES_SPEC_JSON_SCHEMA,
+          experimentalSolana: { type: 'boolean', description: 'Opt-in flag to allow experimental Solana compilation.' }
+        },
+        required: ['spec']
+      }
+    },
+    (args: any) => {
+      const res = compileSpec(
+        args?.spec ?? args,
+        args?.experimentalSolana !== undefined ? { experimentalSolana: Boolean(args.experimentalSolana) } : undefined
+      );
+      return res.ok ? res.compiled : { ok: false, diagnostics: res.diagnostics };
+    },
+    undefined,
+    (result: any) => result?.ok === false,
+    true
+  ),
+  decompile_collection: entry(
+    {
+      name: 'decompile_collection',
+      description: 'Decompile a live Cosmos or Solana collection JSON into compact BitBadgesSpec v1 (preserving exotic fields in `unmapped`).',
+      inputSchema: {
+        type: 'object',
+        properties: { collection: { type: 'object', description: 'Collection JSON or MsgUniversalUpdateCollection.' } },
+        required: ['collection']
+      }
+    },
+    (args: any) => decompileCollection(args?.collection ?? args),
+    undefined,
+    undefined,
+    true
+  ),
+  diff_compile_spec: entry(
+    {
+      name: 'diff_compile_spec',
+      description: 'Compile minimal permission-aware update messages comparing an existing live collection against a desired BitBadgesSpec v1.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          existing: { type: 'object', description: 'Existing live collection JSON with a non-zero collectionId.' },
+          desired: BITBADGES_SPEC_JSON_SCHEMA,
+          experimentalSolana: { type: 'boolean', description: 'Opt-in flag to allow experimental Solana compilation.' }
+        },
+        required: ['existing', 'desired']
+      }
+    },
+    (args: any) => {
+      const res = diffCompileSpec(
+        args?.existing,
+        args?.desired,
+        args?.experimentalSolana !== undefined ? { experimentalSolana: Boolean(args.experimentalSolana) } : undefined
+      );
+      return res.ok ? res.diff : { ok: false, diagnostics: res.diagnostics };
+    },
+    undefined,
+    (result: any) => result?.ok === false,
+    true
+  ),
+  simulate_transaction_diff: entry(
+    {
+      name: 'simulate_transaction_diff',
+      description:
+        'Compute structured before/after semantic state diff, balance/escrow deltas, auditCollection risks, frozen permissions, and canonical verifyStandardsCompliance report.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          transaction: { type: 'object', description: 'Proposed transaction JSON ({ messages: [...] }).' },
+          existingCollection: { type: 'object', description: 'Optional existing on-chain collection baseline.' },
+          rawSimulation: { type: 'object', description: 'Optional raw Cosmos simulation response with events and gas_info.' }
+        },
+        required: ['transaction']
+      }
+    },
+    (args: any) => analyzeSimulationDiff(args?.transaction, args?.existingCollection, args?.rawSimulation),
+    undefined,
+    undefined,
+    true
+  ),
+
+  // Code Mode (experimental local-only sandbox + read-only DTS/API search)
+  describe_sdk: entry(
+    {
+      name: 'describe_sdk',
+      description: 'Return standalone TypeScript `.d.ts` declarations for the BitBadges Code Mode `bb` namespace (optionally filtered by symbol name or keyword).',
+      inputSchema: {
+        type: 'object',
+        properties: { filterSymbol: { type: 'string', description: 'Optional symbol or keyword filter.' } }
+      }
+    },
+    (args: any) => ({ dts: generateCodeModeDts(args?.filterSymbol) }),
+    (result: any) => (typeof result?.dts === 'string' ? result.dts : JSON.stringify(result, null, 2)),
+    undefined,
+    true
+  ),
+  search_api: entry(
+    {
+      name: 'search_api',
+      description: 'Search BitBadges Code Mode `bb.*` symbols and registered builder tools by keyword.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Search keywords.' },
+          limit: { type: 'integer', minimum: 1, maximum: 50 }
+        },
+        required: ['query']
+      }
+    },
+    (args: any) => {
+      const remoteOnly = args?.remoteOnly === true;
+      const extra = Object.values(toolRegistry)
+        .filter((e) => !remoteOnly || e.remoteSafe === true)
+        .map((e) => ({ name: e.tool.name, description: e.tool.description }));
+      return searchCodeModeApi(String(args?.query ?? ''), extra, args?.limit);
+    },
+    undefined,
+    undefined,
+    true
+  ),
+  run_bitbadges_script: entry(
+    {
+      name: 'run_bitbadges_script',
+      description:
+        'Experimental local-only sandboxed JavaScript execution against canonical `bb.*` helpers (`compileSpec`, `decompileCollection`, `diffCompileSpec`, `analyzeSimulationDiff`). Disabled by default unless BITBADGES_EXPERIMENTAL_CODEMODE=1. Unavailable in remote mode.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          code: { type: 'string', description: 'Synchronous JavaScript snippet using global `bb.*` and `console.*`.' },
+          timeoutMs: { type: 'integer', minimum: 10, maximum: 10000 },
+          maxOutputBytes: { type: 'integer', minimum: 64, maximum: 262144 }
+        },
+        required: ['code']
+      }
+    },
+    (args: any) =>
+      runBitBadgesScript(args?.code, {
+        timeoutMs: args?.timeoutMs,
+        maxOutputBytes: args?.maxOutputBytes
+      }),
+    undefined,
+    (result: any) => result?.ok === false,
+    false
+  )
 };
+
+/**
+ * Single-source-of-truth check deciding whether a registered tool is safe to expose
+ * in hosted/remote HTTP MCP or AI SDK sessions (`entry.remoteSafe === true`).
+ */
+export function isToolRemoteSafe(toolName: string): boolean {
+  const item = Object.prototype.hasOwnProperty.call(toolRegistry, toolName) ? toolRegistry[toolName] : undefined;
+  return item?.remoteSafe === true;
+}
 
 export function getStandardCatalog(id?: string) {
   return describeStandards(toolRegistry, id);
@@ -419,13 +617,15 @@ const QUERY_TOOL_NAMES = new Set([
   'search_plugins',
   'analyze_collection',
   'query_dynamic_store',
-  'lookup_token_info'
+  'lookup_token_info',
+  'decompile_collection'
 ]);
 
 const VALIDATE_TOOL_NAMES = new Set([
   'validate_transaction',
   'review_collection',
   'simulate_transaction',
+  'simulate_transaction_diff',
   'explain_collection',
   'validate_address',
   'validate_intent',
@@ -446,7 +646,9 @@ const DOCS_TOOL_NAMES = new Set([
   'search_knowledge_base',
   'diagnose_error',
   'get_capabilities',
-  'environment_diagnostics'
+  'environment_diagnostics',
+  'describe_sdk',
+  'search_api'
 ]);
 
 const UTILITIES_TOOL_NAMES = new Set([
@@ -459,7 +661,9 @@ const UTILITIES_TOOL_NAMES = new Set([
   'generate_backing_address',
   'generate_approval',
   'generate_permissions',
-  'generate_alias_path'
+  'generate_alias_path',
+  'decompile_collection',
+  'run_bitbadges_script'
 ]);
 
 const SIGNING_TOOL_NAMES = new Set([
@@ -493,7 +697,7 @@ export function getToolToolsets(name: string): McpToolsetName[] {
     sets.add('session');
     sets.add('build');
   }
-  if (name.startsWith('build_') || name.startsWith('generate_')) {
+  if (name.startsWith('build_') || name.startsWith('generate_') || name === 'compile_spec' || name === 'diff_compile_spec') {
     sets.add('build');
   }
   if (QUERY_TOOL_NAMES.has(name)) sets.add('query');
@@ -627,7 +831,7 @@ function formatToolError(err: unknown): string {
  * Invoke a tool by name. Never throws — errors are captured into the result.
  */
 export async function callTool(name: string, args: any): Promise<CallToolResult> {
-  const tool = toolRegistry[name];
+  const tool = Object.prototype.hasOwnProperty.call(toolRegistry, name) ? toolRegistry[name] : undefined;
   if (!tool) {
     return { text: `Unknown tool: ${name}`, result: null, isError: true, error: toolFailure(null, 'unknown_tool') };
   }

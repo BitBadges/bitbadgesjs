@@ -156,4 +156,45 @@ describe('repeated-trial metrics', () => {
     expect(JSON.stringify(result)).not.toContain('TOKEN_SECRET');
     expect(result).toEqual({ apiKey: '[REDACTED]', note: 'Bearer [REDACTED]', nested: { transaction: '[REDACTED]', message: '[REDACTED] failed' } });
   });
+
+  it('scrubs BIP-39 mnemonics, JWTs, and private keys via scrubSensitiveTelemetry while preserving ibc/<64-hex> denoms and merkleRoot', () => {
+    const ibcUsdc = 'ibc/F082B65C88E4B6D5EF1DB243CDA1D331D002759E938A0F5CD3FFDC5D53B3E349';
+    const merkleRoot = 'a3f1e2c4b5d678901234567890abcdef1234567890abcdef1234567890abcdef';
+    const mnemonic = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    const out = redactTrace(
+      {
+        apiKey: 'MY_API_KEY',
+        note: `Mint failed with ${ibcUsdc} and phrase ${mnemonic}`,
+        merkleRoot,
+        denom: ibcUsdc,
+        jwtToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U'
+      },
+      ['MY_API_KEY']
+    ) as Record<string, unknown>;
+    expect(out.apiKey).toBe('[REDACTED]');
+    expect(out.merkleRoot).toBe(merkleRoot);
+    expect(out.denom).toBe(ibcUsdc);
+    expect(String(out.note)).toContain(ibcUsdc);
+    expect(String(out.note)).not.toContain('abandon');
+    expect(String(out.note)).toContain('[REDACTED_MNEMONIC]');
+    expect(out.jwtToken).toBe('[REDACTED_JWT]');
+  });
+
+  it('guards cycles and preserves Date and Error instances in redactTrace', () => {
+    const shared = { tag: 'shared' };
+    const cyclic: Record<string, unknown> = {
+      a: shared,
+      b: shared,
+      at: new Date('2026-01-02T03:04:05.000Z'),
+      err: new Error('failed with SECRET_TOKEN')
+    };
+    cyclic.self = cyclic;
+
+    const out = redactTrace(cyclic, ['SECRET_TOKEN']) as Record<string, unknown>;
+    expect(out.a).toEqual({ tag: 'shared' });
+    expect(out.b).toEqual({ tag: 'shared' });
+    expect(out.self).toBe('[CIRCULAR]');
+    expect(out.at).toBe('2026-01-02T03:04:05.000Z');
+    expect(out.err).toEqual({ name: 'Error', message: 'failed with [REDACTED]' });
+  });
 });
