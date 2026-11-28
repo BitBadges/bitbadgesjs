@@ -78,6 +78,10 @@
     "./builder/evals": {
       "import": "./dist/esm/builder/evals/index.js",
       "require": "./dist/cjs/builder/evals/index.js"
+    },
+    "./builder/adapters": {
+      "import": "./dist/esm/builder/adapters/index.js",
+      "require": "./dist/cjs/builder/adapters/index.js"
     }
   },
   "bin": {
@@ -123,6 +127,9 @@
       ],
       "builder/evals": [
         "./dist/esm/builder/evals/index.d.ts"
+      ],
+      "builder/adapters": [
+        "./dist/esm/builder/adapters/index.d.ts"
       ]
     }
   },
@@ -169,6 +176,7 @@
     "@types/node": "^16.18.126",
     "@typescript-eslint/eslint-plugin": "^8.58.0",
     "@typescript-eslint/parser": "^8.58.0",
+    "ai": "^4.3.0",
     "babel-jest": "^29.7.0",
     "cross-env": "^10.1.0",
     "eslint": "^8.57.1",
@@ -215,10 +223,14 @@
   },
   "peerDependencies": {
     "@anthropic-ai/sdk": ">=0.80.0 <1.0.0",
+    "ai": ">=4.0.0 <6.0.0",
     "openai": ">=4.0.0 <6.0.0"
   },
   "peerDependenciesMeta": {
     "@anthropic-ai/sdk": {
+      "optional": true
+    },
+    "ai": {
       "optional": true
     },
     "openai": {
