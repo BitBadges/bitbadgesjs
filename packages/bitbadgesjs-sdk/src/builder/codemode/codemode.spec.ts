@@ -165,7 +165,48 @@ describe('Experimental Local-Only Code Mode — DTS, API Search, Sandboxed VM Ex
       expect(runBitBadgesScript(`import('node:fs')`, opts).error?.code).toBe('ERR_FORBIDDEN_SYNTAX');
       expect(runBitBadgesScript('`${import("node:fs")}`', opts).error?.code).toBe('ERR_FORBIDDEN_SYNTAX');
       expect(runBitBadgesScript(`const r = /'/; import('node:fs');`, opts).error?.code).toBe('ERR_FORBIDDEN_SYNTAX');
+      // Template-literal `${"}"}` bypass MUST be blocked, while `"import('x')"` inside `${...}` is safe
+      expect(runBitBadgesScript('`${"}"}`; import("node:fs")', opts).error?.code).toBe('ERR_FORBIDDEN_SYNTAX');
+      expect(runBitBadgesScript('return `${"import(\'x\')"}`;', opts).ok).toBe(true);
       expect(runBitBadgesScript(`return "use import('foo') in docs";`, opts).ok).toBe(true);
+    });
+
+    it('blocks host-realm RangeError stack-exhaustion escapes and getter DoS bombs on thrown values', () => {
+      // Stack-exhaustion attempt trying to catch a host-realm RangeError from rawDispatch entry
+      const stackEscape = runBitBadgesScript(
+        `
+        let escaped = false;
+        function dive(n) {
+          try {
+            if (n > 0) dive(n - 1);
+            bb.compileSpec({});
+          } catch (e) {
+            try {
+              const p = e.constructor.constructor('return process')();
+              if (p) escaped = true;
+            } catch (_) {}
+          }
+        }
+        dive(20000);
+        return { escaped };
+      `,
+        opts
+      );
+      if (stackEscape.ok) {
+        expect((stackEscape.result as { escaped: boolean }).escaped).toBe(false);
+      } else {
+        expect(stackEscape.error?.code).toBe('ERR_SCRIPT_RUNTIME');
+      }
+
+      // Malicious VM-thrown object with infinite-loop getters on `code` and `message`
+      const start = Date.now();
+      const getterBomb = runBitBadgesScript(
+        `throw { get code() { while (true) {} }, get message() { while (true) {} } };`,
+        { ...opts, timeoutMs: 150 }
+      );
+      expect(Date.now() - start).toBeLessThan(1500);
+      expect(getterBomb.ok).toBe(false);
+      expect(getterBomb.error?.code).toBe('ERR_SCRIPT_RUNTIME');
     });
 
     it('enforces execution timeout, 32 KiB script cap, 64 KiB output truncation, and rejects Promises', () => {

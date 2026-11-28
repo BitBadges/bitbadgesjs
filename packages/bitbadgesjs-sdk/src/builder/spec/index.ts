@@ -44,13 +44,25 @@ export type TokenKind =
   | 'nft'
   | 'subscription'
   | 'smart_token'
-  | 'credit'
-  | 'payment'
-  | 'bounty'
-  | 'crowdfund'
-  | 'auction'
   | 'address_list'
   | 'agent_wallet';
+
+const SUPPORTED_TOKEN_KINDS: ReadonlySet<string> = new Set<TokenKind>([
+  'fungible',
+  'nft',
+  'subscription',
+  'smart_token',
+  'address_list',
+  'agent_wallet'
+]);
+
+const CANONICAL_BUILDER_HINTS: Record<string, string> = {
+  bounty: 'Use canonical `buildBounty` (`build_bounty` tool / `bb build bounty`).',
+  crowdfund: 'Use canonical `buildCrowdfund` (`build_crowdfund` tool / `bb build crowdfund`).',
+  auction: 'Use canonical `buildAuction` (`build_auction` tool / `bb build auction`).',
+  payment: 'Use canonical `buildPaymentRequestV2` (`build_payment_request_v2` tool / `bb build payment-request`).',
+  credit: 'Use canonical `buildSpendableCredit` or `buildCreditToken` (`build_spendable_credit` / `build_credit_token`).'
+};
 
 export type MutabilityPolicy = 'frozen' | 'manager_controlled' | 'locked_approvals';
 
@@ -101,6 +113,8 @@ export interface BitBadgesSpec {
   name: string;
   description?: string;
   image?: string;
+  /** Optional explicit hosted collection metadata URI (e.g. ipfs://... or https://...). */
+  collectionMetadataUri?: string;
   tokenCount?: number;
   minting?: MintingSpec;
   transferPolicy?: TransferPolicy;
@@ -196,24 +210,13 @@ export const BITBADGES_SPEC_JSON_SCHEMA = Object.freeze({
     },
     kind: {
       type: 'string',
-      enum: [
-        'fungible',
-        'nft',
-        'subscription',
-        'smart_token',
-        'credit',
-        'payment',
-        'bounty',
-        'crowdfund',
-        'auction',
-        'address_list',
-        'agent_wallet'
-      ]
+      enum: ['fungible', 'nft', 'subscription', 'smart_token', 'address_list', 'agent_wallet']
     },
     creator: { type: 'string', minLength: 1, description: 'bb1..., 0x..., or Solana pubkey' },
     name: { type: 'string', minLength: 1 },
     description: { type: 'string' },
     image: { type: 'string' },
+    collectionMetadataUri: { type: 'string' },
     tokenCount: { type: 'integer', minimum: 1 },
     mutability: {
       type: 'string',
@@ -229,7 +232,7 @@ export const BITBADGES_SPEC_JSON_SCHEMA = Object.freeze({
         durationMs: { type: 'integer', minimum: 1 },
         recurringPeriodMs: { type: 'integer', minimum: 1 },
         merkleRoot: { type: 'string' },
-        dynamicStoreId: { type: 'string' },
+        dynamicStoreId: { type: 'string', pattern: '^[0-9]+$' },
         memo: { type: 'string' },
         price: {
           type: 'object',
@@ -250,7 +253,7 @@ export const BITBADGES_SPEC_JSON_SCHEMA = Object.freeze({
           type: 'string',
           enum: ['free', 'non_transferable', 'manager_only', 'royalty', 'allowlist_only']
         },
-        bps: { type: 'integer', minimum: 0, maximum: 10000 },
+        bps: { type: 'integer', minimum: 1, maximum: 10000 },
         recipient: { type: 'string' },
         recipients: { type: 'array', items: { type: 'string' } },
         dailyCap: { type: 'string', pattern: '^[0-9]+$' },
@@ -264,7 +267,7 @@ export const BITBADGES_SPEC_JSON_SCHEMA = Object.freeze({
         denom: { type: 'string', minLength: 1 },
         amountPerToken: { type: 'string', pattern: '^[0-9]+$' },
         dailyWithdrawLimit: { type: 'string', pattern: '^[0-9]+$' },
-        require2faCollectionId: { type: 'string' }
+        require2faCollectionId: { type: 'string', pattern: '^[0-9]+$' }
       }
     },
     votingVeto: {
@@ -286,6 +289,19 @@ export const BITBADGES_SPEC_JSON_SCHEMA = Object.freeze({
 const isPositiveUint = (s?: string): boolean => Boolean(typeof s === 'string' && /^[0-9]+$/.test(s) && /[1-9]/.test(s));
 const isValidSolanaPubkey = (s: string): boolean => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
 const foreverRange = () => FOREVER.map((r) => ({ ...r }));
+
+function safeBigInt(raw: unknown): bigint | null {
+  if (typeof raw === 'bigint') return raw;
+  if (typeof raw === 'number' && Number.isSafeInteger(raw)) return BigInt(raw);
+  if (typeof raw === 'string' && /^-?[0-9]+$/.test(raw.trim())) {
+    try {
+      return BigInt(raw.trim());
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 function normalizeAddress(addr: string, ledger: TargetLedger): string | null {
   if (typeof addr !== 'string' || !addr.trim()) return null;
@@ -311,7 +327,6 @@ function deriveBackingAliasIdentifiers(backingDenom: string): { denom: string; s
     return { denom, symbol, decimals: Math.max(1, Number(registered.decimals) || 6) };
   }
 
-  // Convert digits 0-9 -> g-p so ibc/<hex> hashes stay deterministic AND strictly satisfy ^[a-zA-Z_{}-]+$
   const digitToLetter = (s: string) =>
     s.replace(/[0-9]/g, (d) => String.fromCharCode('g'.charCodeAt(0) + Number(d)));
 
@@ -430,7 +445,11 @@ function completeMaxNumTransfers(
 }
 
 function completePredeterminedBalances(params: {
-  startBalances: Array<{ amount: string; tokenIds: Array<{ start: string; end: string }>; ownershipTimes: Array<{ start: string; end: string }> }>;
+  startBalances: Array<{
+    amount: string;
+    tokenIds: Array<{ start: string; end: string }>;
+    ownershipTimes: Array<{ start: string; end: string }>;
+  }>;
   incrementTokenIdsBy?: string;
   incrementOwnershipTimesBy?: string;
   durationFromTimestamp?: string;
@@ -463,6 +482,23 @@ function completePredeterminedBalances(params: {
       challengeTrackerId: ''
     }
   };
+}
+
+function canonicalStandardsForKind(kind: TokenKind, hasBacking: boolean): string[] {
+  switch (kind) {
+    case 'fungible':
+      return ['Fungible Tokens'];
+    case 'nft':
+      return ['NFTs'];
+    case 'subscription':
+      return ['Subscriptions'];
+    case 'smart_token':
+      return ['Smart Token'];
+    case 'address_list':
+      return ['Address List'];
+    case 'agent_wallet':
+      return hasBacking ? ['Vault', 'Agent Wallet'] : ['Agent Wallet'];
+  }
 }
 
 /**
@@ -518,6 +554,22 @@ export function compileSpec(
     return { ok: false, diagnostics: errors };
   }
 
+  // Reject stub/unsupported kinds that require canonical protocol-specific builders
+  const rawKind = String((spec as unknown as { kind?: unknown }).kind ?? '');
+  if (!SUPPORTED_TOKEN_KINDS.has(rawKind)) {
+    const builderHint =
+      CANONICAL_BUILDER_HINTS[rawKind] ??
+      'Use one of the supported BitBadgesSpec v1 kinds: fungible, nft, subscription, smart_token, address_list, agent_wallet.';
+    errors.push({
+      code: 'ERR_SPEC_KIND_REQUIRES_CANONICAL_BUILDER',
+      severity: 'error',
+      fieldPath: 'kind',
+      message: `Spec kind '${rawKind}' requires its dedicated canonical builder and is not lowered by BitBadgesSpec v1`,
+      fixHint: builderHint
+    });
+    return { ok: false, diagnostics: errors };
+  }
+
   if (version !== SPEC_VERSION) {
     errors.push({
       code: 'ERR_UNSUPPORTED_SPEC_VERSION',
@@ -547,7 +599,63 @@ export function compileSpec(
     });
   }
 
-  // Mutual exclusivity: durationMs vs recurringPeriodMs
+  // Validate tokenCount
+  if (spec.tokenCount !== undefined) {
+    if (!Number.isSafeInteger(spec.tokenCount) || spec.tokenCount < 1) {
+      errors.push({
+        code: 'ERR_INVALID_TOKEN_COUNT',
+        severity: 'error',
+        fieldPath: 'tokenCount',
+        message: `Invalid tokenCount '${spec.tokenCount}' — must be a positive safe integer`,
+        fixHint: 'Set `tokenCount` to an integer >= 1.'
+      });
+    } else if (
+      spec.tokenCount > 1 &&
+      (spec.kind === 'fungible' || spec.kind === 'address_list' || spec.kind === 'subscription')
+    ) {
+      errors.push({
+        code: 'ERR_SINGLE_TOKEN_ID_REQUIRED',
+        severity: 'error',
+        fieldPath: 'tokenCount',
+        message: `Spec kind '${spec.kind}' requires a single token ID (tokenCount: 1), got ${spec.tokenCount}`,
+        fixHint: 'Remove `tokenCount` or set it to 1.'
+      });
+    } else if (
+      spec.tokenCount > 1 &&
+      (spec.kind === 'smart_token' || (spec.kind === 'agent_wallet' && Boolean(spec.backing)))
+    ) {
+      errors.push({
+        code: 'ERR_BACKED_SINGLE_TOKEN_ID',
+        severity: 'error',
+        fieldPath: 'tokenCount',
+        message: 'Backed collections must have exactly 1 token ID (`tokenCount: 1`)',
+        fixHint: 'Remove `tokenCount` or set it to 1.'
+      });
+    }
+  }
+
+  // Validate durationMs / recurringPeriodMs
+  if (minting.durationMs !== undefined && (!Number.isSafeInteger(minting.durationMs) || minting.durationMs <= 0)) {
+    errors.push({
+      code: 'ERR_INVALID_DURATION_MS',
+      severity: 'error',
+      fieldPath: 'minting.durationMs',
+      message: `Invalid durationMs '${minting.durationMs}' — must be a positive safe integer`,
+      fixHint: 'Provide a positive integer duration in milliseconds.'
+    });
+  }
+  if (
+    minting.recurringPeriodMs !== undefined &&
+    (!Number.isSafeInteger(minting.recurringPeriodMs) || minting.recurringPeriodMs <= 0)
+  ) {
+    errors.push({
+      code: 'ERR_INVALID_RECURRING_PERIOD_MS',
+      severity: 'error',
+      fieldPath: 'minting.recurringPeriodMs',
+      message: `Invalid recurringPeriodMs '${minting.recurringPeriodMs}' — must be a positive safe integer`,
+      fixHint: 'Provide a positive integer recurring interval in milliseconds.'
+    });
+  }
   if (minting.durationMs !== undefined && minting.recurringPeriodMs !== undefined) {
     errors.push({
       code: 'ERR_DURATION_MUTUAL_EXCLUSIVITY',
@@ -557,41 +665,59 @@ export function compileSpec(
       fixHint: 'Set only `durationMs` OR `recurringPeriodMs`, not both.'
     });
   }
-
-  // Subscription requires durationMs > 0
-  if (spec.kind === 'subscription' && (!minting.durationMs || minting.durationMs <= 0)) {
+  if (spec.kind === 'fungible' && (minting.durationMs !== undefined || minting.recurringPeriodMs !== undefined)) {
     errors.push({
-      code: 'ERR_SUBSCRIPTION_DURATION_REQUIRED',
+      code: 'ERR_CUSTOM_OWNERSHIP_TIMES_NOT_ALLOWED',
       severity: 'error',
-      fieldPath: 'minting.durationMs',
-      message: 'Subscription kind requires a positive `minting.durationMs`',
-      fixHint: 'Set `minting.durationMs` (e.g., 2592000000 for 30 days).'
+      fieldPath: 'minting',
+      message: 'Fungible tokens enforce `noCustomOwnershipTimes: true` and cannot use `durationMs` or `recurringPeriodMs`',
+      fixHint: 'Remove `durationMs`/`recurringPeriodMs` or use `kind: "subscription"`.'
     });
   }
 
-  // SmartToken requires backing + single token ID
-  if (spec.kind === 'smart_token') {
-    if (!spec.backing) {
+  // Subscription protocol rules
+  if (spec.kind === 'subscription') {
+    if (!minting.durationMs || !Number.isSafeInteger(minting.durationMs) || minting.durationMs <= 0) {
       errors.push({
-        code: 'ERR_SMART_TOKEN_BACKING_REQUIRED',
+        code: 'ERR_SUBSCRIPTION_DURATION_REQUIRED',
         severity: 'error',
-        fieldPath: 'backing',
-        message: 'SmartToken requires a `backing` configuration',
-        fixHint: 'Provide `backing: { denom, amountPerToken }`.'
+        fieldPath: 'minting.durationMs',
+        message: 'Subscription kind requires a positive `minting.durationMs`',
+        fixHint: 'Set `minting.durationMs` (e.g., 2592000000 for 30 days).'
       });
     }
-    if ((spec.tokenCount ?? 1) !== 1) {
+    if (!minting.price) {
       errors.push({
-        code: 'ERR_BACKED_SINGLE_TOKEN_ID',
+        code: 'ERR_SUBSCRIPTION_PRICE_REQUIRED',
         severity: 'error',
-        fieldPath: 'tokenCount',
-        message: 'Backed smart tokens must have exactly 1 token ID (`tokenCount: 1`)',
-        fixHint: 'Remove `tokenCount` or set it to 1.'
+        fieldPath: 'minting.price',
+        message: 'Subscription protocol requires a `minting.price` (coinTransfers)',
+        fixHint: 'Set `minting.price: { amount, denom }`.'
+      });
+    }
+    if (minting.merkleRoot) {
+      errors.push({
+        code: 'ERR_SUBSCRIPTION_MERKLE_NOT_SUPPORTED',
+        severity: 'error',
+        fieldPath: 'minting.merkleRoot',
+        message: 'Subscription faucet approvals cannot include `merkleChallenges` (`isSubscriptionFaucetApproval` rejects them)',
+        fixHint: 'Remove `minting.merkleRoot` from subscription specs.'
       });
     }
   }
 
-  // Validation checks 1 & 2: backing.amountPerToken & backing.denom
+  // SmartToken requires backing
+  if (spec.kind === 'smart_token' && !spec.backing) {
+    errors.push({
+      code: 'ERR_SMART_TOKEN_BACKING_REQUIRED',
+      severity: 'error',
+      fieldPath: 'backing',
+      message: 'SmartToken requires a `backing` configuration',
+      fixHint: 'Provide `backing: { denom, amountPerToken }`.'
+    });
+  }
+
+  // Backing validations
   if (spec.backing) {
     if (!isPositiveUint(spec.backing.amountPerToken)) {
       errors.push({
@@ -613,16 +739,25 @@ export function compileSpec(
     }
     if (spec.backing.dailyWithdrawLimit !== undefined && !isPositiveUint(spec.backing.dailyWithdrawLimit)) {
       errors.push({
-        code: 'ERR_INVALID_DAILY_CAP',
+        code: 'ERR_INVALID_DAILY_WITHDRAW_LIMIT',
         severity: 'error',
         fieldPath: 'backing.dailyWithdrawLimit',
         message: `Invalid dailyWithdrawLimit '${spec.backing.dailyWithdrawLimit}'`,
         fixHint: 'Provide a positive integer string.'
       });
     }
+    if (spec.backing.require2faCollectionId !== undefined && !isPositiveUint(spec.backing.require2faCollectionId)) {
+      errors.push({
+        code: 'ERR_INVALID_2FA_COLLECTION_ID',
+        severity: 'error',
+        fieldPath: 'backing.require2faCollectionId',
+        message: `Invalid require2faCollectionId '${spec.backing.require2faCollectionId}' — must be a positive integer string`,
+        fixHint: 'Provide a valid numeric collection ID (e.g. "42").'
+      });
+    }
   }
 
-  // Validation checks 3 & 4: minting.maxSupply & minting.maxPerAddress
+  // Minting validations
   if (minting.maxSupply !== undefined && !isPositiveUint(minting.maxSupply)) {
     errors.push({
       code: 'ERR_INVALID_MAX_SUPPLY',
@@ -641,8 +776,15 @@ export function compileSpec(
       fixHint: 'Provide digits only (e.g. "1").'
     });
   }
-
-  // Validation checks 5 & 6: minting.price.{amount, denom, recipient}
+  if (minting.dynamicStoreId !== undefined && !isPositiveUint(minting.dynamicStoreId)) {
+    errors.push({
+      code: 'ERR_INVALID_DYNAMIC_STORE_ID',
+      severity: 'error',
+      fieldPath: 'minting.dynamicStoreId',
+      message: `Invalid dynamicStoreId '${minting.dynamicStoreId}' — must be a positive integer string`,
+      fixHint: 'Provide a numeric dynamic store ID (e.g. "7").'
+    });
+  }
   if (minting.price) {
     if (!isPositiveUint(minting.price.amount)) {
       errors.push({
@@ -673,15 +815,15 @@ export function compileSpec(
     }
   }
 
-  // Validation checks 7, 8, 9, 10, 11: transferPolicy (royalty & allowlist_only)
+  // TransferPolicy validations
   if (transferPolicy.mode === 'royalty') {
-    if (!Number.isInteger(transferPolicy.bps) || transferPolicy.bps < 0 || transferPolicy.bps > 10_000) {
+    if (!Number.isInteger(transferPolicy.bps) || transferPolicy.bps < 1 || transferPolicy.bps > 10_000) {
       errors.push({
         code: 'ERR_ROYALTY_BPS_RANGE',
         severity: 'error',
         fieldPath: 'transferPolicy.bps',
-        message: `Royalty bps ${transferPolicy.bps} must be an integer between 0 and 10000`,
-        fixHint: 'Set bps between 0 and 10000 (e.g. 500 for 5%).'
+        message: `Royalty bps ${transferPolicy.bps} must be an integer between 1 and 10000`,
+        fixHint: 'Set bps between 1 and 10000 (e.g. 500 for 5%).'
       });
     }
     if (!normalizeAddress(transferPolicy.recipient, ledger)) {
@@ -731,6 +873,72 @@ export function compileSpec(
         fieldPath: 'transferPolicy.perTxCap',
         message: `Invalid perTxCap '${transferPolicy.perTxCap}'`,
         fixHint: 'Provide a positive integer string.'
+      });
+    }
+  }
+
+  // VotingVeto validations
+  if (spec.votingVeto) {
+    if (transferPolicy.mode === 'non_transferable') {
+      errors.push({
+        code: 'ERR_VOTING_VETO_REQUIRES_TRANSFER_APPROVAL',
+        severity: 'error',
+        fieldPath: 'votingVeto',
+        message: '`votingVeto` cannot be attached when `transferPolicy.mode` is `non_transferable` (no post-mint transfer approval exists)',
+        fixHint: 'Use a transferable policy (`free`, `manager_only`, `royalty`, or `allowlist_only`) or remove `votingVeto`.'
+      });
+    }
+    if (!spec.votingVeto.proposalId || !spec.votingVeto.proposalId.trim()) {
+      errors.push({
+        code: 'ERR_EMPTY_PROPOSAL_ID',
+        severity: 'error',
+        fieldPath: 'votingVeto.proposalId',
+        message: 'votingVeto.proposalId cannot be empty',
+        fixHint: 'Provide a non-empty proposalId string.'
+      });
+    }
+    if (!Array.isArray(spec.votingVeto.voters) || spec.votingVeto.voters.length === 0) {
+      errors.push({
+        code: 'ERR_EMPTY_VOTERS',
+        severity: 'error',
+        fieldPath: 'votingVeto.voters',
+        message: 'votingVeto.voters must contain at least one voter address',
+        fixHint: 'Provide at least one valid voter address.'
+      });
+    } else {
+      spec.votingVeto.voters.forEach((v, i) => {
+        if (!normalizeAddress(v, ledger)) {
+          errors.push({
+            code: 'ERR_INVALID_VOTER_ADDRESS',
+            severity: 'error',
+            fieldPath: `votingVeto.voters[${i}]`,
+            message: `Invalid voter address '${v}' for ledger ${ledger}`,
+            fixHint: 'Provide a valid voter address for the target ledger.'
+          });
+        }
+      });
+    }
+    const qRaw = spec.votingVeto.quorumThreshold;
+    const qNum = isPositiveUint(qRaw) ? Number(qRaw) : NaN;
+    if (!Number.isInteger(qNum) || qNum < 1 || qNum > 100) {
+      errors.push({
+        code: 'ERR_INVALID_QUORUM_THRESHOLD',
+        severity: 'error',
+        fieldPath: 'votingVeto.quorumThreshold',
+        message: `Invalid quorumThreshold '${qRaw}' — must be an integer string between "1" and "100"`,
+        fixHint: 'Provide a percentage integer string from "1" to "100" (e.g. "50").'
+      });
+    }
+    if (
+      spec.votingVeto.delayAfterQuorumMs !== undefined &&
+      (!Number.isSafeInteger(spec.votingVeto.delayAfterQuorumMs) || spec.votingVeto.delayAfterQuorumMs < 0)
+    ) {
+      errors.push({
+        code: 'ERR_INVALID_DELAY_AFTER_QUORUM',
+        severity: 'error',
+        fieldPath: 'votingVeto.delayAfterQuorumMs',
+        message: `Invalid delayAfterQuorumMs '${spec.votingVeto.delayAfterQuorumMs}' — must be a non-negative safe integer`,
+        fixHint: 'Provide a non-negative integer in milliseconds (e.g. 0 or 60000).'
       });
     }
   }
@@ -790,20 +998,7 @@ export function compileSpec(
 
   const hasBacking = Boolean(spec.backing && (spec.kind === 'smart_token' || spec.kind === 'agent_wallet'));
 
-  const kindStandards: Record<TokenKind, string[]> = {
-    fungible: ['Fungible Tokens'],
-    nft: ['NFTs'],
-    subscription: ['Subscriptions'],
-    smart_token: ['Smart Token'],
-    credit: ['Spendable Credit'],
-    payment: ['PaymentRequestV2'],
-    bounty: ['Bounty'],
-    crowdfund: ['Crowdfund'],
-    auction: ['Auction'],
-    address_list: ['Address List'],
-    agent_wallet: hasBacking ? ['Vault', 'Agent Wallet'] : ['Agent Wallet']
-  };
-  const standards = [...kindStandards[spec.kind]];
+  const standards = canonicalStandardsForKind(spec.kind, hasBacking);
   if (transferPolicy.mode === 'non_transferable' && !standards.includes('Non-Transferable')) {
     standards.push('Non-Transferable');
   }
@@ -811,10 +1006,12 @@ export function compileSpec(
     if (!standards.includes(extra)) standards.push(extra);
   }
 
+  // NOTE: `address_list` MUST allow forceful post-mint burns (`manager-remove` overrides outgoing approvals),
+  // matching canonical `src/core/builders/address-list.ts` and Rust `bb-spec`!
   const invariants: Record<string, unknown> = {
     noCustomOwnershipTimes: spec.kind !== 'subscription' && spec.kind !== 'smart_token' && spec.kind !== 'agent_wallet',
     maxSupplyPerId: spec.kind === 'nft' ? '1' : '0',
-    noForcefulPostMintTransfers: true,
+    noForcefulPostMintTransfers: spec.kind !== 'address_list',
     disablePoolCreation: spec.kind === 'address_list' || spec.kind === 'agent_wallet'
   };
 
@@ -876,7 +1073,6 @@ export function compileSpec(
     aliasPaths.push(aliasPath);
     sourceMap['aliasPathsToAdd[0]'] = 'spec.backing';
 
-    // Deposit (backing): fromListId = backingAddr, toListId = !backingAddr
     approvals.push({
       fromListId: backingAddr,
       toListId: `!${backingAddr}`,
@@ -895,7 +1091,6 @@ export function compileSpec(
     });
     sourceMap['collectionApprovals[0]'] = 'spec.backing(mint)';
 
-    // Withdrawal (unbacking): fromListId = !Mint:<backingAddr>, toListId = backingAddr
     const unbackCriteria: Record<string, unknown> = {
       allowBackedMinting: true,
       mustPrioritize: true
@@ -937,15 +1132,11 @@ export function compileSpec(
     const mintId =
       spec.kind === 'subscription'
         ? 'subscription-mint'
-        : spec.kind === 'payment'
-          ? 'payment-mint'
-          : spec.kind === 'nft'
-            ? 'nft-mint'
-            : spec.kind === 'credit'
-              ? 'credit-mint'
-              : spec.kind === 'agent_wallet'
-                ? 'agent-budget-mint'
-                : 'mint-approval';
+        : spec.kind === 'nft'
+          ? 'nft-mint'
+          : spec.kind === 'agent_wallet'
+            ? 'agent-budget-mint'
+            : 'mint-approval';
 
     const criteria: Record<string, unknown> = {
       overridesFromOutgoingApprovals: true,
@@ -979,7 +1170,10 @@ export function compileSpec(
       });
     }
 
-    if (minting.maxPerAddress && (spec.kind === 'nft' || minting.durationMs !== undefined || minting.recurringPeriodMs !== undefined)) {
+    if (
+      minting.maxPerAddress &&
+      (spec.kind === 'nft' || minting.durationMs !== undefined || minting.recurringPeriodMs !== undefined)
+    ) {
       criteria.maxNumTransfers = completeMaxNumTransfers(mintId, {
         overallMaxNumTransfers: minting.maxSupply ?? '0',
         perInitiatedByAddressMaxNumTransfers: minting.maxPerAddress
@@ -1042,9 +1236,26 @@ export function compileSpec(
     sourceMap['collectionApprovals[0]'] = 'spec.minting';
   }
 
+  // Optional VotingChallenge helper (attached to any post-mint transfer approval)
+  const buildVotingChallenges = () =>
+    spec.votingVeto
+      ? [
+          {
+            proposalId: spec.votingVeto.proposalId,
+            voters: spec.votingVeto.voters.map((v) => ({
+              address: normalizeAddress(v, ledger) ?? v,
+              weight: '1'
+            })),
+            quorumThreshold: spec.votingVeto.quorumThreshold,
+            delayAfterQuorum: String(spec.votingVeto.delayAfterQuorumMs ?? 0)
+          }
+        ]
+      : undefined;
+
   // Post-mint transfer policy approval
   if (transferPolicy.mode === 'free') {
     const idx = approvals.length;
+    const vc = buildVotingChallenges();
     approvals.push({
       fromListId: '!Mint',
       toListId: 'All',
@@ -1056,13 +1267,14 @@ export function compileSpec(
       version: '0',
       uri: '',
       ...approvalMetadata('Free Transfer', 'Allows holders to freely transfer tokens between addresses.'),
-      approvalCriteria: {}
+      approvalCriteria: vc ? { votingChallenges: vc } : {}
     });
     sourceMap[`collectionApprovals[${idx}]`] = 'spec.transferPolicy(free)';
   } else if (transferPolicy.mode === 'non_transferable') {
     sourceMap['collectionApprovals(transfer)'] = 'spec.transferPolicy(non_transferable)';
   } else if (transferPolicy.mode === 'manager_only') {
     const idx = approvals.length;
+    const vc = buildVotingChallenges();
     approvals.push({
       fromListId: '!Mint',
       toListId: 'All',
@@ -1074,12 +1286,13 @@ export function compileSpec(
       version: '0',
       uri: '',
       ...approvalMetadata('Manager Transfer', 'Allows only the collection manager to initiate transfers.'),
-      approvalCriteria: {}
+      approvalCriteria: vc ? { votingChallenges: vc } : {}
     });
     sourceMap[`collectionApprovals[${idx}]`] = 'spec.transferPolicy(manager_only)';
   } else if (transferPolicy.mode === 'royalty') {
     const idx = approvals.length;
     const recip = normalizeAddress(transferPolicy.recipient, ledger) ?? transferPolicy.recipient;
+    const vc = buildVotingChallenges();
     approvals.push({
       fromListId: '!Mint',
       toListId: 'All',
@@ -1095,7 +1308,8 @@ export function compileSpec(
         userApprovalSettings: {
           // UserRoyalties.percentage is a Uint decimal string in basis points (1..10000), NEVER a float!
           userRoyalties: { percentage: String(transferPolicy.bps), payoutAddress: recip }
-        }
+        },
+        ...(vc ? { votingChallenges: vc } : {})
       }
     });
     sourceMap[`collectionApprovals[${idx}]`] = 'spec.transferPolicy(royalty)';
@@ -1114,18 +1328,9 @@ export function compileSpec(
         overallApprovalAmount: transferPolicy.perTxCap
       });
     }
-    if (spec.votingVeto) {
-      crit.votingChallenges = [
-        {
-          proposalId: spec.votingVeto.proposalId,
-          voters: spec.votingVeto.voters.map((v) => ({
-            address: normalizeAddress(v, ledger) ?? v,
-            weight: '1'
-          })),
-          quorumThreshold: spec.votingVeto.quorumThreshold,
-          delayAfterQuorum: String(spec.votingVeto.delayAfterQuorumMs ?? 0)
-        }
-      ];
+    const vc = buildVotingChallenges();
+    if (vc) {
+      crit.votingChallenges = vc;
     }
     approvals.push({
       fromListId: '!Mint',
@@ -1143,6 +1348,11 @@ export function compileSpec(
     sourceMap[`collectionApprovals[${idx}]`] = 'spec.transferPolicy(allowlist_only)';
   }
 
+  const resolvedCollectionUri =
+    typeof spec.collectionMetadataUri === 'string' && spec.collectionMetadataUri.trim().length > 0
+      ? spec.collectionMetadataUri.trim()
+      : 'ipfs://METADATA_COLLECTION';
+
   // Build canonical MsgUniversalUpdateCollection using shared buildMsg (sets all update* flags,
   // proto-valid collectionMetadata { uri, customData }, complete defaultBalances, etc.)
   const universalMsg = buildMsg({
@@ -1152,7 +1362,7 @@ export function compileSpec(
     standards,
     collectionApprovals: approvals,
     collectionPermissions: buildPermissions(mutability),
-    collectionMetadata: { uri: 'ipfs://METADATA_COLLECTION', customData: '' },
+    collectionMetadata: { uri: resolvedCollectionUri, customData: '' },
     tokenMetadata: [{ uri: 'ipfs://METADATA_TOKEN_{id}', customData: '', tokenIds: validTokenIds }],
     customData: spec.customData ?? '',
     defaultBalances: defaultBalances(),
@@ -1177,7 +1387,7 @@ export function compileSpec(
       ? {
           messages: [universalMsg],
           metadataPlaceholders: {
-            'ipfs://METADATA_COLLECTION': metadataPreview
+            [resolvedCollectionUri]: metadataPreview
           }
         }
       : {
@@ -1248,7 +1458,63 @@ function extractMetadataPreview(collection: any): { name?: string; description?:
   return {};
 }
 
+function isLiveMetadataUri(uri: unknown): uri is string {
+  return typeof uri === 'string' && uri.trim().length > 0 && !uri.trim().startsWith('ipfs://METADATA_');
+}
+
+function canonicalStringify(value: unknown): string {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((v) => canonicalStringify(v)).join(',')}]`;
+  }
+  const keys = Object.keys(value as Record<string, unknown>).sort();
+  return `{${keys
+    .map((k) => `${JSON.stringify(k)}:${canonicalStringify((value as Record<string, unknown>)[k])}`)
+    .join(',')}}`;
+}
+
+/**
+ * Strip hydrated indexer-only fields from collectionApprovals entries before diff comparison
+ * so live indexer JSON (`fromList`, `toList`, `initiatedByList`, `details`, `approvalInfo`)
+ * does not cause spurious diffs against freshly compiled approvals.
+ */
+function stripHydratedApprovalFields(approvals: unknown): unknown {
+  if (!Array.isArray(approvals)) return approvals;
+  const HYDRATED_KEYS = new Set(['fromList', 'toList', 'initiatedByList', 'details', 'approvalInfo']);
+  return approvals.map((a) => {
+    if (!a || typeof a !== 'object') return a;
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(a as Record<string, unknown>)) {
+      if (HYDRATED_KEYS.has(k)) continue;
+      cleaned[k] = v;
+    }
+    return cleaned;
+  });
+}
+
+function extractVotingVetoFromCriteria(crit: any): VotingVetoSpec | undefined {
+  const vc = crit?.votingChallenges?.[0];
+  if (!vc || typeof vc !== 'object') return undefined;
+  const voters: string[] = Array.isArray(vc.voters)
+    ? vc.voters
+        .map((v: any) => (typeof v === 'string' ? v : typeof v?.address === 'string' ? v.address : ''))
+        .filter(Boolean)
+    : [];
+  return {
+    proposalId: String(vc.proposalId ?? ''),
+    voters,
+    quorumThreshold: String(vc.quorumThreshold ?? '1'),
+    delayAfterQuorumMs: Number(vc.delayAfterQuorum ?? 0)
+  };
+}
+
 export function decompileCollection(rawCollection: any): DecompiledSpec {
+  // Check top-level ledger BEFORE unwrapping `{ ledger: 'solana', collection: {...} }`!
+  const detectedLedger: TargetLedger =
+    rawCollection?.ledger === 'solana' || rawCollection?.collection?.ledger === 'solana' ? 'solana' : 'cosmos';
+
   const collection = unwrapCollectionObject(rawCollection);
   const notes: string[] = [];
   const unmapped: Record<string, unknown> = {};
@@ -1267,23 +1533,13 @@ export function decompileCollection(rawCollection: any): DecompiledSpec {
         ? 'smart_token'
         : has('NFTs')
           ? 'nft'
-          : has('Spendable Credit')
-            ? 'credit'
-            : has('PaymentRequestV2') || has('PaymentRequest')
-              ? 'payment'
-              : has('Bounty')
-                ? 'bounty'
-                : has('Crowdfund')
-                  ? 'crowdfund'
-                  : has('Auction')
-                    ? 'auction'
-                    : has('Address List')
-                      ? 'address_list'
-                      : 'fungible';
+          : has('Address List')
+            ? 'address_list'
+            : 'fungible';
 
   const creator = String(collection?.manager ?? collection?.creator ?? '');
 
-  // Token count from validTokenIds[0].end
+  // Token count from validTokenIds[0] — flag non-1-based or multi-range as unmapped / lossless: false
   let tokenCount: number | undefined;
   const firstRange = Array.isArray(collection?.validTokenIds) ? collection.validTokenIds[0] : undefined;
   if (firstRange?.end !== undefined) {
@@ -1292,9 +1548,12 @@ export function decompileCollection(rawCollection: any): DecompiledSpec {
       tokenCount = parsedEnd;
     }
   }
-  if (Array.isArray(collection?.validTokenIds) && collection.validTokenIds.length > 1) {
+  if (
+    Array.isArray(collection?.validTokenIds) &&
+    (collection.validTokenIds.length > 1 || (firstRange && String(firstRange.start ?? '1') !== '1'))
+  ) {
     unmapped.validTokenIds = collection.validTokenIds;
-    notes.push('Multiple disjoint validTokenIds ranges preserved in `spec.unmapped.validTokenIds`.');
+    notes.push('Non-standard validTokenIds ranges preserved in `spec.unmapped.validTokenIds`.');
   }
 
   // Backing path + unbacking details
@@ -1312,6 +1571,8 @@ export function decompileCollection(rawCollection: any): DecompiledSpec {
   let transferPolicy: TransferPolicy = { mode: 'non_transferable' };
   let votingVeto: VotingVetoSpec | undefined;
   const unmappedApprovals: unknown[] = [];
+  const extraMintApprovals: unknown[] = [];
+  let seenMintApproval = false;
 
   for (const a of approvals) {
     if (!a || typeof a !== 'object') continue;
@@ -1348,6 +1609,12 @@ export function decompileCollection(rawCollection: any): DecompiledSpec {
     }
 
     if (from === 'Mint') {
+      if (seenMintApproval) {
+        extraMintApprovals.push(a);
+        continue;
+      }
+      seenMintApproval = true;
+
       if (init && init !== 'All') {
         minting.who = 'manager';
       }
@@ -1388,10 +1655,12 @@ export function decompileCollection(rawCollection: any): DecompiledSpec {
         // Burn / manager-remove approval — not a post-mint transfer policy
         continue;
       }
+      const maybeVeto = extractVotingVetoFromCriteria(crit);
+      if (maybeVeto && !votingVeto) votingVeto = maybeVeto;
+
       const roy = crit.userApprovalSettings?.userRoyalties;
       if (roy && roy.percentage !== undefined) {
         const rawPct = Number(roy.percentage);
-        // Canonical proto stores integer basis points (e.g. "500" = 5%); tolerate legacy float < 100 with decimals
         const bps = Number.isInteger(rawPct) ? rawPct : Math.round(rawPct * 100);
         transferPolicy = {
           mode: 'royalty',
@@ -1410,20 +1679,6 @@ export function decompileCollection(rawCollection: any): DecompiledSpec {
           ...(dailyCap ? { dailyCap } : {}),
           ...(perTxCap ? { perTxCap } : {})
         };
-        const vc = crit.votingChallenges?.[0];
-        if (vc) {
-          const voters: string[] = Array.isArray(vc.voters)
-            ? vc.voters
-                .map((v: any) => (typeof v === 'string' ? v : typeof v?.address === 'string' ? v.address : ''))
-                .filter(Boolean)
-            : [];
-          votingVeto = {
-            proposalId: String(vc.proposalId ?? ''),
-            voters,
-            quorumThreshold: String(vc.quorumThreshold ?? '1'),
-            delayAfterQuorumMs: Number(vc.delayAfterQuorum ?? 0)
-          };
-        }
       } else if (init === creator && creator !== '') {
         transferPolicy = { mode: 'manager_only' };
       } else if (to === 'All' && init === 'All') {
@@ -1432,11 +1687,14 @@ export function decompileCollection(rawCollection: any): DecompiledSpec {
         unmappedApprovals.push(a);
       }
     } else {
-      // Unrecognized custom approval sender
       unmappedApprovals.push(a);
     }
   }
 
+  if (extraMintApprovals.length > 0) {
+    unmapped.extraMintApprovals = extraMintApprovals;
+    notes.push('Multiple Mint approvals preserved in `spec.unmapped.extraMintApprovals`.');
+  }
   if (unmappedApprovals.length > 0) {
     unmapped.approvals = unmappedApprovals;
     notes.push('Preserved exotic or custom approval rules in `spec.unmapped.approvals`.');
@@ -1448,6 +1706,15 @@ export function decompileCollection(rawCollection: any): DecompiledSpec {
     notes.push('Preserved cosmosCoinWrapperPaths in `spec.unmapped.cosmosCoinWrapperPaths`.');
   }
 
+  // Preserve extraStandards beyond the canonical compiler-inferred standards
+  const canonicalStds = new Set(
+    [
+      ...canonicalStandardsForKind(kind, Boolean(backing && (kind === 'smart_token' || kind === 'agent_wallet'))),
+      ...(transferPolicy.mode === 'non_transferable' ? ['Non-Transferable'] : [])
+    ].map((s) => s.toLowerCase())
+  );
+  const extraStandards = standards.filter((s) => !canonicalStds.has(s.toLowerCase()));
+
   const mutability: MutabilityPolicy =
     isPermFrozen(collection, 'canUpdateCollectionApprovals') &&
     isPermFrozen(collection, 'canUpdateCollectionMetadata') &&
@@ -1458,6 +1725,8 @@ export function decompileCollection(rawCollection: any): DecompiledSpec {
         : 'manager_controlled';
 
   const preview = extractMetadataPreview(collection);
+  const rawUri = collection?.collectionMetadata?.uri;
+  const collectionMetadataUri = isLiveMetadataUri(rawUri) ? rawUri.trim() : undefined;
   const customData =
     typeof collection?.customData === 'string' && collection.customData.length > 0 ? collection.customData : undefined;
   const lossless = Object.keys(unmapped).length === 0;
@@ -1467,18 +1736,20 @@ export function decompileCollection(rawCollection: any): DecompiledSpec {
     notes,
     spec: {
       version: 1,
-      ledger: collection?.ledger === 'solana' ? 'solana' : 'cosmos',
+      ledger: detectedLedger,
       kind,
       creator,
       name: preview.name ?? 'Untitled Collection',
       description: preview.description ?? '',
       image: preview.image ?? '',
+      ...(collectionMetadataUri ? { collectionMetadataUri } : {}),
       ...(tokenCount !== undefined ? { tokenCount } : {}),
       minting,
       transferPolicy,
       mutability,
       ...(backing ? { backing } : {}),
       ...(votingVeto ? { votingVeto } : {}),
+      ...(extraStandards.length > 0 ? { extraStandards } : {}),
       ...(customData !== undefined ? { customData } : {}),
       ...(lossless ? {} : { unmapped })
     }
@@ -1510,31 +1781,45 @@ export function diffCompileSpec(
     };
   }
 
-  // Preserve existing live collectionMetadata.uri unless metadata was explicitly changed!
+  // Preserve existing live collectionMetadata.uri unless explicitly changed!
   const desiredCollection = { ...compiledRes.compiled.collection };
   const existingCm = existing?.collectionMetadata;
   if (existingCm && typeof existingCm === 'object') {
     const existingPreview = extractMetadataPreview(existing);
-    const previewUnchanged =
-      existingPreview.name !== undefined
-        ? desired.name === existingPreview.name &&
-          (desired.description ?? '') === (existingPreview.description ?? '') &&
-          (desired.image ?? '') === (existingPreview.image ?? '')
-        : desired.name === 'Untitled Collection' && !desired.description && !desired.image;
+    const existingUri = typeof existingCm.uri === 'string' ? existingCm.uri.trim() : '';
+    const hasLiveUri = isLiveMetadataUri(existingUri);
+    const explicitDesiredUri =
+      typeof desired.collectionMetadataUri === 'string' && desired.collectionMetadataUri.trim().length > 0
+        ? desired.collectionMetadataUri.trim()
+        : undefined;
 
-    if (previewUnchanged) {
-      // Never clobber live IPFS URI with placeholder when metadata wasn't explicitly changed!
+    if (explicitDesiredUri && explicitDesiredUri !== existingUri) {
+      desiredCollection.collectionMetadata = { uri: explicitDesiredUri, customData: '' };
+    } else if (hasLiveUri && existingPreview.name === undefined) {
+      // Live hosted URI (ipfs://... / https://...) with no inline customData preview:
+      // NEVER clobber the live URI unless the caller explicitly passed a different collectionMetadataUri!
       desiredCollection.collectionMetadata = existingCm;
     } else {
-      const updatedPayload: Record<string, string> = {
-        name: desired.name,
-        description: desired.description ?? ''
-      };
-      if (desired.image) updatedPayload.image = desired.image;
-      desiredCollection.collectionMetadata = {
-        uri: '',
-        customData: JSON.stringify(updatedPayload)
-      };
+      const previewUnchanged =
+        existingPreview.name !== undefined
+          ? desired.name === existingPreview.name &&
+            (desired.description ?? '') === (existingPreview.description ?? '') &&
+            (desired.image ?? '') === (existingPreview.image ?? '')
+          : desired.name === 'Untitled Collection' && !desired.description && !desired.image;
+
+      if (previewUnchanged) {
+        desiredCollection.collectionMetadata = existingCm;
+      } else {
+        const updatedPayload: Record<string, string> = {
+          name: desired.name,
+          description: desired.description ?? ''
+        };
+        if (desired.image) updatedPayload.image = desired.image;
+        desiredCollection.collectionMetadata = {
+          uri: '',
+          customData: JSON.stringify(updatedPayload)
+        };
+      }
     }
   }
 
@@ -1552,9 +1837,9 @@ export function diffCompileSpec(
   const updates: Record<string, unknown> = {};
 
   for (const [field, permKey, specPath] of checks) {
-    const oldVal = existing[field];
+    const oldVal = field === 'collectionApprovals' ? stripHydratedApprovalFields(existing[field]) : existing[field];
     const newVal = desiredCollection[field];
-    if (newVal !== undefined && JSON.stringify(oldVal) !== JSON.stringify(newVal)) {
+    if (newVal !== undefined && canonicalStringify(oldVal) !== canonicalStringify(newVal)) {
       if (isPermFrozen(existing, permKey)) {
         errors.push({
           code: 'ERR_PERMISSION_FROZEN',
@@ -1570,24 +1855,53 @@ export function diffCompileSpec(
     }
   }
 
+  // Diff collectionPermissions when mutability changes (enforcing already-frozen permissions!)
+  const existingPerms = existing?.collectionPermissions;
+  const desiredPerms = desiredCollection.collectionPermissions as Record<string, unknown> | undefined;
+  if (existingPerms && typeof existingPerms === 'object' && desiredPerms && typeof desiredPerms === 'object') {
+    if (canonicalStringify(existingPerms) !== canonicalStringify(desiredPerms)) {
+      let blockedPerm = false;
+      for (const permKey of Object.keys(existingPerms)) {
+        if (
+          canonicalStringify(existingPerms[permKey]) !== canonicalStringify(desiredPerms[permKey]) &&
+          isPermFrozen(existing, permKey)
+        ) {
+          blockedPerm = true;
+          errors.push({
+            code: 'ERR_PERMISSION_FROZEN',
+            severity: 'error',
+            fieldPath: 'spec.mutability',
+            message: `Cannot modify collectionPermissions.${permKey} on collection #${collectionId}: permission is permanently frozen`,
+            fixHint: 'Frozen permissions cannot be relaxed on-chain; revert `spec.mutability` or deploy a new collection.'
+          });
+        }
+      }
+      if (!blockedPerm) {
+        changedFields.push('collectionPermissions');
+        updates.collectionPermissions = desiredPerms;
+      }
+    }
+  }
+
   if (errors.length > 0) return { ok: false, diagnostics: errors };
 
-  const creator = String(desiredCollection.creator);
+  // Signer MUST be the CURRENT on-chain manager (or creator), NEVER the *new* manager on a manager transfer!
+  const currentSigner = String(existing?.manager || existing?.creator || desiredCollection.creator);
   const messages: Record<string, unknown>[] = [];
 
   if (changedFields.length === 1 && changedFields[0] === 'collectionApprovals') {
     messages.push({
       typeUrl: '/tokenization.MsgSetCollectionApprovals',
-      value: { creator, collectionId, collectionApprovals: updates.collectionApprovals }
+      value: { creator: currentSigner, collectionId, collectionApprovals: updates.collectionApprovals }
     });
   } else if (changedFields.length === 1 && changedFields[0] === 'validTokenIds') {
     messages.push({
       typeUrl: '/tokenization.MsgSetValidTokenIds',
-      value: { creator, collectionId, validTokenIds: updates.validTokenIds }
+      value: { creator: currentSigner, collectionId, validTokenIds: updates.validTokenIds }
     });
   } else if (changedFields.length > 0) {
     const msgValue: Record<string, unknown> = {
-      creator,
+      creator: currentSigner,
       collectionId,
       updateValidTokenIds: false,
       updateCollectionPermissions: false,
@@ -1672,6 +1986,47 @@ function toVerifiedStandardsReport(
   };
 }
 
+/**
+ * Merge a partial update message (`MsgSetCollectionApprovals`, `MsgSetValidTokenIds`,
+ * `MsgUpdateCollection`) onto `existingCollection` so downstream `auditCollection` and
+ * `verifyStandardsCompliance` inspect the true effective post-tx collection state.
+ */
+function buildEffectiveCollectionView(typeUrl: string, val: any, existingCollection?: any): any {
+  const base = existingCollection && typeof existingCollection === 'object' ? unwrapCollectionObject(existingCollection) : null;
+  if (!base) return val;
+
+  if (typeUrl === '/tokenization.MsgSetCollectionApprovals') {
+    return { ...base, collectionApprovals: val.collectionApprovals ?? base.collectionApprovals };
+  }
+  if (typeUrl === '/tokenization.MsgSetValidTokenIds') {
+    return { ...base, validTokenIds: val.validTokenIds ?? base.validTokenIds };
+  }
+  if (typeUrl === '/tokenization.MsgUpdateCollection') {
+    const merged: Record<string, unknown> = { ...base };
+    const flagPairs: Array<[string, string]> = [
+      ['updateValidTokenIds', 'validTokenIds'],
+      ['updateCollectionPermissions', 'collectionPermissions'],
+      ['updateManager', 'manager'],
+      ['updateCollectionMetadata', 'collectionMetadata'],
+      ['updateTokenMetadata', 'tokenMetadata'],
+      ['updateCustomData', 'customData'],
+      ['updateCollectionApprovals', 'collectionApprovals'],
+      ['updateStandards', 'standards'],
+      ['updateIsArchived', 'isArchived']
+    ];
+    for (const [flag, field] of flagPairs) {
+      if (val?.[flag] === true && val[field] !== undefined) {
+        merged[field] = val[field];
+      }
+    }
+    if (Array.isArray(val?.aliasPathsToAdd) && val.aliasPathsToAdd.length > 0) {
+      merged.aliasPathsToAdd = [...(Array.isArray(base.aliasPathsToAdd) ? base.aliasPathsToAdd : []), ...val.aliasPathsToAdd];
+    }
+    return merged;
+  }
+  return val;
+}
+
 export function analyzeSimulationDiff(
   proposedTx: any,
   existingCollection?: any,
@@ -1713,7 +2068,6 @@ export function analyzeSimulationDiff(
       msg: (m?.value ?? m ?? {}) as Record<string, unknown>
     }));
 
-    // Collect any backing alias addresses from messages so we classify escrow deltas accurately
     for (const msg of msgs) {
       const val = msg?.value ?? msg?.collection ?? msg;
       const backedDenom = val?.invariants?.cosmosCoinBackedPath?.conversion?.sideA?.denom;
@@ -1745,8 +2099,8 @@ export function analyzeSimulationDiff(
       for (const [collectionId, balArr] of Object.entries(collMap)) {
         const items = Array.isArray(balArr) ? balArr : [];
         for (const bal of items) {
-          const amt = BigInt((bal as any).amount ?? 0);
-          if (amt === 0n) continue;
+          const amt = safeBigInt((bal as any).amount);
+          if (amt === null || amt === 0n) continue;
           balanceDeltas.push({
             address,
             asset: `collection:${collectionId}`,
@@ -1764,12 +2118,16 @@ export function analyzeSimulationDiff(
     messageTypes.push(t);
     const val = msg?.value ?? msg?.collection ?? msg;
 
-    if (t.includes('Collection') || t === 'create_collection') {
+    const isCollectionMsg =
+      t.includes('Collection') || t === 'create_collection' || t === '/tokenization.MsgSetValidTokenIds';
+
+    if (isCollectionMsg) {
+      const effectiveVal = buildEffectiveCollectionView(t, val, existingCollection);
       const oldMap = new Map<string, any>(
         (existingCollection?.collectionApprovals ?? []).map((a: any) => [String(a.approvalId ?? ''), a])
       );
       const seen = new Set<string>();
-      for (const a of val?.collectionApprovals ?? []) {
+      for (const a of effectiveVal?.collectionApprovals ?? []) {
         const id = String(a.approvalId ?? '(unnamed)');
         seen.add(id);
         const item = {
@@ -1779,17 +2137,18 @@ export function analyzeSimulationDiff(
           summary: `${a.fromListId ?? ''} -> ${a.toListId ?? ''}`
         };
         if (!oldMap.has(id)) approvalsAdded.push(item);
-        else if (JSON.stringify(oldMap.get(id)) !== JSON.stringify(a)) approvalsModified.push(item);
+        else if (canonicalStringify(stripHydratedApprovalFields([oldMap.get(id)])) !== canonicalStringify([a])) {
+          approvalsModified.push(item);
+        }
       }
       for (const id of oldMap.keys()) {
         if (!seen.has(id)) approvalsRemoved.push(id);
       }
 
-      for (const k of Object.keys(val?.collectionPermissions ?? {})) {
-        if (isPermFrozen(val, k) && !isPermFrozen(existingCollection, k)) permissionsFrozen.push(k);
+      for (const k of Object.keys(effectiveVal?.collectionPermissions ?? {})) {
+        if (isPermFrozen(effectiveVal, k) && !isPermFrozen(existingCollection, k)) permissionsFrozen.push(k);
       }
 
-      // Static mint escrow coin transfers (when not already parsed from live events)
       if (rawEvents.length === 0 && Array.isArray(val?.mintEscrowCoinsToTransfer)) {
         const escrowTarget = existingCollection?.mintEscrowAddress || 'mint-escrow';
         const creatorAddr = String(val?.creator ?? '');
@@ -1813,8 +2172,20 @@ export function analyzeSimulationDiff(
         }
       }
 
+      const isPartialUpdate =
+        t === '/tokenization.MsgSetCollectionApprovals' ||
+        t === '/tokenization.MsgSetValidTokenIds' ||
+        t === '/tokenization.MsgUpdateCollection';
+
+      const targetForChecks =
+        isPartialUpdate && existingCollection
+          ? effectiveVal
+          : msg?.typeUrl
+            ? { messages: [msg] }
+            : effectiveVal;
+
       // Canonical auditCollection for complete security / retained-mutability risk analysis
-      const audit = auditCollection({ collection: msg?.typeUrl ? { messages: [msg] } : val });
+      const audit = auditCollection({ collection: targetForChecks });
       for (const finding of audit.findings) {
         if (finding.severity === 'critical' || finding.severity === 'warning') {
           stillMutableRisks.push({
@@ -1826,12 +2197,9 @@ export function analyzeSimulationDiff(
       }
 
       // Canonical verifyStandardsCompliance (single source of truth)
-      const compliance = verifyStandardsCompliance(
-        msg?.typeUrl ? { messages: [msg] } : val,
-        existingCollection
-      );
-      const claimedStandards: string[] = Array.isArray(val?.standards)
-        ? val.standards.filter((s: unknown): s is string => typeof s === 'string')
+      const compliance = verifyStandardsCompliance(targetForChecks, existingCollection);
+      const claimedStandards: string[] = Array.isArray(effectiveVal?.standards)
+        ? effectiveVal.standards.filter((s: unknown): s is string => typeof s === 'string')
         : [];
       verifiedStandards = toVerifiedStandardsReport(claimedStandards, compliance.violations);
     } else if (rawEvents.length === 0 && t === '/cosmos.bank.v1beta1.MsgSend') {
@@ -1849,10 +2217,10 @@ export function analyzeSimulationDiff(
         const from = String(transfer?.from ?? '');
         const toAddrs: string[] = Array.isArray(transfer?.toAddresses) ? transfer.toAddresses : [];
         for (const bal of transfer?.balances ?? []) {
-          const amt = String(bal?.amount ?? '0');
-          if (amt === '0') continue;
+          const amt = safeBigInt(bal?.amount);
+          if (amt === null || amt === 0n) continue;
           if (from) {
-            const totalOut = BigInt(amt) * BigInt(Math.max(1, toAddrs.length));
+            const totalOut = amt * BigInt(Math.max(1, toAddrs.length));
             balanceDeltas.push({ address: from, asset: `collection:${cid}`, delta: `-${totalOut}`, direction: 'out' });
           }
           for (const to of toAddrs) {

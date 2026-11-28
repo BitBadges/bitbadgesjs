@@ -179,4 +179,22 @@ describe('repeated-trial metrics', () => {
     expect(String(out.note)).toContain('[REDACTED_MNEMONIC]');
     expect(out.jwtToken).toBe('[REDACTED_JWT]');
   });
+
+  it('guards cycles and preserves Date and Error instances in redactTrace', () => {
+    const shared = { tag: 'shared' };
+    const cyclic: Record<string, unknown> = {
+      a: shared,
+      b: shared,
+      at: new Date('2026-01-02T03:04:05.000Z'),
+      err: new Error('failed with SECRET_TOKEN')
+    };
+    cyclic.self = cyclic;
+
+    const out = redactTrace(cyclic, ['SECRET_TOKEN']) as Record<string, unknown>;
+    expect(out.a).toEqual({ tag: 'shared' });
+    expect(out.b).toEqual({ tag: 'shared' });
+    expect(out.self).toBe('[CIRCULAR]');
+    expect(out.at).toBe('2026-01-02T03:04:05.000Z');
+    expect(out.err).toEqual({ name: 'Error', message: 'failed with [REDACTED]' });
+  });
 });

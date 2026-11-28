@@ -41,12 +41,20 @@ export function inferToolAnnotations(toolName: string): {
   idempotentHint: boolean;
   openWorldHint: boolean;
 } {
+  if (toolName === 'get_review_url') {
+    return {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true
+    };
+  }
   const isRead =
-    /^(list_|get_|query_|search|lookup_|validate_|verify_|review_|audit_|analyze_|explain_|convert_|derive_|compute_|fetch_|diagnose_|simulate_|compile_|decompile_|diff_compile_)/.test(
+    /^(list_|get_|query_|search|lookup_|validate_|verify_|review_|audit_|analyze_|explain_|convert_|derive_|compute_|fetch_|diagnose_|simulate_|compile_|decompile_|diff_compile_|describe_)/.test(
       toolName
     );
   const isDestructive = /^(reset_|remove_|delete_)/.test(toolName);
-  const isOpenWorld = /^(query_|lookup_|search|fetch_|simulate_transaction$)/.test(toolName);
+  const isOpenWorld = /^(query_|lookup_|search$|search_plugins$|fetch_|simulate_transaction$)/.test(toolName);
   return {
     readOnlyHint: isRead,
     destructiveHint: isDestructive,
@@ -197,7 +205,8 @@ export function createServer(options: CreateServerOptions = {}): Server {
   // CallTool — dispatch through canonical toolRegistry, enforcing remote-vs-local capability boundaries.
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    if (mode === 'remote' && !isToolRemoteSafe(name)) {
+    const isRegistered = Object.prototype.hasOwnProperty.call(toolRegistry, name);
+    if (mode === 'remote' && isRegistered && !isToolRemoteSafe(name)) {
       const err = {
         code: 'ERR_LOCAL_ONLY_TOOL',
         category: 'capability',
@@ -213,7 +222,12 @@ export function createServer(options: CreateServerOptions = {}): Server {
       };
     }
 
-    const { text, result, isError, error } = await callTool(name, args);
+    const effectiveArgs =
+      mode === 'remote' && name === 'search_api'
+        ? { ...(args && typeof args === 'object' ? args : {}), remoteOnly: true }
+        : args;
+
+    const { text, result, isError, error } = await callTool(name, effectiveArgs);
     const response: any = {
       content: [{ type: 'text', text }],
       ...(error ? { structuredContent: { error } } : {}),

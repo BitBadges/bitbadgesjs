@@ -163,8 +163,8 @@ describe('BitBadgesSpec v1 — Canonical Cosmos Wire Format, Validation & Parity
     expect(aliasPath.denom).toMatch(/^[a-zA-Z_{}-]+$/);
     expect(aliasPath.conversion.sideA.denom).toBeUndefined();
 
-    // 5. Address List
-    assertChainValidAndCompliant(
+    // 5. Address List (MUST have noForcefulPostMintTransfers: false so manager-remove works)
+    const addrList = assertChainValidAndCompliant(
       {
         kind: 'address_list',
         creator: ALICE_ETH,
@@ -173,6 +173,7 @@ describe('BitBadgesSpec v1 — Canonical Cosmos Wire Format, Validation & Parity
       },
       'address_list'
     );
+    expect((addrList.collection.invariants as any).noForcefulPostMintTransfers).toBe(false);
 
     // 6. Agent Wallet (unbacked with allowlist + dailyCap + votingVeto)
     const agentWallet = assertChainValidAndCompliant(
@@ -405,7 +406,7 @@ describe('BitBadgesSpec v1 — Canonical Cosmos Wire Format, Validation & Parity
   it('gates experimental Solana off by default in compileSpec and diffCompileSpec', () => {
     const solDisabled = compileSpec({
       ledger: 'solana',
-      kind: 'credit',
+      kind: 'fungible',
       creator: '11111111111111111111111111111111',
       name: 'Credits',
       minting: { memo: 'short memo' }
@@ -418,7 +419,7 @@ describe('BitBadgesSpec v1 — Canonical Cosmos Wire Format, Validation & Parity
     const sol = compileSpec(
       {
         ledger: 'solana',
-        kind: 'credit',
+        kind: 'fungible',
         creator: '11111111111111111111111111111111',
         name: 'Credits',
         minting: { memo: 'x'.repeat(SOLANA_MAX_MEMO_BYTES + 1) }
@@ -427,6 +428,228 @@ describe('BitBadgesSpec v1 — Canonical Cosmos Wire Format, Validation & Parity
     );
     expect(sol.ok).toBe(false);
     if (!sol.ok) expect(sol.diagnostics.some((d) => d.code === 'ERR_SOLANA_MEMO_TOO_LONG')).toBe(true);
+  });
+
+  it('rejects unsupported stub kinds and enforces votingVeto, subscription, royalty, tokenCount, and backing validations', () => {
+    const expectCode = (spec: unknown, code: string) => {
+      const res = compileSpec(spec as BitBadgesSpec);
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.diagnostics.map((d) => d.code)).toContain(code);
+    };
+
+    for (const stubKind of ['bounty', 'crowdfund', 'auction', 'payment', 'credit']) {
+      expectCode({ kind: stubKind, creator: ALICE_ETH, name: 'Stub' }, 'ERR_SPEC_KIND_REQUIRES_CANONICAL_BUILDER');
+    }
+
+    expectCode(
+      { kind: 'fungible', creator: ALICE_ETH, name: 'F', tokenCount: 5 },
+      'ERR_SINGLE_TOKEN_ID_REQUIRED'
+    );
+    expectCode(
+      { kind: 'fungible', creator: ALICE_ETH, name: 'F', minting: { durationMs: DAY_MS } },
+      'ERR_CUSTOM_OWNERSHIP_TIMES_NOT_ALLOWED'
+    );
+    expectCode(
+      { kind: 'subscription', creator: ALICE_ETH, name: 'Sub', minting: { durationMs: DAY_MS } },
+      'ERR_SUBSCRIPTION_PRICE_REQUIRED'
+    );
+    expectCode(
+      {
+        kind: 'subscription',
+        creator: ALICE_ETH,
+        name: 'Sub',
+        minting: { durationMs: DAY_MS, price: { amount: '10', denom: 'ubadge' }, merkleRoot: 'ab'.repeat(32) }
+      },
+      'ERR_SUBSCRIPTION_MERKLE_NOT_SUPPORTED'
+    );
+    expectCode(
+      { kind: 'fungible', creator: ALICE_ETH, name: 'R', transferPolicy: { mode: 'royalty', bps: 0, recipient: BOB_ETH } },
+      'ERR_ROYALTY_BPS_RANGE'
+    );
+    expectCode(
+      {
+        kind: 'smart_token',
+        creator: ALICE_ETH,
+        name: 'ST',
+        backing: { denom: USDC_IBC, amountPerToken: '1', dailyWithdrawLimit: '0', require2faCollectionId: 'bad' }
+      },
+      'ERR_INVALID_DAILY_WITHDRAW_LIMIT'
+    );
+    expectCode(
+      {
+        kind: 'smart_token',
+        creator: ALICE_ETH,
+        name: 'ST',
+        backing: { denom: USDC_IBC, amountPerToken: '1', require2faCollectionId: '0' }
+      },
+      'ERR_INVALID_2FA_COLLECTION_ID'
+    );
+    expectCode(
+      { kind: 'fungible', creator: ALICE_ETH, name: 'DS', minting: { dynamicStoreId: 'abc' } },
+      'ERR_INVALID_DYNAMIC_STORE_ID'
+    );
+    expectCode(
+      {
+        kind: 'fungible',
+        creator: ALICE_ETH,
+        name: 'V',
+        transferPolicy: { mode: 'non_transferable' },
+        votingVeto: { proposalId: 'p', voters: [ALICE_ETH], quorumThreshold: '50' }
+      },
+      'ERR_VOTING_VETO_REQUIRES_TRANSFER_APPROVAL'
+    );
+    expectCode(
+      {
+        kind: 'fungible',
+        creator: ALICE_ETH,
+        name: 'V',
+        transferPolicy: { mode: 'free' },
+        votingVeto: { proposalId: '', voters: [], quorumThreshold: '101' }
+      },
+      'ERR_EMPTY_PROPOSAL_ID'
+    );
+    expectCode(
+      {
+        kind: 'fungible',
+        creator: ALICE_ETH,
+        name: 'V',
+        transferPolicy: { mode: 'free' },
+        votingVeto: { proposalId: 'p1', voters: ['bad'], quorumThreshold: '0' }
+      },
+      'ERR_INVALID_VOTER_ADDRESS'
+    );
+
+    // VotingVeto attaches to non-allowlist transfer approvals too (e.g. free transfer)
+    const freeWithVeto = assertChainValidAndCompliant(
+      {
+        kind: 'fungible',
+        creator: ALICE_ETH,
+        name: 'Vetoed Coin',
+        transferPolicy: { mode: 'free' },
+        votingVeto: { proposalId: 'p-free', voters: [ALICE_ETH], quorumThreshold: '50' },
+        mutability: 'frozen'
+      },
+      'free_with_veto'
+    );
+    const freeAppr = (freeWithVeto.collection.collectionApprovals as any[]).find((a) => a.approvalId === 'free-transfer');
+    expect(freeAppr.approvalCriteria.votingChallenges).toHaveLength(1);
+    expect(decompileCollection(freeWithVeto.collection).spec.votingVeto?.proposalId).toBe('p-free');
+  });
+
+  it('hardens diffCompileSpec (current manager signer, live URI preservation, mutability diff, hydrated indexer fields) and decompileCollection edge cases', () => {
+    const base = assertChainValidAndCompliant(
+      {
+        kind: 'fungible',
+        creator: ALICE_ETH,
+        name: 'Live Token',
+        collectionMetadataUri: 'ipfs://QmLiveCid999',
+        extraStandards: ['CustomTag'],
+        minting: { maxSupply: '100' },
+        transferPolicy: { mode: 'free' },
+        mutability: 'manager_controlled'
+      },
+      'live_token'
+    );
+
+    // Hydrated indexer shape + live URI
+    const aliceBb = String(base.collection.creator);
+    const liveWithHydrated = {
+      ...base.collection,
+      collectionId: '88',
+      collectionApprovals: (base.collection.collectionApprovals as any[]).map((a) => ({
+        ...a,
+        fromList: { listId: a.fromListId },
+        toList: { listId: a.toListId },
+        details: { hydrated: true }
+      }))
+    };
+
+    // 1. Decompile preserves extraStandards & collectionMetadataUri
+    const dec = decompileCollection(liveWithHydrated);
+    expect(dec.spec.extraStandards).toEqual(['CustomTag']);
+    expect(dec.spec.collectionMetadataUri).toBe('ipfs://QmLiveCid999');
+
+    // 2. Manager transfer MUST sign as CURRENT manager (Alice), NEVER the new manager (Bob),
+    //    AND must NOT clobber live URI when user provides a display name without changing collectionMetadataUri
+    const mgrTransfer = diffCompileSpec(liveWithHydrated, {
+      ...dec.spec,
+      name: 'Display Name Only',
+      creator: BOB_ETH,
+      mutability: 'frozen'
+    });
+    expect(mgrTransfer.ok).toBe(true);
+    if (!mgrTransfer.ok) return;
+    expect(mgrTransfer.diff.changedFields).toEqual(expect.arrayContaining(['manager', 'collectionPermissions']));
+    expect(mgrTransfer.diff.changedFields).not.toContain('collectionMetadata');
+    expect(mgrTransfer.diff.changedFields).not.toContain('collectionApprovals');
+    const updateMsg = mgrTransfer.diff.messages[0] as any;
+    expect(updateMsg.value.creator).toBe(aliceBb);
+    expect(updateMsg.value.manager).not.toBe(aliceBb);
+    expect(updateMsg.value.updateCollectionPermissions).toBe(true);
+
+    // 3. Decompile preserves top-level solana ledger & sets lossless=false on non-1-based ranges / multiple Mint approvals
+    const solDec = decompileCollection({ ledger: 'solana', collection: base.collection });
+    expect(solDec.spec.ledger).toBe('solana');
+
+    const nonOneBased = decompileCollection({ ...base.collection, validTokenIds: [{ start: '5', end: '10' }] });
+    expect(nonOneBased.lossless).toBe(false);
+
+    const multiMint = decompileCollection({
+      ...base.collection,
+      collectionApprovals: [
+        ...(base.collection.collectionApprovals as any[]),
+        { ...(base.collection.collectionApprovals as any[])[0], approvalId: 'mint-2' }
+      ]
+    });
+    expect(multiMint.lossless).toBe(false);
+  });
+
+  it('merges existingCollection context for partial update msgs and guards malformed amounts in analyzeSimulationDiff', () => {
+    const base = assertChainValidAndCompliant(
+      {
+        kind: 'fungible',
+        creator: ALICE_ETH,
+        name: 'Partial Update Base',
+        minting: { maxSupply: '100' },
+        transferPolicy: { mode: 'free' },
+        mutability: 'manager_controlled'
+      },
+      'partial_update_base'
+    );
+    const live: Record<string, any> = { ...base.collection, collectionId: '55' };
+
+    const partialDiff = analyzeSimulationDiff(
+      {
+        messages: [
+          {
+            typeUrl: '/tokenization.MsgSetCollectionApprovals',
+            value: {
+              creator: live.creator,
+              collectionId: '55',
+              collectionApprovals: live.collectionApprovals
+            }
+          }
+        ]
+      },
+      live
+    );
+    expect(partialDiff.verifiedStandards?.allClaimedVerified).toBe(true);
+    expect(partialDiff.verifiedStandards?.verifiedStandards).toEqual(['Fungible Tokens']);
+
+    // Malformed amount string in MsgTransferTokens must NOT throw
+    expect(() =>
+      analyzeSimulationDiff({
+        messages: [
+          {
+            typeUrl: '/tokenization.MsgTransferTokens',
+            value: {
+              collectionId: '55',
+              transfers: [{ from: live.creator, toAddresses: [live.creator], balances: [{ amount: 'not-a-bigint' }] }]
+            }
+          }
+        ]
+      })
+    ).not.toThrow();
   });
 
   it('populates real balanceDeltas, escrowDeltas, auditCollection stillMutableRisks, and canonical verifyStandardsCompliance in analyzeSimulationDiff', () => {
