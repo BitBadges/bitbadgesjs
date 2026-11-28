@@ -8,13 +8,7 @@
  */
 
 import { z } from 'zod';
-import {
-  callTool,
-  getToolToolsets,
-  isToolRemoteSafe,
-  listTools,
-  type ToolSchema
-} from '../tools/registry.js';
+import { callTool, isToolRemoteSafe, listTools, type ToolSchema } from '../tools/registry.js';
 import { isExperimentalSolanaEnabled } from '../spec/index.js';
 import { isExperimentalCodeModeEnabled, runBitBadgesScript } from '../codemode/index.js';
 
@@ -51,24 +45,25 @@ export interface BitBadgesAiSdkTool<TInput = any, TOutput = AdapterToolResponse>
 export interface CreateAiSdkToolsOptions {
   /**
    * Transport capability mode. Defaults to `'remote'` so hosted/serverless Vercel AI SDK apps
-   * only expose tools where `isToolRemoteSafe(name) === true` (automatically excluding all
-   * `standard_*` CLI-spawning tools, `request_browser_review`, `run_bitbadges_script`,
-   * `run_lifecycle`, local signing-request tools, etc.).
+   * only expose stateless tools where `isToolRemoteSafe(name) === true` (automatically excluding
+   * all `standard_*` CLI-spawning tools, all stateful in-memory `session` tools such as `set_*`/
+   * `add_*`/`remove_*`/`get_transaction`/`reset_session`, `request_browser_review`,
+   * `run_bitbadges_script`, `run_lifecycle`, local signing-request tools, etc. — even when
+   * `toolsets: 'all'` is passed).
    *
-   * Pass `'local'` explicitly when running alongside the local `bb` CLI and lifecycle runner.
+   * Pass `'local'` explicitly when running alongside the local `bb` CLI, stateful sessions,
+   * and lifecycle runner.
    */
   mode?: AdapterMode;
   /**
    * Optional toolset filter forwarded to `listTools` (e.g. `'build,validate'`, `['query', 'docs']`, or `'all'`).
-   *
-   * When omitted in `mode: 'remote'` (and `BITBADGES_MCP_TOOLSETS` is unset), stateful in-memory
-   * `session` tools (`set_*`, `add_*`, `remove_*`, `get_transaction`, `reset_session`, `list_presets`)
-   * are excluded by default so serverless apps get a lean, stateless remote-safe tool surface.
-   * Pass `toolsets: 'all'` or include `'session'` in `toolsets` to opt into stateful session tools.
+   * In `mode: 'remote'`, results are always further constrained by `isToolRemoteSafe(name)`.
    */
   toolsets?: string | readonly string[];
   /**
-   * Explicitly opt in to experimental Solana ledger compilation/diffing (`compile_spec`, `diff_compile_spec`).
+   * Explicitly opt in to experimental Solana ledger compilation/diffing/simulation
+   * (`compile_spec`, `diff_compile_spec`, `simulate_transaction_diff`, and `bb.*` inside
+   * local `run_bitbadges_script`).
    * Defaults to `isExperimentalSolanaEnabled()` (OFF unless `BITBADGES_EXPERIMENTAL_SOLANA=1|true|yes`).
    */
   experimentalSolana?: boolean;
@@ -101,6 +96,21 @@ function makeError(
   };
 }
 
+function canonicalUniqueKey(value: unknown): string {
+  if (value === null) return 'p:null:null';
+  const t = typeof value;
+  if (t !== 'object') {
+    return `p:${t}:${String(value)}`;
+  }
+  if (Array.isArray(value)) {
+    return `a:[${value.map((item) => canonicalUniqueKey(item)).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  const entries = keys.map((k) => `${JSON.stringify(k)}:${canonicalUniqueKey(obj[k])}`);
+  return `o:{${entries.join(',')}}`;
+}
+
 function literalValueToZod(value: unknown): z.ZodTypeAny {
   if (
     typeof value === 'string' ||
@@ -110,8 +120,9 @@ function literalValueToZod(value: unknown): z.ZodTypeAny {
   ) {
     return z.literal(value);
   }
+  const expectedKey = canonicalUniqueKey(value);
   const serialized = JSON.stringify(value);
-  return z.unknown().refine((candidate) => JSON.stringify(candidate) === serialized, {
+  return z.unknown().refine((candidate) => canonicalUniqueKey(candidate) === expectedKey, {
     message: `Expected constant value ${serialized}`
   });
 }
@@ -159,7 +170,9 @@ export function jsonSchemaPropertyToZod(prop: any): z.ZodTypeAny {
     }
   } else if (Array.isArray(prop.type) && prop.type.length > 0) {
     schema = buildUnion(
-      prop.type.map((t: string) => jsonSchemaPropertyToZod({ ...prop, type: t, description: undefined }))
+      prop.type.map((t: string) =>
+        jsonSchemaPropertyToZod({ ...prop, type: t, description: undefined, nullable: undefined })
+      )
     );
   } else if (prop.type === 'null') {
     schema = z.null();
@@ -191,9 +204,7 @@ export function jsonSchemaPropertyToZod(prop: any): z.ZodTypeAny {
     if (typeof prop.maxItems === 'number') arr = arr.max(prop.maxItems);
     if (prop.uniqueItems === true) {
       schema = arr.refine(
-        (items) =>
-          new Set(items.map((item) => (typeof item === 'object' && item !== null ? JSON.stringify(item) : item)))
-            .size === items.length,
+        (items) => new Set(items.map((item) => canonicalUniqueKey(item))).size === items.length,
         { message: 'Array items must be unique' }
       );
     } else {
@@ -214,6 +225,8 @@ export function jsonSchemaPropertyToZod(prop: any): z.ZodTypeAny {
       } else {
         schema = z.object(shape).passthrough();
       }
+    } else if (prop.additionalProperties === false) {
+      schema = z.object({}).strict();
     } else if (prop.additionalProperties && typeof prop.additionalProperties === 'object') {
       schema = z.record(jsonSchemaPropertyToZod(prop.additionalProperties));
     } else {
@@ -311,21 +324,10 @@ export function createBitBadgesAiSdkTools(
 ): Record<string, BitBadgesAiSdkTool> {
   const mode: AdapterMode = options.mode ?? 'remote';
   const tools: Record<string, BitBadgesAiSdkTool> = {};
-  const hasExplicitToolsets =
-    options.toolsets !== undefined ||
-    (typeof process !== 'undefined' && Boolean(process.env?.BITBADGES_MCP_TOOLSETS?.trim()));
 
-  const registryTools = listTools(options.toolsets).filter((t) => {
-    if (mode === 'remote') {
-      if (!isToolRemoteSafe(t.name)) return false;
-      // Keep the default remote/serverless surface lean & stateless by excluding
-      // stateful in-memory `session` tools unless explicitly requested via `toolsets`.
-      if (!hasExplicitToolsets && getToolToolsets(t.name).includes('session') && t.name !== 'get_review_url') {
-        return false;
-      }
-    }
-    return true;
-  });
+  const registryTools = listTools(options.toolsets).filter(
+    (t) => mode === 'local' || isToolRemoteSafe(t.name)
+  );
 
   for (const schema of registryTools) {
     const zodSchema = toolInputSchemaToZod(schema.inputSchema);
@@ -376,14 +378,24 @@ export function createBitBadgesAiSdkTools(
           const scriptRes = runBitBadgesScript(parsed.data.code, {
             timeoutMs: parsed.data.timeoutMs,
             maxOutputBytes: parsed.data.maxOutputBytes,
-            experimentalCodeMode: effectiveExperimentalCodeMode
+            experimentalCodeMode: effectiveExperimentalCodeMode,
+            experimentalSolana: effectiveExperimentalSolana
           });
           if (!scriptRes.ok) {
+            const code = scriptRes.error?.code ?? 'ERR_CODEMODE_EXECUTION';
+            const isDisabled = code === 'ERR_EXPERIMENTAL_CODEMODE_DISABLED';
+            const fixHint = isDisabled
+              ? 'Opt in via BITBADGES_EXPERIMENTAL_CODEMODE=1 or { mode: "local", experimentalCodeMode: true }.'
+              : code === 'ERR_SCRIPT_TIMEOUT'
+                ? 'Reduce script execution time or increase timeoutMs within allowed bounds.'
+                : code === 'ERR_SCRIPT_SYNTAX' || code === 'ERR_FORBIDDEN_SYNTAX'
+                  ? 'Fix JavaScript syntax errors and avoid disallowed constructs (e.g. dynamic import()).'
+                  : 'Inspect script logs and error diagnostics, fix the script, and retry.';
             return makeError(
-              scriptRes.error?.code ?? 'ERR_CODEMODE_EXECUTION',
-              scriptRes.error?.code === 'ERR_EXPERIMENTAL_CODEMODE_DISABLED' ? 'capability' : 'execution',
+              code,
+              isDisabled ? 'capability' : 'execution',
               scriptRes.error?.message ?? 'Code Mode execution failed',
-              'Opt in via BITBADGES_EXPERIMENTAL_CODEMODE=1 or { mode: "local", experimentalCodeMode: true }.',
+              fixHint,
               { diagnostics: scriptRes }
             );
           }

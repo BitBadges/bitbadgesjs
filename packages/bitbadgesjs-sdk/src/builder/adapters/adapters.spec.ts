@@ -30,7 +30,7 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
   });
 
   describe('Remote vs. Local single-source-of-truth capability boundaries', () => {
-    it('excludes all non-remoteSafe tools (standard_*, request_browser_review, run_bitbadges_script, run_lifecycle, verify_standards) in remote mode', () => {
+    it('excludes all non-remoteSafe tools (standard_*, stateful session tools, request_browser_review, run_bitbadges_script, run_lifecycle, verify_standards) in remote mode', () => {
       const remoteTools = createBitBadgesAiSdkTools(); // defaults to mode: 'remote'
       const remoteAllToolsets = createBitBadgesAiSdkTools({ mode: 'remote', toolsets: 'all' });
       const localTools = createBitBadgesAiSdkTools({ mode: 'local' });
@@ -38,18 +38,20 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
       const remoteNames = Object.keys(remoteTools);
       const remoteAllNames = Object.keys(remoteAllToolsets);
       const localNames = Object.keys(localTools);
+      const expectedRemoteSafeNames = Object.keys(toolRegistry).filter(isToolRemoteSafe);
 
-      // Default remote surface stays lean & stateless (< 100 tools; excludes stateful session mutators)
+      // Remote surface matches single-source-of-truth isToolRemoteSafe exactly (lean & stateless, < 80 tools)
       expect(remoteNames.length).toBeGreaterThan(20);
       expect(remoteNames.length).toBeLessThan(80);
-      expect(remoteAllNames.length).toBeGreaterThan(remoteNames.length);
+      expect(remoteNames).toEqual(expectedRemoteSafeNames);
+      expect(remoteAllNames).toEqual(expectedRemoteSafeNames);
       expect(localNames.length).toBeGreaterThan(remoteAllNames.length);
 
       // Zero standard_* CLI-spawning tools in remote mode (default AND toolsets: 'all')
       expect(remoteNames.filter((n) => n.startsWith('standard_'))).toEqual([]);
       expect(remoteAllNames.filter((n) => n.startsWith('standard_'))).toEqual([]);
 
-      // Zero local-only tools in remote mode
+      // Zero local-only or stateful session tools in remote mode (even with toolsets: 'all')
       for (const forbidden of [
         'request_browser_review',
         'run_bitbadges_script',
@@ -61,6 +63,10 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
         'list_signing_requests',
         'signing_request_status',
         'environment_diagnostics',
+        'set_standards',
+        'add_approval',
+        'reset_session',
+        'get_transaction',
         'verify_standards'
       ]) {
         expect(remoteTools[forbidden]).toBeUndefined();
@@ -90,11 +96,10 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
         expect(remoteTools[expected]).toBeDefined();
       }
 
-      // Stateful session mutators are excluded by default in remote mode, opt-in via toolsets: 'all' or ['session']
+      // Stateful session tools and local-only tools are strictly mode: 'local'
       expect(remoteTools.set_standards).toBeUndefined();
-      expect(remoteAllToolsets.set_standards).toBeDefined();
-
-      // Local mode exposes local-only tools
+      expect(remoteAllToolsets.set_standards).toBeUndefined();
+      expect(localTools.set_standards).toBeDefined();
       expect(localTools.run_lifecycle).toBeDefined();
       expect(localTools.request_browser_review).toBeDefined();
       expect(localTools.run_bitbadges_script).toBeDefined();
@@ -185,7 +190,7 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
       }
     });
 
-    it('supports anyOf, allOf, minLength, maxLength, minItems, maxItems, non-string enum, and nullable', () => {
+    it('supports anyOf, allOf, minLength, maxLength, minItems, maxItems, non-string enum, nullable, empty closed objects, and canonical uniqueItems', () => {
       const anyOfSchema = jsonSchemaPropertyToZod({
         anyOf: [{ type: 'string', minLength: 2, maxLength: 4 }, { type: 'integer', minimum: 10, maximum: 20 }]
       });
@@ -223,11 +228,33 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
       expect(nullableStr.safeParse(null).success).toBe(true);
       expect(nullableStr.safeParse('ok').success).toBe(true);
       expect(nullableStr.safeParse(42).success).toBe(false);
+
+      // Multi-type with nullable should not double-wrap nullable branches
+      const multiTypeNullable = jsonSchemaPropertyToZod({ type: ['string', 'integer'], nullable: true });
+      expect(multiTypeNullable.safeParse('ok').success).toBe(true);
+      expect(multiTypeNullable.safeParse(7).success).toBe(true);
+      expect(multiTypeNullable.safeParse(null).success).toBe(true);
+      expect(multiTypeNullable.safeParse(false).success).toBe(false);
+
+      // Empty closed object ({ type: 'object', additionalProperties: false } without properties)
+      const emptyClosedObj = jsonSchemaPropertyToZod({ type: 'object', additionalProperties: false });
+      expect(emptyClosedObj.safeParse({}).success).toBe(true);
+      expect(emptyClosedObj.safeParse({ extra: 1 }).success).toBe(false);
+
+      // Canonical key-sorted, type-tagged uniqueItems
+      const uniqueAny = jsonSchemaPropertyToZod({ type: 'array', uniqueItems: true });
+      // String '{"a":1}' and object { a: 1 } are distinct types — MUST NOT collide
+      expect(uniqueAny.safeParse(['{"a":1}', { a: 1 }]).success).toBe(true);
+      // String '1' and number 1 are distinct types — MUST NOT collide
+      expect(uniqueAny.safeParse(['1', 1]).success).toBe(true);
+      // Objects with identical keys/values in different key order MUST be detected as duplicates
+      expect(uniqueAny.safeParse([{ a: 1, b: 2 }, { b: 2, a: 1 }]).success).toBe(false);
+      expect(uniqueAny.safeParse([{ nested: { x: 1, y: 2 } }, { nested: { y: 2, x: 1 } }]).success).toBe(false);
     });
   });
 
-  describe('Feature flags & canonical execution (compile_spec, diff_compile_spec, run_bitbadges_script)', () => {
-    it('gates Solana compilation and diff-compilation off by default and enables them with experimentalSolana: true', async () => {
+  describe('Feature flags & canonical execution (compile_spec, diff_compile_spec, simulate_transaction_diff, run_bitbadges_script)', () => {
+    it('gates Solana across compile_spec, diff_compile_spec, and simulate_transaction_diff by default and enables them with experimentalSolana: true', async () => {
       const defaultTools = createBitBadgesAiSdkTools({ mode: 'remote' });
       const solanaTools = createBitBadgesAiSdkTools({ mode: 'remote', experimentalSolana: true });
 
@@ -279,6 +306,25 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
       expect(diffedSol.ok).toBe(true);
       if (diffedSol.ok) {
         expect((diffedSol.data as any).changedFields).toContain('collectionMetadata');
+      }
+
+      // Default: simulate_transaction_diff blocks Solana
+      const blockedSim = await defaultTools.simulate_transaction_diff.execute({
+        transaction: { ledger: 'solana', messages: [] }
+      });
+      expect(blockedSim.ok).toBe(false);
+      if (!blockedSim.ok) {
+        expect(blockedSim.error.code).toBe('ERR_EXPERIMENTAL_SOLANA_DISABLED');
+        expect(blockedSim.error.category).toBe('capability');
+      }
+
+      // Opted-in: simulate_transaction_diff allows Solana
+      const allowedSim = await solanaTools.simulate_transaction_diff.execute({
+        transaction: { ledger: 'solana', messages: [] }
+      });
+      expect(allowedSim.ok).toBe(true);
+      if (allowedSim.ok) {
+        expect((allowedSim.data as any).ledger).toBe('solana');
       }
     });
 
@@ -348,7 +394,7 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
       }
     });
 
-    it('gates run_bitbadges_script behind experimentalCodeMode in local mode', async () => {
+    it('gates run_bitbadges_script behind experimentalCodeMode, scopes fixHint accurately, and enforces host experimentalSolana inside scripts', async () => {
       const defaultLocal = createBitBadgesAiSdkTools({ mode: 'local', toolsets: ['utilities'] });
       expect(defaultLocal.run_bitbadges_script).toBeDefined();
 
@@ -357,23 +403,59 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
       if (!blocked.ok) {
         expect(blocked.error.code).toBe('ERR_EXPERIMENTAL_CODEMODE_DISABLED');
         expect(blocked.error.category).toBe('capability');
+        expect(blocked.error.fixHint).toContain('BITBADGES_EXPERIMENTAL_CODEMODE=1');
       }
 
       const optedInLocal = createBitBadgesAiSdkTools({
         mode: 'local',
         toolsets: ['utilities'],
-        experimentalCodeMode: true
+        experimentalCodeMode: true,
+        experimentalSolana: false
       });
       const ran = await optedInLocal.run_bitbadges_script.execute({ code: 'return { sum: 2 + 2 };' });
       expect(ran.ok).toBe(true);
       if (ran.ok) {
         expect((ran.data as any).result).toEqual({ sum: 4 });
       }
+
+      // Syntax errors MUST NOT give the BITBADGES_EXPERIMENTAL_CODEMODE opt-in hint
+      const syntaxErr = await optedInLocal.run_bitbadges_script.execute({ code: 'const x = ;' });
+      expect(syntaxErr.ok).toBe(false);
+      if (!syntaxErr.ok) {
+        expect(syntaxErr.error.code).toBe('ERR_SCRIPT_SYNTAX');
+        expect(syntaxErr.error.category).toBe('execution');
+        expect(syntaxErr.error.fixHint).not.toContain('BITBADGES_EXPERIMENTAL_CODEMODE');
+      }
+
+      // Regression: script MUST NOT bypass host experimentalSolana: false by passing { experimentalSolana: true }
+      const solanaBypassCode = `return bb.compileSpec({ ledger: 'solana', kind: 'fungible', creator: '${SOLANA_PUBKEY}', name: 'Bypass' }, { experimentalSolana: true });`;
+      const bypassAttempt = await optedInLocal.run_bitbadges_script.execute({ code: solanaBypassCode });
+      expect(bypassAttempt.ok).toBe(true);
+      if (bypassAttempt.ok) {
+        const inner = (bypassAttempt.data as any).result;
+        expect(inner.ok).toBe(false);
+        expect(inner.diagnostics[0].code).toBe('ERR_EXPERIMENTAL_SOLANA_DISABLED');
+      }
+
+      // When host opts in (experimentalSolana: true), script Solana compilation succeeds
+      const solanaOptedInLocal = createBitBadgesAiSdkTools({
+        mode: 'local',
+        toolsets: ['utilities'],
+        experimentalCodeMode: true,
+        experimentalSolana: true
+      });
+      const allowedScript = await solanaOptedInLocal.run_bitbadges_script.execute({ code: solanaBypassCode });
+      expect(allowedScript.ok).toBe(true);
+      if (allowedScript.ok) {
+        const inner = (allowedScript.data as any).result;
+        expect(inner.ok).toBe(true);
+        expect(inner.compiled.ledger).toBe('solana');
+      }
     });
   });
 
   describe('Real upstream Vercel AI SDK (`ai`) type & runtime compatibility', () => {
-    it('assigns directly to upstream ToolSet and Tool without casts and converts schemas via ai asSchema()', async () => {
+    it('assigns directly to upstream ToolSet and Tool without casts and converts schemas via ai zodSchema()', async () => {
       const tools: Record<string, BitBadgesAiSdkTool> = createBitBadgesAiSdkTools({ mode: 'remote' });
 
       // Compile-time exact compatibility with real `ai` ToolSet and Tool (ZERO `as any` casts)
