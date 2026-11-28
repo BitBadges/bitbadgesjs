@@ -19,6 +19,7 @@ import {
   verifyStandardsDeterministic,
   type BitBadgesSpec
 } from '../spec/index.js';
+import { isExperimentalSolanaEnabled } from './solana-agent-kit.js';
 
 export type AdapterMode = 'local' | 'remote';
 
@@ -59,6 +60,11 @@ export interface CreateAiSdkToolsOptions {
   includeSpecTools?: boolean;
   /** Include tools from the canonical builder registry (default: `true`). */
   includeRegistryTools?: boolean;
+  /**
+   * Explicitly opt in to experimental Solana ledger compilation/simulation.
+   * Defaults to `isExperimentalSolanaEnabled()` (OFF unless `BITBADGES_EXPERIMENTAL_SOLANA=1|true|yes`).
+   */
+  experimentalSolana?: boolean;
 }
 
 function makeError(
@@ -173,7 +179,16 @@ const simulateDiffParams = z.object({
 
 const REMOTE_EXCLUDED_TOOLS = new Set<string>([...LOCAL_ONLY_MCP_TOOLS, 'lifecycle_schema']);
 
-function buildWave1SpecTools(): Record<string, BitBadgesAiSdkTool> {
+function buildWave1SpecTools(experimentalSolana?: boolean): Record<string, BitBadgesAiSdkTool> {
+  const isSolanaEnabled = () => isExperimentalSolanaEnabled(experimentalSolana);
+  const solanaDisabled = () =>
+    makeError(
+      'ERR_EXPERIMENTAL_SOLANA_DISABLED',
+      'capability',
+      'Experimental Solana support is disabled by default. Set BITBADGES_EXPERIMENTAL_SOLANA=1 or pass experimentalSolana: true to opt in.',
+      'Target ledger: "cosmos" or set BITBADGES_EXPERIMENTAL_SOLANA=1 / { experimentalSolana: true }.',
+      { fieldPath: 'ledger' }
+    );
   const safeWrap = (fn: (args: any) => Promise<AdapterToolResponse>): ((args: any) => Promise<AdapterToolResponse>) => {
     return async (args: any) => {
       try {
@@ -199,6 +214,9 @@ function buildWave1SpecTools(): Record<string, BitBadgesAiSdkTool> {
         const parsed = compileSpecParams.safeParse(args);
         if (!parsed.success) {
           return makeError('ERR_INVALID_INPUT', 'validation', parsed.error.message, 'Pass { spec: BitBadgesSpec }.');
+        }
+        if ((parsed.data.spec as any)?.ledger === 'solana' && !isSolanaEnabled()) {
+          return solanaDisabled();
         }
         const res = compileSpec(parsed.data.spec as unknown as BitBadgesSpec);
         if (!res.ok) {
@@ -240,6 +258,9 @@ function buildWave1SpecTools(): Record<string, BitBadgesAiSdkTool> {
             'Pass { existing: {...}, desired: BitBadgesSpec }.'
           );
         }
+        if ((parsed.data.desired as any)?.ledger === 'solana' && !isSolanaEnabled()) {
+          return solanaDisabled();
+        }
         const res = diffCompileSpec(parsed.data.existing, parsed.data.desired as unknown as BitBadgesSpec);
         if (!res.ok) {
           return makeError(
@@ -275,6 +296,9 @@ function buildWave1SpecTools(): Record<string, BitBadgesAiSdkTool> {
         const parsed = simulateDiffParams.safeParse(args);
         if (!parsed.success) {
           return makeError('ERR_INVALID_INPUT', 'validation', parsed.error.message, 'Pass { transaction: {...} }.');
+        }
+        if ((parsed.data.transaction as any)?.ledger === 'solana' && !isSolanaEnabled()) {
+          return solanaDisabled();
         }
         const diff = analyzeSimulationDiff(
           parsed.data.transaction,
@@ -350,7 +374,7 @@ export function createBitBadgesAiSdkTools(
   }
 
   if (includeSpecTools) {
-    Object.assign(tools, buildWave1SpecTools());
+    Object.assign(tools, buildWave1SpecTools(options.experimentalSolana));
   }
 
   return tools;

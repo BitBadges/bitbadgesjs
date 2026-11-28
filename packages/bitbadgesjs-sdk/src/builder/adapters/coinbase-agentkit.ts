@@ -20,6 +20,7 @@ import {
   verifyStandardsDeterministic,
   type BitBadgesSpec
 } from '../spec/index.js';
+import { experimentalSolanaDisabledError, isExperimentalSolanaEnabled } from './solana-agent-kit.js';
 
 export interface AgentKitNetwork {
   protocolFamily: string;
@@ -48,6 +49,11 @@ export interface BitBadgesActionProviderOptions {
    * Defaults to `false` (strictly non-custodial unsigned proposal mode).
    */
   allowBroadcast?: boolean;
+  /**
+   * Explicitly opt in to experimental Solana network/ledger support.
+   * Defaults to `isExperimentalSolanaEnabled()` (OFF unless `BITBADGES_EXPERIMENTAL_SOLANA=1|true|yes`).
+   */
+  experimentalSolana?: boolean;
 }
 
 const SUPPORTED_PROTOCOL_FAMILIES = new Set(['cosmos', 'evm', 'svm', 'solana']);
@@ -121,15 +127,24 @@ const prepareTransferActionSchema = z.object({
 export class BitBadgesActionProvider {
   public readonly name = 'bitbadges';
   private readonly allowBroadcast: boolean;
+  private readonly experimentalSolana?: boolean;
 
   constructor(options: BitBadgesActionProviderOptions = {}) {
     this.allowBroadcast = options.allowBroadcast === true;
+    this.experimentalSolana = options.experimentalSolana;
+  }
+
+  private isSolanaEnabled(): boolean {
+    return isExperimentalSolanaEnabled(this.experimentalSolana);
   }
 
   public supportsNetwork(network: AgentKitNetwork): boolean {
     if (!network || typeof network.protocolFamily !== 'string') return false;
     const family = network.protocolFamily.trim().toLowerCase();
     if (!SUPPORTED_PROTOCOL_FAMILIES.has(family)) return false;
+    if ((family === 'solana' || family === 'svm') && !this.isSolanaEnabled()) {
+      return false;
+    }
     if (network.networkId) {
       const nid = network.networkId.trim().toLowerCase();
       if (
@@ -171,6 +186,9 @@ export class BitBadgesActionProvider {
         }
         const parsed = parsedRes.data;
         const specInput: Record<string, unknown> = { ...parsed.spec };
+        if (specInput.ledger === 'solana' && !this.isSolanaEnabled()) {
+          return JSON.stringify(experimentalSolanaDisabledError());
+        }
         if (!specInput.creator) {
           const fallbackCreator = await resolveDefaultCreator();
           if (fallbackCreator) specInput.creator = fallbackCreator;

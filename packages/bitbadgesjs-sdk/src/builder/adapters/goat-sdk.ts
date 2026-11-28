@@ -22,6 +22,7 @@ import {
   type BitBadgesSpec,
   type TargetLedger
 } from '../spec/index.js';
+import { experimentalSolanaDisabledError, isExperimentalSolanaEnabled } from './solana-agent-kit.js';
 
 export type GoatChain =
   | { type: 'cosmos'; chainId?: string }
@@ -51,6 +52,11 @@ export interface GoatPluginBase {
 export interface BitBadgesGoatPluginOptions {
   /** Explicit opt-in required alongside `signerApproved: true` before calling `walletClient.sendTransaction`. */
   allowBroadcast?: boolean;
+  /**
+   * Explicitly opt in to experimental Solana chain support.
+   * Defaults to `isExperimentalSolanaEnabled()` (OFF unless `BITBADGES_EXPERIMENTAL_SOLANA=1|true|yes`).
+   */
+  experimentalSolana?: boolean;
 }
 
 const SUPPORTED_EVM_CHAIN_IDS = new Set([
@@ -97,15 +103,21 @@ const prepareTransferParams = z.object({
 export class BitBadgesGoatPlugin implements GoatPluginBase {
   public readonly name = 'bitbadges';
   private readonly allowBroadcast: boolean;
+  private readonly experimentalSolana?: boolean;
 
   constructor(options: BitBadgesGoatPluginOptions = {}) {
     this.allowBroadcast = options.allowBroadcast === true;
+    this.experimentalSolana = options.experimentalSolana;
+  }
+
+  private isSolanaEnabled(): boolean {
+    return isExperimentalSolanaEnabled(this.experimentalSolana);
   }
 
   public supportsChain(chain: GoatChain): boolean {
     if (!chain || typeof chain.type !== 'string') return false;
     if (chain.type === 'cosmos') return true;
-    if (chain.type === 'solana') return true;
+    if (chain.type === 'solana') return this.isSolanaEnabled();
     if (chain.type === 'evm') {
       const id = (chain as { id?: number }).id;
       return typeof id === 'number' && Number.isInteger(id) && (SUPPORTED_EVM_CHAIN_IDS.has(id) || id > 0);
@@ -130,6 +142,9 @@ export class BitBadgesGoatPlugin implements GoatPluginBase {
         'Compile a declarative BitBadgesSpec v1 policy for Cosmos (including EVM 0x -> bb1 address mapping) or Solana.',
       parameters: compileSpecParams,
       execute: async (rawArgs) => {
+        if (chain.type === 'solana' && !this.isSolanaEnabled()) {
+          return experimentalSolanaDisabledError();
+        }
         if (!this.supportsChain(chain)) {
           return {
             ok: false,
@@ -146,6 +161,9 @@ export class BitBadgesGoatPlugin implements GoatPluginBase {
           specInput.ledger === 'solana' || specInput.ledger === 'cosmos'
             ? specInput.ledger
             : defaultLedger;
+        if (targetLedger === 'solana' && !this.isSolanaEnabled()) {
+          return experimentalSolanaDisabledError();
+        }
         specInput.ledger = targetLedger;
 
         if (!specInput.creator) {
@@ -190,7 +208,17 @@ export class BitBadgesGoatPlugin implements GoatPluginBase {
       description: 'Compute structured semantic before/after state diff and retained-power risks.',
       parameters: simulateDiffParams,
       execute: async (rawArgs) => {
-        const parsed = simulateDiffParams.parse(rawArgs);
+        const parsedRes = simulateDiffParams.safeParse(rawArgs);
+        if (!parsedRes.success) {
+          return { ok: false, error: { code: 'ERR_INVALID_INPUT', message: parsedRes.error.message } };
+        }
+        const parsed = parsedRes.data;
+        if (
+          ((parsed.transaction as any)?.ledger === 'solana' || chain.type === 'solana') &&
+          !this.isSolanaEnabled()
+        ) {
+          return experimentalSolanaDisabledError();
+        }
         return {
           ok: true,
           stateDiff: analyzeSimulationDiff(parsed.transaction, parsed.existingCollection)
@@ -228,6 +256,9 @@ export class BitBadgesGoatPlugin implements GoatPluginBase {
         'Prepare a BitBadges token transfer proposal for Cosmos/EVM or Solana wallets. Never auto-broadcasts without explicit signerApproved + allowBroadcast.',
       parameters: prepareTransferParams,
       execute: async (rawArgs) => {
+        if (chain.type === 'solana' && !this.isSolanaEnabled()) {
+          return experimentalSolanaDisabledError();
+        }
         if (!this.supportsChain(chain)) {
           return {
             ok: false,

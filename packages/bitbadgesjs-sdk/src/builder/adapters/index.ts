@@ -29,11 +29,14 @@ export {
 } from './coinbase-agentkit.js';
 
 export {
+  EXPERIMENTAL_SOLANA_ENV_VAR,
   SOLANA_DEFAULT_COMPUTE_UNITS,
   SOLANA_MAX_COMPUTE_UNITS,
   SPL_TOKEN_2022_PROGRAM_ID,
   SPL_TOKEN_PROGRAM_ID,
   createBitBadgesSolanaPlugin,
+  experimentalSolanaDisabledError,
+  isExperimentalSolanaEnabled,
   type BitBadgesSolanaPlugin,
   type CreateSolanaPluginOptions,
   type SolanaPluginAction,

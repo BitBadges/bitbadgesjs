@@ -27,8 +27,36 @@ export const SOLANA_DEFAULT_COMPUTE_UNITS = 200_000;
 export const SOLANA_MAX_COMPUTE_UNITS = 1_400_000;
 export const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const SPL_TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+export const EXPERIMENTAL_SOLANA_ENV_VAR = 'BITBADGES_EXPERIMENTAL_SOLANA';
 
 const SOLANA_PUBKEY_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const TRUTHY_ENV_VALUES = new Set(['1', 'true', 'yes']);
+
+/**
+ * Returns `true` only when experimental Solana support is explicitly opted in.
+ * Disabled by default; opt in via `override === true` or
+ * `BITBADGES_EXPERIMENTAL_SOLANA=1|true|yes` (case-insensitive).
+ */
+export function isExperimentalSolanaEnabled(override?: boolean): boolean {
+  if (override !== undefined) return override === true;
+  const raw = typeof process !== 'undefined' ? process.env?.[EXPERIMENTAL_SOLANA_ENV_VAR] : undefined;
+  return typeof raw === 'string' && TRUTHY_ENV_VALUES.has(raw.trim().toLowerCase());
+}
+
+export function experimentalSolanaDisabledError(): {
+  ok: false;
+  error: { code: 'ERR_EXPERIMENTAL_SOLANA_DISABLED'; message: string; fixHint: string };
+} {
+  return {
+    ok: false,
+    error: {
+      code: 'ERR_EXPERIMENTAL_SOLANA_DISABLED',
+      message:
+        'Experimental Solana support is disabled by default. Set BITBADGES_EXPERIMENTAL_SOLANA=1 or pass experimentalSolana: true to opt in.',
+      fixHint: 'Set BITBADGES_EXPERIMENTAL_SOLANA=1 or pass { experimentalSolana: true }.'
+    }
+  };
+}
 
 export interface SolanaWalletAdapter {
   publicKey: string | { toBase58(): string };
@@ -41,6 +69,11 @@ export interface CreateSolanaPluginOptions {
   wallet?: SolanaWalletAdapter;
   defaultComputeUnits?: number;
   allowBroadcast?: boolean;
+  /**
+   * Explicitly opt in to experimental Solana support.
+   * Defaults to `isExperimentalSolanaEnabled()` (OFF unless `BITBADGES_EXPERIMENTAL_SOLANA=1|true|yes`).
+   */
+  experimentalSolana?: boolean;
 }
 
 export interface SolanaPluginAction<TSchema extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -135,7 +168,9 @@ export interface BitBadgesSolanaPlugin {
     compileSolanaSpec: (
       input: z.infer<typeof compileSolanaSpecSchema>
     ) => Promise<{ ok: true; compiled: CompiledSpec; computeUnits: number } | { ok: false; error: Record<string, unknown> }>;
-    verifySolanaStandards: (collection: Record<string, unknown>) => Promise<VerifiedStandardsReport>;
+    verifySolanaStandards: (
+      collection: Record<string, unknown>
+    ) => Promise<VerifiedStandardsReport | { ok: false; error: Record<string, unknown> }>;
     prepareSplCollectionSpec: (
       input: z.input<typeof prepareSplCollectionSchema>
     ) => Promise<Record<string, unknown>>;
@@ -152,12 +187,16 @@ export function createBitBadgesSolanaPlugin(
   let activeWallet: SolanaWalletAdapter | undefined = options.wallet;
   const defaultCu = options.defaultComputeUnits ?? SOLANA_DEFAULT_COMPUTE_UNITS;
   const allowBroadcast = options.allowBroadcast === true;
+  const isSolanaEnabled = () => isExperimentalSolanaEnabled(options.experimentalSolana);
 
   if (!Number.isInteger(defaultCu) || defaultCu <= 0 || defaultCu > SOLANA_MAX_COMPUTE_UNITS) {
     throw new Error(`defaultComputeUnits must be an integer between 1 and ${SOLANA_MAX_COMPUTE_UNITS}`);
   }
 
   const compileSolanaSpec: BitBadgesSolanaPlugin['methods']['compileSolanaSpec'] = async (rawInput) => {
+    if (!isSolanaEnabled()) {
+      return experimentalSolanaDisabledError();
+    }
     const parsed = compileSolanaSpecSchema.safeParse(rawInput);
     if (!parsed.success) {
       return { ok: false, error: { code: 'ERR_INVALID_INPUT', message: parsed.error.message } };
@@ -233,10 +272,16 @@ export function createBitBadgesSolanaPlugin(
   };
 
   const verifySolanaStandards: BitBadgesSolanaPlugin['methods']['verifySolanaStandards'] = async (collection) => {
+    if (!isSolanaEnabled()) {
+      return experimentalSolanaDisabledError();
+    }
     return verifyStandardsDeterministic(collection);
   };
 
   const prepareSplCollectionSpec: BitBadgesSolanaPlugin['methods']['prepareSplCollectionSpec'] = async (rawInput) => {
+    if (!isSolanaEnabled()) {
+      return experimentalSolanaDisabledError();
+    }
     const parsed = prepareSplCollectionSchema.safeParse(rawInput);
     if (!parsed.success) {
       return { ok: false, error: { code: 'ERR_INVALID_INPUT', message: parsed.error.message } };
@@ -283,6 +328,9 @@ export function createBitBadgesSolanaPlugin(
   };
 
   const simulateSolanaDiff: BitBadgesSolanaPlugin['methods']['simulateSolanaDiff'] = async (rawInput) => {
+    if (!isSolanaEnabled()) {
+      return experimentalSolanaDisabledError();
+    }
     const parsed = simulateSolanaDiffSchema.safeParse(rawInput);
     if (!parsed.success) {
       return { ok: false, error: { code: 'ERR_INVALID_INPUT', message: parsed.error.message } };
@@ -391,7 +439,10 @@ export function createBitBadgesSolanaPlugin(
       similes: ['verify solana standards', 'audit solana collection'],
       description: 'Deterministically verify claimed standards on a Solana BitBadges collection.',
       schema: verifySolanaStandardsSchema,
-      handler: async (args) => ({ ok: true, report: await verifySolanaStandards(args.collection) })
+      handler: async (args) => {
+        if (!isSolanaEnabled()) return experimentalSolanaDisabledError();
+        return { ok: true, report: await verifySolanaStandards(args.collection) };
+      }
     },
     {
       name: 'bitbadges_solana_prepare_spl_collection',

@@ -5,6 +5,7 @@ import {
   SPL_TOKEN_2022_PROGRAM_ID,
   createBitBadgesAiSdkTools,
   createBitBadgesSolanaPlugin,
+  isExperimentalSolanaEnabled,
   type AgentKitWalletProvider,
   type GoatWalletClient,
   type SolanaWalletAdapter
@@ -15,6 +16,17 @@ const ETH_ADDR = '0x0000000000000000000000000000000000000001';
 const SOLANA_PUBKEY = '11111111111111111111111111111111';
 
 describe('Wave 3 Multi-Framework & Crypto-Agent Adapters (BB-365, BB-371)', () => {
+  const prevSolanaEnv = process.env.BITBADGES_EXPERIMENTAL_SOLANA;
+
+  beforeEach(() => {
+    delete process.env.BITBADGES_EXPERIMENTAL_SOLANA;
+  });
+
+  afterAll(() => {
+    if (prevSolanaEnv === undefined) delete process.env.BITBADGES_EXPERIMENTAL_SOLANA;
+    else process.env.BITBADGES_EXPERIMENTAL_SOLANA = prevSolanaEnv;
+  });
+
   describe('Vercel AI SDK Adapter (ai-sdk.ts)', () => {
     it('excludes LOCAL_ONLY_MCP_TOOLS in remote mode and exposes them in local mode', () => {
       const remoteTools = createBitBadgesAiSdkTools({ mode: 'remote' });
@@ -75,6 +87,15 @@ describe('Wave 3 Multi-Framework & Crypto-Agent Adapters (BB-365, BB-371)', () =
         expect(failed.error.code).toBe('ERR_SUBSCRIPTION_DURATION_REQUIRED');
         expect(failed.error.category).toBe('validation');
       }
+
+      // Experimental Solana ledger is blocked by default in Vercel AI SDK tools
+      const blockedSol = await tools.compile_spec.execute({
+        spec: { kind: 'fungible', ledger: 'solana', creator: SOLANA_PUBKEY, name: 'Blocked Sol' }
+      });
+      expect(blockedSol.ok).toBe(false);
+      if (!blockedSol.ok) {
+        expect(blockedSol.error.code).toBe('ERR_EXPERIMENTAL_SOLANA_DISABLED');
+      }
     });
   });
 
@@ -90,12 +111,15 @@ describe('Wave 3 Multi-Framework & Crypto-Agent Adapters (BB-365, BB-371)', () =
       signAndBroadcastMock.mockClear();
     });
 
-    it('validates supported and unsupported networks accurately', () => {
+    it('validates supported and unsupported networks accurately (Solana OFF by default, ON with opt-in)', () => {
       const provider = new BitBadgesActionProvider();
       expect(provider.supportsNetwork({ protocolFamily: 'cosmos', networkId: 'bitbadges-1' })).toBe(true);
       expect(provider.supportsNetwork({ protocolFamily: 'evm', networkId: 'base-mainnet' })).toBe(true);
-      expect(provider.supportsNetwork({ protocolFamily: 'solana', networkId: 'solana-mainnet' })).toBe(true);
+      expect(provider.supportsNetwork({ protocolFamily: 'solana', networkId: 'solana-mainnet' })).toBe(false);
       expect(provider.supportsNetwork({ protocolFamily: 'aptos', networkId: 'aptos-mainnet' })).toBe(false);
+
+      const optedIn = new BitBadgesActionProvider({ experimentalSolana: true });
+      expect(optedIn.supportsNetwork({ protocolFamily: 'solana', networkId: 'solana-mainnet' })).toBe(true);
     });
 
     it('rejects frozen-permission edits and never auto-broadcasts transfers without explicit opt-in', async () => {
@@ -227,8 +251,44 @@ describe('Wave 3 Multi-Framework & Crypto-Agent Adapters (BB-365, BB-371)', () =
       signAndSendMock.mockClear();
     });
 
-    it('compiles SPL/Token-2022 Solana specs, enforces memo & CU guardrails, and simulates safely', async () => {
-      const plugin = createBitBadgesSolanaPlugin({ wallet: mockSolWallet });
+    it('blocks all Solana plugin operations by default until opted in via experimentalSolana or env var', async () => {
+      expect(isExperimentalSolanaEnabled()).toBe(false);
+      const defaultPlugin = createBitBadgesSolanaPlugin({ wallet: mockSolWallet });
+
+      const blockedCompile = await defaultPlugin.methods.compileSolanaSpec({
+        spec: { kind: 'fungible', name: 'Blocked' }
+      });
+      expect(blockedCompile.ok).toBe(false);
+      if (!blockedCompile.ok) {
+        expect(blockedCompile.error.code).toBe('ERR_EXPERIMENTAL_SOLANA_DISABLED');
+      }
+
+      const blockedSpl = await defaultPlugin.methods.prepareSplCollectionSpec({ name: 'Blocked SPL' });
+      expect(blockedSpl.ok).toBe(false);
+      expect((blockedSpl.error as any).code).toBe('ERR_EXPERIMENTAL_SOLANA_DISABLED');
+
+      const blockedSim = await defaultPlugin.methods.simulateSolanaDiff({ transaction: { ledger: 'solana' } });
+      expect(blockedSim.ok).toBe(false);
+      if (!blockedSim.ok) {
+        expect(blockedSim.error.code).toBe('ERR_EXPERIMENTAL_SOLANA_DISABLED');
+      }
+
+      const verifyAction = defaultPlugin.actions.find((a) => a.name === 'bitbadges_solana_verify_standards')!;
+      const blockedVerify = await verifyAction.handler({ collection: { standards: ['NFTs'] } });
+      expect(blockedVerify.ok).toBe(false);
+      expect((blockedVerify.error as any).code).toBe('ERR_EXPERIMENTAL_SOLANA_DISABLED');
+
+      // Opt-in via BITBADGES_EXPERIMENTAL_SOLANA=1 unlocks plugin execution
+      process.env.BITBADGES_EXPERIMENTAL_SOLANA = '1';
+      expect(isExperimentalSolanaEnabled()).toBe(true);
+      const envEnabled = await defaultPlugin.methods.compileSolanaSpec({
+        spec: { kind: 'fungible', name: 'Env Enabled Sol' }
+      });
+      expect(envEnabled.ok).toBe(true);
+    });
+
+    it('compiles SPL/Token-2022 Solana specs, enforces memo & CU guardrails, and simulates safely when opted in', async () => {
+      const plugin = createBitBadgesSolanaPlugin({ wallet: mockSolWallet, experimentalSolana: true });
       expect(plugin.ledger).toBe('solana');
 
       const spl = await plugin.methods.prepareSplCollectionSpec({
@@ -302,17 +362,46 @@ describe('Wave 3 Multi-Framework & Crypto-Agent Adapters (BB-365, BB-371)', () =
   });
 
   describe('GOAT SDK Multi-Chain Plugin (goat-sdk.ts)', () => {
-    it('supports cosmos, evm, and solana chains and rejects unsupported chains', () => {
-      const plugin = new BitBadgesGoatPlugin();
-      expect(plugin.supportsChain({ type: 'cosmos', chainId: 'bitbadges-1' })).toBe(true);
-      expect(plugin.supportsChain({ type: 'evm', id: 8453 })).toBe(true);
-      expect(plugin.supportsChain({ type: 'evm', id: 137 })).toBe(true);
-      expect(plugin.supportsChain({ type: 'solana', cluster: 'mainnet-beta' })).toBe(true);
-      expect(plugin.supportsChain({ type: 'sui' })).toBe(false);
+    it('supports cosmos and evm by default, blocks solana by default, and enables solana on opt-in', async () => {
+      const defaultPlugin = new BitBadgesGoatPlugin();
+      expect(defaultPlugin.supportsChain({ type: 'cosmos', chainId: 'bitbadges-1' })).toBe(true);
+      expect(defaultPlugin.supportsChain({ type: 'evm', id: 8453 })).toBe(true);
+      expect(defaultPlugin.supportsChain({ type: 'evm', id: 137 })).toBe(true);
+      expect(defaultPlugin.supportsChain({ type: 'solana', cluster: 'mainnet-beta' })).toBe(false);
+      expect(defaultPlugin.supportsChain({ type: 'sui' })).toBe(false);
+
+      // Default plugin rejects Solana wallet execution with ERR_EXPERIMENTAL_SOLANA_DISABLED
+      const solWallet: GoatWalletClient = {
+        getAddress: () => SOLANA_PUBKEY,
+        getChain: () => ({ type: 'solana', cluster: 'devnet' })
+      };
+      const defaultSolTools = Object.fromEntries(defaultPlugin.getTools(solWallet).map((t) => [t.name, t]));
+      const blockedCompile = await defaultSolTools.bitbadges_compile_spec.execute({
+        spec: { kind: 'fungible', name: 'Blocked GOAT Sol' }
+      });
+      expect(blockedCompile.ok).toBe(false);
+      expect((blockedCompile.error as any).code).toBe('ERR_EXPERIMENTAL_SOLANA_DISABLED');
+
+      const blockedTransfer = await defaultSolTools.bitbadges_prepare_transfer.execute({
+        collectionId: '5',
+        to: SOLANA_PUBKEY,
+        amount: '100',
+        tokenId: '1',
+        signerApproved: false
+      });
+      expect(blockedTransfer.ok).toBe(false);
+      expect((blockedTransfer.error as any).code).toBe('ERR_EXPERIMENTAL_SOLANA_DISABLED');
+
+      // Opt-in via option or env var enables Solana chain support
+      const optedInPlugin = new BitBadgesGoatPlugin({ experimentalSolana: true });
+      expect(optedInPlugin.supportsChain({ type: 'solana', cluster: 'mainnet-beta' })).toBe(true);
+
+      process.env.BITBADGES_EXPERIMENTAL_SOLANA = 'true';
+      expect(defaultPlugin.supportsChain({ type: 'solana', cluster: 'mainnet-beta' })).toBe(true);
     });
 
-    it('adapts EVM 0x wallets to bb1, Solana wallets to ledger=solana, and Cosmos wallets natively', async () => {
-      const plugin = new BitBadgesGoatPlugin();
+    it('adapts EVM 0x wallets to bb1, Solana wallets to ledger=solana (when opted in), and Cosmos wallets natively', async () => {
+      const plugin = new BitBadgesGoatPlugin({ experimentalSolana: true });
 
       // EVM wallet (Base 8453) -> auto-converts 0x to bb1 for Cosmos BitBadges compilation
       const evmWallet: GoatWalletClient = {
