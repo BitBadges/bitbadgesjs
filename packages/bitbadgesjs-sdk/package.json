@@ -70,6 +70,14 @@
     "./builder/spec": {
       "import": "./dist/esm/builder/spec/index.js",
       "require": "./dist/cjs/builder/spec/index.js"
+    },
+    "./builder/codemode": {
+      "import": "./dist/esm/builder/codemode/index.js",
+      "require": "./dist/cjs/builder/codemode/index.js"
+    },
+    "./builder/evals": {
+      "import": "./dist/esm/builder/evals/index.js",
+      "require": "./dist/cjs/builder/evals/index.js"
     }
   },
   "bin": {
@@ -109,6 +117,12 @@
       ],
       "builder/spec": [
         "./dist/esm/builder/spec/index.d.ts"
+      ],
+      "builder/codemode": [
+        "./dist/esm/builder/codemode/index.d.ts"
+      ],
+      "builder/evals": [
+        "./dist/esm/builder/evals/index.d.ts"
       ]
     }
   },

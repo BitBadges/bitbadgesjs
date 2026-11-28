@@ -125,6 +125,7 @@ export function createStandardActionTools(execute: Execute, expectedCatalogHash:
         inputSchema: { type: 'object'; additionalProperties: false; properties: Record<string, unknown>; required: string[] };
       };
       run: (input: unknown) => Promise<any>;
+      remoteSafe: false;
     }
   > = {};
   for (const [parent, actions] of surfaces) {
@@ -165,6 +166,7 @@ export function createStandardActionTools(execute: Execute, expectedCatalogHash:
         .refine((value) => ['mainnet', 'testnet', 'local'].filter((key) => value[key] === true).length <= 1, 'Select only one network.');
       const name = `standard_${parent.name()}_${action}`.replace(/-/g, '_');
       entries[name] = {
+        remoteSafe: false,
         tool: {
           name,
           description: `Run bb ${parent.name()} ${action} using the matching installed CLI. Returns read-only state or an unsigned transaction proposal. Never signs or broadcasts. Business rules and units match CLI help; string amount inputs retain exact decimal text. Requires configured API access for remote reads. CLI signing, credential, endpoint, and file options are not exposed.`,
