@@ -37,13 +37,13 @@ import {
   type IndexerNetworkFlags as NetworkFlags,
   type IndexerOutputFlags as OutputFlags,
 } from '../utils/indexer-options.js';
+import { emitValidationError } from '../utils/envelope.js';
 import { requireBb1Address, requireBb1AddressStrict, resolveRecipientList } from '../utils/address.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
 import { splitCsv } from '../utils/csv-options.js';
 
 function fail(code: number, msg: string): never {
-  process.stderr.write(`Error: ${msg}\n`);
-  process.exit(code);
+  return emitValidationError(msg, { exitCode: code });
 }
 
 function parseBool(v: string, flagName: string): boolean {
