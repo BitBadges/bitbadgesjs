@@ -247,6 +247,25 @@ export function emitError(
 }
 
 /**
+ * Input-validation failure: keep the human-readable `Error: …` line on
+ * stderr (existing behaviour, relied on by humans and tests) AND emit the
+ * standard `{ok:false,error:{code,message}}` envelope on stdout, so an agent
+ * running `bb … | jq` gets parseable JSON on every failure path instead of
+ * empty stdout. Exit code is preserved per call site.
+ */
+export function emitValidationError(
+  message: string,
+  opts: { exitCode?: number; code?: string | BBErrorCodeValue; hint?: string } = {}
+): never {
+  process.stderr.write(`Error: ${message}\n`);
+  return emitError(new Error(message), {
+    code: opts.code ?? BBErrorCode.INVALID_INPUT,
+    exitCode: opts.exitCode ?? 2,
+    ...(opts.hint ? { hint: opts.hint } : {})
+  });
+}
+
+/**
  * `--quiet` resolution. Honors the flag, the `BB_QUIET` env var, or a
  * non-TTY stderr (so default piping doesn't get noisy). Use to gate
  * commentary output (auto-review banners, "Written to ..." notices, etc) —

@@ -30,12 +30,12 @@ import {
   type IndexerNetworkFlags as NetworkFlags,
   type IndexerOutputFlags as OutputFlags,
 } from '../utils/indexer-options.js';
+import { emitValidationError } from '../utils/envelope.js';
 import { BitBadgesCollection } from '../../api-indexer/BitBadgesCollection.js';
 import { BigIntify } from '../../common/string-numbers.js';
 
 function fail(code: number, message: string): never {
-  process.stderr.write(`Error: ${message}\n`);
-  process.exit(code);
+  return emitValidationError(message, { exitCode: code });
 }
 async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
   const res = await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts);

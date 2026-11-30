@@ -23,6 +23,7 @@
 
 import { convertToBitBadgesAddress } from '../../address-converter/converter.js';
 import { splitCsv } from './csv-options.js';
+import { BBErrorCode, emitValidationError } from './envelope.js';
 
 /**
  * Convert any supported address form (0x, bb1, bbvaloper) to its canonical
@@ -50,10 +51,10 @@ export function tryBb1Address(address: string): string {
 export function requireBb1Address(address: string, usage: string): string {
   const bb1 = convertToBitBadgesAddress(address);
   if (!bb1) {
-    process.stderr.write(
-      `Error: invalid address "${address}" for ${usage}. Expected bb1... or 0x... format.\n`
-    );
-    process.exit(1);
+    emitValidationError(`invalid address "${address}" for ${usage}. Expected bb1... or 0x... format.`, {
+      code: BBErrorCode.INVALID_ADDRESS,
+      exitCode: 1
+    });
   }
   if (bb1 !== address && !process.env.BB_QUIET) {
     process.stderr.write(`Normalized ${address} → ${bb1}\n`);
@@ -87,8 +88,10 @@ export function requireBb1AddressStrict(address: string, flagName: string): stri
   }
 
   if (!address || typeof address !== 'string' || address.trim().length === 0) {
-    process.stderr.write(`Error: ${flagName} requires a bb1... address (got empty input).\n`);
-    process.exit(1);
+    emitValidationError(`${flagName} requires a bb1... address (got empty input).`, {
+      code: BBErrorCode.INVALID_ADDRESS,
+      exitCode: 1
+    });
   }
 
   // bb1 fast-path. The lenient helper would still validate the bech32
@@ -97,10 +100,10 @@ export function requireBb1AddressStrict(address: string, flagName: string): stri
   if (address.startsWith('bb1')) {
     const round = convertToBitBadgesAddress(address);
     if (!round) {
-      process.stderr.write(
-        `Error: invalid bb1 address "${address}" for ${flagName} (failed bech32 decode).\n`
-      );
-      process.exit(1);
+      emitValidationError(`invalid bb1 address "${address}" for ${flagName} (failed bech32 decode).`, {
+        code: BBErrorCode.INVALID_ADDRESS,
+        exitCode: 1
+      });
     }
     return round;
   }
@@ -117,17 +120,17 @@ export function requireBb1AddressStrict(address: string, flagName: string): stri
     : 'invalid';
 
   if (converted) {
-    process.stderr.write(
-      `Error: ${flagName} expects a bb1... address, got ${sourceChain} form "${address}". ` +
+    emitValidationError(
+      `${flagName} expects a bb1... address, got ${sourceChain} form "${address}". ` +
         `Run \`bb account convert ${address}\` to canonicalize, ` +
-        `or set BB_ADDRESS_AUTO_CONVERT=1 to keep the lenient v0.39 behavior for one release.\n`
-    );
-  } else {
-    process.stderr.write(
-      `Error: ${flagName} got malformed input "${address}". Expected a bb1... address.\n`
+        `or set BB_ADDRESS_AUTO_CONVERT=1 to keep the lenient v0.39 behavior for one release.`,
+      { code: BBErrorCode.INVALID_ADDRESS, exitCode: 1 }
     );
   }
-  process.exit(1);
+  emitValidationError(`${flagName} got malformed input "${address}". Expected a bb1... address.`, {
+    code: BBErrorCode.INVALID_ADDRESS,
+    exitCode: 1
+  });
 }
 
 /**

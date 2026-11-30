@@ -46,6 +46,7 @@ import {
 import { requireBb1Address } from '../utils/address.js';
 import { requireBbDenom } from '../utils/denom.js';
 import {
+  emitValidationError,
   addOutputOptions as addOutputOptionsEnv,
   emit as emitEnv,
   emitError as emitErrorEnv,
@@ -318,8 +319,7 @@ addOutputFlags(
     const address = requireBb1Address(opts.address, '--address');
     const view = opts.view ?? 'collected';
     if (!['collected', 'created', 'managing', 'all'].includes(view)) {
-      process.stderr.write(`Error: --view must be one of collected | created | managing | all. Got: ${view}\n`);
-      process.exit(2);
+      emitValidationError(`--view must be one of collected | created | managing | all. Got: ${view}`, { exitCode: 2 });
     }
     if (view === 'all') {
       const [collected, created, managing] = await Promise.all([
@@ -394,8 +394,7 @@ addOutputFlags(
 ).action(async (opts: AssetsFlags) => {
   try {
     if (opts.chain && opts.allChains) {
-      process.stderr.write('Error: pass either --chain or --all-chains, not both.\n');
-      process.exit(2);
+      emitValidationError('pass either --chain or --all-chains, not both.', { exitCode: 2 });
     }
     const address = requireBb1Address(opts.address, '--address');
     const res = await fetchAssets(address, opts, opts);
@@ -437,8 +436,7 @@ addOutputFlags(
     const address = requireBb1Address(opts.address, '--address');
     const type = opts.type ?? 'tokens';
     if (!['tokens', 'claims', 'points', 'all'].includes(type)) {
-      process.stderr.write(`Error: --type must be one of tokens | claims | points | all. Got: ${type}\n`);
-      process.exit(2);
+      emitValidationError(`--type must be one of tokens | claims | points | all. Got: ${type}`, { exitCode: 2 });
     }
     if (type === 'all') {
       const [transfers, claims, points] = await Promise.all([
@@ -487,12 +485,10 @@ addOutputFlags(
   try {
     const address = requireBb1Address(opts.address, '--address');
     if (opts.sort && !['price-asc', 'price-desc'].includes(opts.sort)) {
-      process.stderr.write(`Error: --sort must be price-asc or price-desc. Got: ${opts.sort}\n`);
-      process.exit(2);
+      emitValidationError(`--sort must be price-asc or price-desc. Got: ${opts.sort}`, { exitCode: 2 });
     }
     if ((opts.priceMin !== undefined || opts.priceMax !== undefined) && !opts.denom) {
-      process.stderr.write('Error: --price-min / --price-max require --denom (price filters are denom-scoped).\n');
-      process.exit(2);
+      emitValidationError('--price-min / --price-max require --denom (price filters are denom-scoped).', { exitCode: 2 });
     }
     const res = await fetchApprovals(address, opts, opts);
     emit(res, opts);
@@ -555,8 +551,7 @@ addOutputFlags(
   try {
     const address = requireBb1Address(opts.address, '--address');
     if (opts.chain && opts.allChains) {
-      process.stderr.write('Error: pass either --chain or --all-chains, not both.\n');
-      process.exit(2);
+      emitValidationError('pass either --chain or --all-chains, not both.', { exitCode: 2 });
     }
     const include = parseSectionList(opts.include, '--include');
     const exclude = parseSectionList(opts.exclude, '--exclude');

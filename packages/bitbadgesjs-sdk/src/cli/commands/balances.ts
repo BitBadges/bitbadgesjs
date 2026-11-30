@@ -17,6 +17,7 @@
  * this explicit so agents pick the right one.
  */
 
+import { emitValidationError } from '../utils/envelope.js';
 import { Command } from 'commander';
 import {
   addIndexerNetworkOptions as addNetworkFlags,
@@ -184,8 +185,7 @@ addOutputFlags(
     // than POST /users with a tokensCollected view for read-only flows.
     const limitNum = opts.limit ? Number(opts.limit) : undefined;
     if (opts.limit && (limitNum === undefined || !Number.isFinite(limitNum) || limitNum <= 0)) {
-      process.stderr.write(`Error: --limit must be a positive integer. Got: ${opts.limit}\n`);
-      process.exit(1);
+      emitValidationError(`--limit must be a positive integer. Got: ${opts.limit}`, { exitCode: 1 });
     }
     const path = appendQuery(`/account/${encodeURIComponent(address)}/balances`, {
       bookmark: opts.bookmark,
@@ -250,8 +250,7 @@ addOutputFlags(
 ).action(async (address: string, opts: AssetsFlags) => {
   try {
     if (opts.chain && opts.allChains) {
-      process.stderr.write('Error: pass either --chain or --all-chains, not both.\n');
-      process.exit(1);
+      emitValidationError('pass either --chain or --all-chains, not both.', { exitCode: 1 });
     }
 
     let chains: Record<string, string[]>;
