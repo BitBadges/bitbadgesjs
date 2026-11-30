@@ -24,7 +24,7 @@ export const CODE_MODE_API_SYMBOLS: ReadonlyArray<CodeModeApiSymbol> = Object.fr
     summary:
       "Compile a compact BitBadgesSpec v1 policy spec into canonical Cosmos tx JSON with auto-filled invariants and sourceMap (`ledger: 'solana'` is experimental and disabled by default unless opted in).",
     tags: ['spec', 'compile', 'cosmos', 'solana', 'transaction', 'collection', 'subscription', 'nft', 'smart_token', 'agent_wallet'],
-    example: `bb.compileSpec({ kind: 'subscription', creator: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045', name: 'Pro Pass', minting: { durationMs: 2592000000, price: { amount: '5000000', denom: 'ubadge' } }, transferPolicy: { mode: 'non_transferable' }, mutability: 'frozen' })`,
+    example: `bb.compileSpec({ kind: 'subscription', creator: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045', name: 'Pro Pass', minting: { durationMs: 2592000000, price: { amount: '5000000000000000', denom: 'abadge' } }, transferPolicy: { mode: 'non_transferable' }, mutability: 'frozen' })`,
     referencedTypes: ['BitBadgesSpec', 'CompileSpecOptions', 'CompiledSpec', 'SpecDiagnostic']
   },
   {
