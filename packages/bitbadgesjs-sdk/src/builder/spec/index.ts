@@ -734,7 +734,7 @@ export function compileSpec(
         severity: 'error',
         fieldPath: 'backing.denom',
         message: 'Backing denom cannot be empty',
-        fixHint: 'Provide a valid denom (e.g. "ubadge" or an IBC denom).'
+        fixHint: 'Provide a valid denom (e.g. "abadge" or an IBC denom).'
       });
     }
     if (spec.backing.dailyWithdrawLimit !== undefined && !isPositiveUint(spec.backing.dailyWithdrawLimit)) {
@@ -801,7 +801,7 @@ export function compileSpec(
         severity: 'error',
         fieldPath: 'minting.price.denom',
         message: 'Price denom cannot be empty',
-        fixHint: 'Provide a valid denom such as "ubadge" or an IBC denom.'
+        fixHint: 'Provide a valid denom such as "abadge" or an IBC denom.'
       });
     }
     if (minting.price.recipient !== undefined && !normalizeAddress(minting.price.recipient, ledger)) {
