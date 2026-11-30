@@ -4,10 +4,13 @@ name: Publish to npm
 # No NPM_TOKEN is stored. The job waits for approval on the `npm-publish`
 # environment before anything is published.
 #
-# Release flow: bump "version" in packages/bitbadgesjs-sdk/package.json on main,
-# then push a matching tag (e.g. `git tag v0.45.11 && git push origin v0.45.11`;
-# creating a GitHub Release with a new tag also pushes it). Approve the
-# deployment when asked.
+# Release checklist:
+# 1. Bump "version" in packages/bitbadgesjs-sdk/package.json on main.
+# 2. Push a matching tag (e.g. `git tag v0.45.15 && git push origin v0.45.15`;
+#    creating a GitHub Release with a new tag also pushes it).
+# 3. Approve the `npm-publish` environment deployment when asked.
+# 4. After npm publish succeeds, bump `SDK_VERSION` in `BitBadges/bitbadgeschain`
+#    `install.sh` to the new version so `install.bitbadges.io` stays in sync.
 
 on:
   push:

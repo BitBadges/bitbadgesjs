@@ -41,6 +41,13 @@ CI Run Tests: Node 18 + Bun, then bun install and bun run test in packages/bitba
 - Number converters: BigIntify / Numberify / Stringify
 - Do not weaken tests; no secrets in commits
 
+## Release Checklist
+
+1. Bump `"version"` in `packages/bitbadgesjs-sdk/package.json` on `main`.
+2. Push a matching `vX.Y.Z` tag (or publish a GitHub Release with that tag) to trigger `.github/workflows/publish.yml`.
+3. Approve the `npm-publish` environment deployment and confirm `bitbadges@X.Y.Z` is live on npm.
+4. Bump `SDK_VERSION` in `BitBadges/bitbadgeschain` `install.sh` to `X.Y.Z` so `install.bitbadges.io` installs the new SDK CLI.
+
 ## Related Repos
 
 - BitBadges/bitbadges-monorepo (private frontend, indexer, gateway and docs)
