@@ -101,3 +101,140 @@ describe('bb explain error envelopes (BB-296)', () => {
     expect(env.error.message).not.toContain('..');
   });
 });
+
+describe('bb explain unwraps the indexer { collection } wrapper (BB-422)', () => {
+  // Shape of a real mainnet GET /collection/{id} doc with arrays emptied.
+  const doc = {
+    "collectionId": "7",
+    "collectionMetadata": {
+      "uri": "ipfs://example",
+      "customData": "",
+      "metadata": {
+        "name": "Example",
+        "description": "d",
+        "image": ""
+      }
+    },
+    "tokenMetadata": [],
+    "customData": "",
+    "manager": "bb1kj9kt5y64n5a8677fhjqnmcc24ht2vy9atmdls",
+    "collectionPermissions": {
+      "canDeleteCollection": [],
+      "canArchiveCollection": [],
+      "canUpdateStandards": [],
+      "canUpdateCustomData": [],
+      "canUpdateManager": [],
+      "canUpdateCollectionMetadata": [],
+      "canUpdateValidTokenIds": [],
+      "canUpdateTokenMetadata": [],
+      "canUpdateCollectionApprovals": [],
+      "canAddMoreAliasPaths": [],
+      "canAddMoreCosmosCoinWrapperPaths": [],
+      "canUpdateOffChainBalancesMetadata": []
+    },
+    "collectionApprovals": [],
+    "standards": [],
+    "isArchived": false,
+    "defaultBalances": {
+      "balances": [],
+      "incomingApprovals": [],
+      "outgoingApprovals": [],
+      "userPermissions": {
+        "canUpdateOutgoingApprovals": [],
+        "canUpdateIncomingApprovals": [],
+        "canUpdateAutoApproveSelfInitiatedOutgoingTransfers": [],
+        "canUpdateAutoApproveSelfInitiatedIncomingTransfers": [],
+        "canUpdateAutoApproveAllIncomingTransfers": []
+      },
+      "autoApproveSelfInitiatedOutgoingTransfers": true,
+      "autoApproveSelfInitiatedIncomingTransfers": true,
+      "autoApproveAllIncomingTransfers": false,
+      "_docId": "1:",
+      "collectionId": "1",
+      "cosmosAddress": "",
+      "bitbadgesAddress": "",
+      "updateHistory": []
+    },
+    "createdBy": "bb1697paq445hk3f4wa3m3nqajpscewd2salnldr4",
+    "createdBlock": 66,
+    "createdTimestamp": 1729653991979,
+    "updateHistory": [],
+    "validTokenIds": [
+      {
+        "start": "1",
+        "end": "1"
+      }
+    ],
+    "mintEscrowAddress": "bb19gy5mk8p0k7tuvwmlsz2df46j6fltk3urd2slkmfczn202yl7urqkjf96s",
+    "cosmosCoinWrapperPaths": [],
+    "aliasPaths": [],
+    "invariants": {
+      "noCustomOwnershipTimes": false,
+      "maxSupplyPerId": 0,
+      "cosmosCoinBackedPath": null,
+      "noForcefulPostMintTransfers": false,
+      "disablePoolCreation": false,
+      "evmQueryChallenges": []
+    },
+    "owners": [],
+    "activity": [],
+    "approvalTrackers": [],
+    "challengeTrackers": [],
+    "listings": [],
+    "claims": [],
+    "tokenFloorPrices": [],
+    "collectionMetadataTimeline": [],
+    "tokenMetadataTimeline": [],
+    "customDataTimeline": [],
+    "managerTimeline": [],
+    "standardsTimeline": [],
+    "isArchivedTimeline": [],
+    "views": {},
+    "stats": {
+      "_id": "6b86b273ff34fce19d6b804e",
+      "_docId": "1",
+      "collectionId": "7",
+      "overallVolume": [],
+      "dailyVolume": [],
+      "weeklyVolume": [],
+      "monthlyVolume": [],
+      "yearlyVolume": [],
+      "lastUpdatedAt": 1795910412039,
+      "floorPrices": [],
+      "uniqueOwners": [],
+      "payoutRewards": [],
+      "__v": 0,
+      "lastUpdated": 1795910412039,
+      "numUniqueOwners": 0,
+      "floorPriceHistory": []
+    },
+    "standardsConformance": {}
+  };
+
+  it('explains a numeric id when the API answers { collection: {...} }', async () => {
+    const server = http.createServer((req, res) => {
+      res.statusCode = req.url === '/api/v0/collection/7' ? 200 : 404;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(req.url === '/api/v0/collection/7' ? { collection: doc } : { errorMessage: 'nf' }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as { port: number }).port;
+    try {
+      const res = await runExplainAsync(['7', '--url', `http://127.0.0.1:${port}`, '--api-key', 'k']);
+      const env = JSON.parse(res.stdout);
+      expect(env.error).toBeNull();
+      expect(env.ok).toBe(true);
+      expect(env.data.kind).toBe('collection');
+      expect(res.status).toBe(0);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('explains a piped `bb api tokens get-collection` envelope', () => {
+    const res = runExplain([JSON.stringify({ ok: true, data: { collection: doc }, warnings: [], error: null })]);
+    const env = JSON.parse(res.stdout);
+    expect(env.ok).toBe(true);
+    expect(env.data.kind).toBe('collection');
+  });
+});
