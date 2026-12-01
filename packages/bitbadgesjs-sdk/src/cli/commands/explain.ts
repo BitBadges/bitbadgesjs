@@ -133,6 +133,24 @@ export const explainCommand = addOutputOptions(
       }
     }
 
+    // The indexer's GET /collection/{id} answers `{ collection: {...doc} }`,
+    // and `bb api tokens get-collection` emits the same wrapper as envelope
+    // data. Unwrap it so numeric ids and piped API results reach
+    // interpretCollection as the bare collection document (BB-422).
+    if (
+      data &&
+      typeof data === 'object' &&
+      !Array.isArray(data) &&
+      data.collection &&
+      typeof data.collection === 'object' &&
+      !Array.isArray(data.collection) &&
+      data.collectionId === undefined &&
+      !data.typeUrl &&
+      !Array.isArray(data.messages)
+    ) {
+      data = data.collection;
+    }
+
     // Auto-detect shape:
     //   1. Single Msg  — `{ typeUrl, value: {...} }`                   → .value
     //   2. Tx wrapper  — `{ messages: [{ typeUrl, value }, ...] }`     → first collection msg's value
