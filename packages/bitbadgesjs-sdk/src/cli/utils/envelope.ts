@@ -62,6 +62,8 @@ export const BBErrorCode = {
   UNKNOWN_TOKEN: 'unknown_token',
   /** Required API key absent (env / flag / config all empty). */
   MISSING_API_KEY: 'missing_api_key',
+  /** API key was sent but the indexer rejected it (wrong, revoked, or other network). */
+  INVALID_API_KEY: 'invalid_api_key',
   /** User-scoped auth required but no session is loaded. */
   NOT_AUTHENTICATED: 'not_authenticated',
   /** Network call to indexer / chain RPC failed (transport / 5xx). */

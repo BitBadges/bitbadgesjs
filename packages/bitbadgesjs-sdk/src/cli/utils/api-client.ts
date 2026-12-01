@@ -168,15 +168,10 @@ export async function apiRequest(options: ApiRequestOptions): Promise<any> {
     const err = new Error(`API error: ${errorMessage}`);
     (err as any).status = response.status;
     (err as any).response = parsed;
-    // Targeted hint:" — only on 401/403 (Full Access required) when the
-    // caller didn't already attach a session cookie. Generic auth-failure
-    // errors are 401/403 with no cookie attached → the agent skipped the
-    // login step. Cookie attached but still 401 → session expired or
-    // scoped wrong; re-login is the right next step either way.
     if (response.status === 401 || response.status === 403) {
-      (err as any).hint = cookie
-        ? 'Session may be expired or scoped wrong — run `bb auth login` again.'
-        : 'This route requires user-scoped auth — run `bb auth login`, then retry with `--with-session`.';
+      const auth = classifyAuthFailure(String(errorMessage), Boolean(cookie));
+      (err as any).code = auth.code;
+      (err as any).hint = auth.hint;
     }
     if (response.status === 404 && /\/collection\//.test(path)) {
       // /collection/:id 404 is the most common indexer-lag symptom: a tx
@@ -192,4 +187,32 @@ export async function apiRequest(options: ApiRequestOptions): Promise<any> {
   }
 
   return parsed;
+}
+
+/**
+ * Map an indexer 401/403 to an envelope code + next step. The indexer uses
+ * distinct messages for "API key rejected", "no API key sent" and "this route
+ * needs a signed-in session"; only the last one is fixed by `bb auth login`
+ * (BB-423). Unknown 401/403s keep the previous session-oriented advice.
+ */
+export function classifyAuthFailure(errorMessage: string, hasCookie: boolean): { code: string; hint: string } {
+  if (/invalid api key/i.test(errorMessage)) {
+    return {
+      code: BBErrorCode.INVALID_API_KEY,
+      hint:
+        'The indexer rejected the API key. Check the key in BITBADGES_API_KEY / --api-key / `bb settings show` (keys are per network: mainnet, testnet and local are separate), or create one at https://bitbadges.io/developer.'
+    };
+  }
+  if (/only accessible with an api key/i.test(errorMessage)) {
+    return {
+      code: BBErrorCode.MISSING_API_KEY,
+      hint: 'No API key reached the indexer. Pass --api-key, set BITBADGES_API_KEY, or run `bb settings set apiKey <key>`.'
+    };
+  }
+  return {
+    code: BBErrorCode.NOT_AUTHENTICATED,
+    hint: hasCookie
+      ? 'Session may be expired or scoped wrong — run `bb auth login` again.'
+      : 'This route requires user-scoped auth — run `bb auth login`, then retry with `--with-session`.'
+  };
 }
