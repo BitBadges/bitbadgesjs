@@ -66,6 +66,10 @@ export const BBErrorCode = {
   INVALID_API_KEY: 'invalid_api_key',
   /** User-scoped auth required but no session is loaded. */
   NOT_AUTHENTICATED: 'not_authenticated',
+  /** Indexer answered HTTP 429 (rate limited). Retry after the hinted delay. */
+  RATE_LIMITED: 'rate_limited',
+  /** Indexer answered HTTP 402 (API credits exhausted or payment required). Retrying won't help. */
+  PAYMENT_REQUIRED: 'payment_required',
   /** Network call to indexer / chain RPC failed (transport / 5xx). */
   NETWORK_ERROR: 'network_error',
   /** Tx pre-flight validation failed (audit / simulate / dry-run). */
