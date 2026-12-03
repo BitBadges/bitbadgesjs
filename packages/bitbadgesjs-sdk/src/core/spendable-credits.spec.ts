@@ -112,8 +112,26 @@ describe('spendable consumption', () => {
     duplicate.tx.body.messages[0].transfers.push(duplicate.tx.body.messages[0].transfers[0]);
     expect(() => verifySpendableCreditReceipt(collection(), duplicate, context)).toThrow();
   });
-  test('rejects purchase multiplication that overflows payment units', () => {
-    expect(() => buildPurchaseSpendableCreditsMsg(collection(), BURN_ADDRESS, '1844674407370955')).toThrow();
+  test('rejects purchase multiplication that overflows credit uint64 or coin range', () => {
+    // Credit total = packs * 10 > MAX_UINT64
+    expect(() => buildPurchaseSpendableCreditsMsg(collection(), BURN_ADDRESS, '1844674407370955162')).toThrow();
+    // 18-decimal abadge pack exceeding uint64 (25 BADGE * 10 packs = 250e18 abadge) MUST succeed
+    const col18 = {
+      ...collection(),
+      ...buildSpendableCredit({
+        paymentDenom: 'abadge',
+        provider: BURN_ADDRESS,
+        serviceId: 'image-generation',
+        pricePerPack: (25n * 10n ** 18n).toString(),
+        creditsPerPack: '10',
+        name: 'Image credits',
+        description: 'One credit per image.',
+        image: 'ipfs://image'
+      }).value
+    };
+    const quote = quoteSpendableCreditPurchase(col18, '10');
+    expect(quote.paymentAmount).toBe((250n * 10n ** 18n).toString());
+    expect(quote.creditsAmount).toBe('100');
   });
 });
 
