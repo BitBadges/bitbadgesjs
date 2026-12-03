@@ -168,6 +168,12 @@ export async function apiRequest(options: ApiRequestOptions): Promise<any> {
     const err = new Error(`API error: ${errorMessage}`);
     (err as any).status = response.status;
     (err as any).response = parsed;
+    if (response.status === 429 || response.status === 402) {
+      const quota = classifyQuotaFailure(response.status, response.headers.get('retry-after'));
+      (err as any).code = quota.code;
+      (err as any).hint = quota.hint;
+      if (quota.retryAfterSeconds !== undefined) (err as any).retryAfterSeconds = quota.retryAfterSeconds;
+    }
     if (response.status === 401 || response.status === 403) {
       const auth = classifyAuthFailure(String(errorMessage), Boolean(cookie));
       (err as any).code = auth.code;
@@ -187,6 +193,32 @@ export async function apiRequest(options: ApiRequestOptions): Promise<any> {
   }
 
   return parsed;
+}
+
+/**
+ * Map an indexer 429 / 402 to an envelope code + next step so agents can tell
+ * "wait and retry" (rate limited) from "retrying won't help" (out of credits)
+ * without string-matching the body (BB-425, CLI surface).
+ */
+export function classifyQuotaFailure(
+  status: number,
+  retryAfter: string | null | undefined
+): { code: string; hint: string; retryAfterSeconds?: number } {
+  if (status === 429) {
+    const secs = retryAfter !== null && retryAfter !== undefined && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter.trim()) : undefined;
+    return {
+      code: BBErrorCode.RATE_LIMITED,
+      hint:
+        secs !== undefined
+          ? `Rate limited by the indexer (HTTP 429). Wait ${secs}s (Retry-After) and retry; avoid parallel bursts.`
+          : 'Rate limited by the indexer (HTTP 429). Back off and retry; avoid parallel bursts.',
+      ...(secs !== undefined ? { retryAfterSeconds: secs } : {})
+    };
+  }
+  return {
+    code: BBErrorCode.PAYMENT_REQUIRED,
+    hint: 'The indexer answered HTTP 402: API credits are exhausted or the route needs payment. Retrying will not help; check credits at https://bitbadges.io/developer.'
+  };
 }
 
 /**
