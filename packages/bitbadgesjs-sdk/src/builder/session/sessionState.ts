@@ -300,10 +300,23 @@ const DEFAULT_USER_PERMISSIONS = {
 
 export function setDefaultBalances(sessionId: string | undefined, defaultBalances: Record<string, any>): void {
   const value = getCollectionValue(sessionId);
-  // Auto-fill required userPermissions fields that the SDK needs
+  // MCP / `bb dev tools call` pass the raw arguments, so the zod defaults in
+  // setDefaultBalancesSchema never run. Apply the same defaults here: a caller
+  // that only sends the auto-approve flags must not leave balances /
+  // outgoingApprovals / incomingApprovals undefined (validate_transaction and
+  // `bb check` reject that, and the review then misreads the collection).
   const userPerms = defaultBalances.userPermissions || {};
-  defaultBalances.userPermissions = { ...DEFAULT_USER_PERMISSIONS, ...userPerms };
-  value.defaultBalances = defaultBalances;
+  value.defaultBalances = {
+    ...defaultBalances,
+    balances: defaultBalances.balances ?? [],
+    outgoingApprovals: defaultBalances.outgoingApprovals ?? [],
+    incomingApprovals: defaultBalances.incomingApprovals ?? [],
+    autoApproveAllIncomingTransfers: defaultBalances.autoApproveAllIncomingTransfers ?? true,
+    autoApproveSelfInitiatedOutgoingTransfers: defaultBalances.autoApproveSelfInitiatedOutgoingTransfers ?? true,
+    autoApproveSelfInitiatedIncomingTransfers: defaultBalances.autoApproveSelfInitiatedIncomingTransfers ?? true,
+    // Auto-fill required userPermissions fields that the SDK needs
+    userPermissions: { ...DEFAULT_USER_PERMISSIONS, ...userPerms }
+  };
   value.updateDefaultBalances = true;
 }
 
