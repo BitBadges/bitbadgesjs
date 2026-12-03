@@ -13,6 +13,7 @@
  */
 import { handleSetDefaultBalances, setDefaultBalancesSchema } from './setDefaultBalances.js';
 import { getOrCreateSession, resetAllSessions } from '../../session/sessionState.js';
+import { validateTransaction } from '../../../core/validate.js';
 
 const REQUIRED_USER_PERM_KEYS = [
   'canUpdateOutgoingApprovals',
@@ -177,6 +178,42 @@ describe('handleSetDefaultBalances', () => {
         defaultBalances: { ...MINIMAL } as any
       });
       expect(getOrCreateSession('c').messages[0].value.creator).toBe('bb1alice');
+    });
+  });
+
+  describe('raw MCP arguments (zod defaults not applied)', () => {
+    beforeEach(() => resetAllSessions());
+
+    it('fills balances / outgoingApprovals / incomingApprovals when only the flags are sent', () => {
+      handleSetDefaultBalances({
+        defaultBalances: {
+          autoApproveAllIncomingTransfers: true,
+          autoApproveSelfInitiatedOutgoingTransfers: true,
+          autoApproveSelfInitiatedIncomingTransfers: true
+        }
+      } as any);
+      const db = getOrCreateSession().messages[0].value.defaultBalances;
+      expect(db.balances).toEqual([]);
+      expect(db.outgoingApprovals).toEqual([]);
+      expect(db.incomingApprovals).toEqual([]);
+      for (const key of REQUIRED_USER_PERM_KEYS) {
+        expect(db.userPermissions[key]).toEqual([]);
+      }
+    });
+
+    it('defaults omitted auto-approve flags to true, matching the schema', () => {
+      handleSetDefaultBalances({ defaultBalances: {} } as any);
+      const db = getOrCreateSession().messages[0].value.defaultBalances;
+      expect(db.autoApproveAllIncomingTransfers).toBe(true);
+      expect(db.autoApproveSelfInitiatedOutgoingTransfers).toBe(true);
+      expect(db.autoApproveSelfInitiatedIncomingTransfers).toBe(true);
+    });
+
+    it('leaves no defaultBalances validation errors on the session transaction', () => {
+      handleSetDefaultBalances({ defaultBalances: { autoApproveAllIncomingTransfers: true } } as any);
+      const tx = { messages: getOrCreateSession().messages };
+      const issues = validateTransaction(tx).issues.filter((i: any) => String(i.path || '').includes('defaultBalances'));
+      expect(issues).toEqual([]);
     });
   });
 });
