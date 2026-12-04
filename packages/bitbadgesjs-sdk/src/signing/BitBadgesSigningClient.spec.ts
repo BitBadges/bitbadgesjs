@@ -210,6 +210,34 @@ describe('BitBadgesSigningClient', () => {
     });
   });
 
+  describe('getAccountInfo for an address not yet on chain (BB-426)', () => {
+    it('turns the LCD 404 into an actionable "does not exist on chain yet" error', async () => {
+      const adapter = new MockCosmosAdapter();
+      const client = new BitBadgesSigningClient({ adapter });
+      const lcdError: any = new Error('Request failed with status code 404');
+      lcdError.response = { status: 404, data: { code: 5, message: `account ${adapter.address} not found`, details: [] } };
+      (client as any).axiosInstance.get = jest.fn().mockRejectedValue(lcdError);
+
+      const err: any = await client.getAccountInfo(true).catch((e) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect(err.message).toContain(`Account ${adapter.address} does not exist on chain yet`);
+      expect(err.message).toContain(`account ${adapter.address} not found`);
+      expect(err.message).toContain('send it BADGE');
+      expect(err.status).toBe(404);
+      expect(err.cause).toBe(lcdError);
+    });
+
+    it('rethrows non-404 LCD errors unchanged', async () => {
+      const adapter = new MockCosmosAdapter();
+      const client = new BitBadgesSigningClient({ adapter });
+      const lcdError: any = new Error('Request failed with status code 503');
+      lcdError.response = { status: 503, data: 'Service Unavailable' };
+      (client as any).axiosInstance.get = jest.fn().mockRejectedValue(lcdError);
+
+      await expect(client.getAccountInfo(true)).rejects.toBe(lcdError);
+    });
+  });
+
   describe('clearCache', () => {
     it('should clear cached account info', () => {
       const adapter = new MockCosmosAdapter();
