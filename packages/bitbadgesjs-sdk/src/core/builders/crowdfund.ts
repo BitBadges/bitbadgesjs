@@ -5,6 +5,7 @@
 import { parseBuilderInput } from './input-schemas.js';
 import {
   MAX_UINT64,
+  MAX_UINT128,
   FOREVER,
   BURN_ADDRESS,
   resolveCoin,
@@ -79,7 +80,7 @@ export function buildCrowdfund(params: CrowdfundParams): any {
         // `allowAmountScaling` lives inside predeterminedBalances.incrementedBalances
         // (set by `scalingBalances`). Was duplicated here too — chain proto
         // rejected with "unknown field allowAmountScaling in ApprovalCriteria".
-        predeterminedBalances: scalingBalances('1'),
+        predeterminedBalances: scalingBalances('1', MAX_UINT128),
         coinTransfers: [
           {
             to: 'Mint',
@@ -116,7 +117,7 @@ export function buildCrowdfund(params: CrowdfundParams): any {
           // chain rejects: "amount scaling: transfer is not an evenly
           // divisible multiple of the base balance" because the
           // approval would generate tokenIds=[{1,1}] when we need token-2.
-          const base = scalingBalances('1');
+          const base = scalingBalances('1', MAX_UINT128);
           return {
             ...base,
             incrementedBalances: {
@@ -161,7 +162,7 @@ export function buildCrowdfund(params: CrowdfundParams): any {
         mustOwnTokens: [
           {
             collectionId: '0',
-            amountRange: { start: goalBase, end: MAX_UINT64 },
+            amountRange: { start: goalBase, end: MAX_UINT128 },
             ownershipTimes: FOREVER,
             tokenIds: [{ start: '2', end: '2' }],
             overrideWithCurrentTime: true,
@@ -189,7 +190,7 @@ export function buildCrowdfund(params: CrowdfundParams): any {
           amountTrackerId: 'crowdfund-success',
           resetTimeIntervals: { startTime: '0', intervalLength: '0' }
         },
-        predeterminedBalances: scalingBalances('1'),
+        predeterminedBalances: scalingBalances('1', MAX_UINT128),
         overridesFromOutgoingApprovals: true
       }
     },
@@ -244,7 +245,7 @@ export function buildCrowdfund(params: CrowdfundParams): any {
           amountTrackerId: 'crowdfund-refund',
           resetTimeIntervals: { startTime: '0', intervalLength: '0' }
         },
-        predeterminedBalances: scalingBalances('1'),
+        predeterminedBalances: scalingBalances('1', MAX_UINT128),
         // No overrides: holder self-initiates their own refund burn and
         // auto-approves via defaultBalances. Previously both overrides
         // were true, which let any third party initiate the burn and

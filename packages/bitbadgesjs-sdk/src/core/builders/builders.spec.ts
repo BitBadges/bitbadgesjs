@@ -1385,4 +1385,33 @@ describe('error handling', () => {
     const msg = buildPmSellIntent({ address: 'bb1a', collectionId: '1', token: 'yes', amount: 1, price: 1, denom: 'BADGE' });
     expect(msg.value.approval.tokenIds).toEqual([{ start: 1n, end: 1n }]);
   });
+
+  test('buildCrowdfund supports 18-decimal BADGE goals > 18.44 BADGE (exceeds MAX_UINT64)', () => {
+    const msg = buildCrowdfund({
+      goal: 100,
+      denom: 'BADGE',
+      crowdfunder: 'bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu',
+      ...META
+    });
+    const success = msg.value.collectionApprovals.find((a: any) => a.approvalId === 'success');
+    const range = success.approvalCriteria.mustOwnTokens[0].amountRange;
+    expect(range.start).toBe('100000000000000000000'); // 100 BADGE = 10^20 abadge
+    expect(BigInt(range.end)).toBeGreaterThan(BigInt(range.start));
+    const deposit = msg.value.collectionApprovals.find((a: any) => a.approvalId === 'deposit-refund');
+    const maxMul = BigInt(deposit.approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier);
+    expect(maxMul).toBeGreaterThanOrEqual(BigInt(range.start));
+    expectCleanVerification(msg);
+  });
+
+  test('buildPredictionMarket allows > 18.44 BADGE single-tx mint/redeem scaling at 18 decimals', () => {
+    const msg = buildPredictionMarket({
+      verifier: 'bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu',
+      denom: 'BADGE',
+      ...META
+    });
+    const mint = msg.value.collectionApprovals[0];
+    const maxMul = BigInt(mint.approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier);
+    expect(maxMul).toBeGreaterThan(100000000000000000000n); // > 100 BADGE
+    expectCleanVerification(msg);
+  });
 });
