@@ -9,6 +9,12 @@ import { generateAliasAddressForIBCBackedDenom } from '../aliases.js';
 // ── Constants ────────────────────────────────────────────────────────────────
 
 export const MAX_UINT64 = '18446744073709551615';
+/**
+ * 128-bit ceiling for 18-decimal coin-scaled amounts, `mustOwnTokens.amountRange.end`,
+ * and `maxScalingMultiplier` (since `MAX_UINT64` is only ~18.44 BADGE at 18 decimals).
+ * Fits safely inside Go `sdkmath.Uint` (256-bit), Rust `u128`, and JS `BigInt`.
+ */
+export const MAX_UINT128 = '340282366920938463463374607431768211455';
 export const FOREVER = [{ start: '1', end: MAX_UINT64 }];
 export const BURN_ADDRESS = 'bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7gvmv';
 export const BITBADGES_DEFAULT_IMAGE = 'ipfs://QmNTpizCkY5tcMpPMf1kkn7Y5YxFQo3oT54A9oKP5ijP9E';
