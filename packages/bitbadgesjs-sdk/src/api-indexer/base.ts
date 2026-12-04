@@ -24,7 +24,15 @@ export interface Doc {
  *
  * 400 - Bad Request (e.g. invalid request body)
  * 401 - Unauthorized
+ * 402 - Out of API credits
+ * 404 - Not found
+ * 429 - Rate limited
  * 500 - Internal Server Error
+ *
+ * The SDK rejects with this object and attaches the HTTP status as non-enumerable
+ * `httpStatus` (and `status`, unless the body already has one), plus `retryAfter`
+ * (seconds) when the server sends a Retry-After header, so callers can branch with
+ * `if (e.httpStatus === 402)` without string-matching `errorMessage`.
  *
  * @category API Requests / Responses
  */
@@ -41,6 +49,27 @@ export interface ErrorResponse {
    * Authentication error. Present if the user is not authenticated.
    */
   unauthorized?: boolean;
+  /**
+   * HTTP status code of the failed request (attached by the SDK, non-enumerable).
+   */
+  httpStatus?: number;
+  /**
+   * Seconds from the Retry-After response header, when present (attached by the SDK, non-enumerable).
+   */
+  retryAfter?: number;
+}
+
+function defineHidden(target: object, key: string, value: unknown) {
+  Object.defineProperty(target, key, { value, enumerable: false, configurable: true, writable: true });
+}
+
+function parseRetryAfter(headers: any): number | undefined {
+  const raw = typeof headers?.get === 'function' ? headers.get('retry-after') : headers?.['retry-after'];
+  if (raw == null || raw === '') return undefined;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds;
+  const date = Date.parse(String(raw));
+  return Number.isNaN(date) ? undefined : Math.max(0, Math.ceil((date - Date.now()) / 1000));
 }
 
 /**
@@ -126,8 +155,28 @@ export class BaseBitBadgesApi<T extends NumberType> {
     console.error(summarizeApiError(error));
 
     if (error && error.response && error.response.data) {
-      const data: ErrorResponse = error.response.data;
-      return Promise.reject(data);
+      const status: number | undefined = typeof error.response.status === 'number' ? error.response.status : undefined;
+      const retryAfter = parseRetryAfter(error.response.headers);
+      const data = error.response.data;
+
+      // Non-JSON body (e.g. a proxy's HTML 502/503 page): reject with an Error that
+      // still carries the status instead of the raw markup string (BB-425).
+      const rejected: ErrorResponse =
+        data !== null && typeof data === 'object'
+          ? data
+          : Object.assign(new Error(`BitBadges API request failed${status ? ` with status ${status}` : ''}`), {
+              errorMessage: `BitBadges API request failed${status ? ` with status ${status}` : ''}`
+            });
+      if (rejected !== data) defineHidden(rejected, 'body', data);
+
+      // Keep the documented { errorMessage, ... } shape and its JSON output unchanged;
+      // the HTTP metadata is attached as non-enumerable fields (BB-425).
+      if (status !== undefined) {
+        defineHidden(rejected, 'httpStatus', status);
+        if (!('status' in rejected)) defineHidden(rejected, 'status', status);
+      }
+      if (retryAfter !== undefined) defineHidden(rejected, 'retryAfter', retryAfter);
+      return Promise.reject(rejected);
     } else {
       return Promise.reject(error);
     }
