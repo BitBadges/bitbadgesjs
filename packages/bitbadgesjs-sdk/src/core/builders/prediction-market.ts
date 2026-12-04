@@ -5,6 +5,7 @@
 import { parseBuilderInput } from './input-schemas.js';
 import {
   MAX_UINT64,
+  MAX_UINT128,
   BURN_ADDRESS,
   FOREVER,
   resolveCoin,
@@ -73,9 +74,9 @@ export function buildPredictionMarket(params: PredictionMarketParams): any {
     version: '0',
     approvalCriteria: {
       predeterminedBalances: {
-        ...scalingBalances('1', MAX_UINT64),
+        ...scalingBalances('1', MAX_UINT128),
         incrementedBalances: {
-          ...scalingBalances('1', MAX_UINT64).incrementedBalances,
+          ...scalingBalances('1', MAX_UINT128).incrementedBalances,
           startBalances: [{ amount: '1', tokenIds: bothTokenIds, ownershipTimes: FOREVER }]
         }
       },
@@ -129,9 +130,9 @@ export function buildPredictionMarket(params: PredictionMarketParams): any {
     version: '0',
     approvalCriteria: {
       predeterminedBalances: {
-        ...scalingBalances('1', MAX_UINT64),
+        ...scalingBalances('1', MAX_UINT128),
         incrementedBalances: {
-          ...scalingBalances('1', MAX_UINT64).incrementedBalances,
+          ...scalingBalances('1', MAX_UINT128).incrementedBalances,
           startBalances: [{ amount: '1', tokenIds: bothTokenIds, ownershipTimes: FOREVER }]
         }
       },
@@ -201,9 +202,9 @@ export function buildPredictionMarket(params: PredictionMarketParams): any {
         // identical-looking approvals on token 1 and can't tell which
         // is wins-yes vs push-no etc.
         predeterminedBalances: {
-          ...scalingBalances(burnAmount),
+          ...scalingBalances(burnAmount, MAX_UINT128),
           incrementedBalances: {
-            ...scalingBalances(burnAmount).incrementedBalances,
+            ...scalingBalances(burnAmount, MAX_UINT128).incrementedBalances,
             startBalances: [{ amount: burnAmount, tokenIds, ownershipTimes: FOREVER }]
           }
         },

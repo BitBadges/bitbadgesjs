@@ -51,18 +51,22 @@ export function buildSpendableCredit(params: SpendableCreditParams): any {
     }
   ];
   if (!options.length || options.length > 20) throw new Error('Provide between 1 and 20 purchase options.');
-  const positive = (value: string, field: string) => {
+  const COIN_AMOUNT_LIMIT = 1n << 255n;
+  const positiveUint64 = (value: string, field: string) => {
     if (!/^[1-9][0-9]*$/.test(value) || BigInt(value) > BigInt(MAX_UINT64)) throw new Error(`${field} must be a positive uint64 integer.`);
   };
-  positive(params.expiresAt ?? MAX_UINT64, 'expiresAt');
+  const positiveCoinAmount = (value: string, field: string) => {
+    if (!/^[1-9][0-9]*$/.test(value) || BigInt(value) >= COIN_AMOUNT_LIMIT) throw new Error(`${field} must be a positive integer within supported coin range.`);
+  };
+  positiveUint64(params.expiresAt ?? MAX_UINT64, 'expiresAt');
   const normalized = options.map((option) => {
-    positive(option.pricePerPack, 'pricePerPack');
-    positive(option.creditsPerPack, 'creditsPerPack');
-    const ceiling =
-      BigInt(MAX_UINT64) /
-      (BigInt(option.pricePerPack) > BigInt(option.creditsPerPack) ? BigInt(option.pricePerPack) : BigInt(option.creditsPerPack));
+    positiveCoinAmount(option.pricePerPack, 'pricePerPack');
+    positiveUint64(option.creditsPerPack, 'creditsPerPack');
+    const creditsCeiling = BigInt(MAX_UINT64) / BigInt(option.creditsPerPack);
+    const paymentCeiling = (COIN_AMOUNT_LIMIT - 1n) / BigInt(option.pricePerPack);
+    const ceiling = creditsCeiling < paymentCeiling ? creditsCeiling : paymentCeiling;
     const maxPacks = option.maxPacks ?? (option.purchaseType === 'fixed' ? '1' : String(ceiling));
-    positive(maxPacks, 'maxPacks');
+    positiveUint64(maxPacks, 'maxPacks');
     if (BigInt(maxPacks) > ceiling || (option.purchaseType === 'fixed' && maxPacks !== '1')) throw new Error('Invalid maximum packs.');
     return { ...option, maxPacks };
   });

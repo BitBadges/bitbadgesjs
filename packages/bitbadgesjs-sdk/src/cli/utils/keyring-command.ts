@@ -154,7 +154,7 @@ function buildStepArgs(
     '--gas-adjustment',
     opts.gasAdjustment,
     '--gas-prices',
-    '10ubadge',
+    '10000000000abadge',
     '--yes'
   );
   return args;
@@ -182,7 +182,7 @@ function formatFlagLines(
     lines.push(`    --home ${shellQuote(opts.home)} \\`);
   }
   lines.push(
-    `    --gas ${shellQuote(opts.gas)} --gas-adjustment ${shellQuote(opts.gasAdjustment)} --gas-prices 10ubadge \\`,
+    `    --gas ${shellQuote(opts.gas)} --gas-adjustment ${shellQuote(opts.gasAdjustment)} --gas-prices 10000000000abadge \\`,
     '    --yes'
   );
   return lines;
