@@ -94,3 +94,58 @@ describe('BaseBitBadgesApi API key header', () => {
     expect(thrown.config.headers.get('x-api-key')).toBe('[REDACTED]');
   });
 });
+
+describe('handleApiError HTTP status (BB-425)', () => {
+  const api = new BaseBitBadgesApi({ apiKey: KEY, apiUrl: 'https://api.example.com', convertFunction: BigInt });
+
+  async function rejectionFor(status: number, data: any, headers: Record<string, string> = {}) {
+    const err: any = new Error(`Request failed with status code ${status}`);
+    err.config = { method: 'get', url: 'https://api.example.com/api/v0/collection/1', headers: {} };
+    err.response = { status, data, headers, config: err.config };
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await api.handleApiError(err);
+    } catch (e) {
+      return e as any;
+    } finally {
+      spy.mockRestore();
+    }
+    throw new Error('handleApiError did not reject');
+  }
+
+  it('lets callers tell a 402 (no credits) from a 429 (rate limited) by status', async () => {
+    const body402 = { error: 'Insufficient credits', errorMessage: 'Insufficient API credits.', topUpUrl: '/developer?tab=apiKeys', remaining: 0 };
+    const e402 = await rejectionFor(402, body402);
+    expect(e402).toBe(body402);
+    expect(e402.httpStatus).toBe(402);
+    expect(e402.status).toBe(402);
+    expect(e402.errorMessage).toBe('Insufficient API credits.');
+    expect(e402.retryAfter).toBeUndefined();
+
+    const e429 = await rejectionFor(429, { errorMessage: 'Exceeded rate limit. Too many requests.' }, { 'retry-after': '5' });
+    expect(e429.httpStatus).toBe(429);
+    expect(e429.retryAfter).toBe(5);
+  });
+
+  it('keeps the JSON shape of the rejected body unchanged', async () => {
+    const body = { errorMessage: 'Collection 999 not found' };
+    const e = await rejectionFor(404, body);
+    expect(JSON.stringify(e)).toBe(JSON.stringify({ errorMessage: 'Collection 999 not found' }));
+    expect(Object.keys(e)).toEqual(['errorMessage']);
+    expect(e.httpStatus).toBe(404);
+  });
+
+  it('does not overwrite a status field the body already has', async () => {
+    const e = await rejectionFor(500, { errorMessage: 'boom', status: 'failed' });
+    expect(e.status).toBe('failed');
+    expect(e.httpStatus).toBe(500);
+  });
+
+  it('wraps a non-JSON error body in an Error that carries the status', async () => {
+    const e = await rejectionFor(503, '<html>503 Service Unavailable</html>');
+    expect(e).toBeInstanceOf(Error);
+    expect(e.httpStatus).toBe(503);
+    expect(e.errorMessage).toBe('BitBadges API request failed with status 503');
+    expect(e.body).toBe('<html>503 Service Unavailable</html>');
+  });
+});
