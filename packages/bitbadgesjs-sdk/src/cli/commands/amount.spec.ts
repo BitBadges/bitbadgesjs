@@ -82,6 +82,12 @@ describe('amount to-raw negative guard (#0443)', () => {
         amountCommand.parseAsync(['to-raw', '-5', '--denom', 'BADGE'], { from: 'user' })
       ).rejects.toThrow('__exit_2');
       expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('must be non-negative'));
+      // Agents piping stdout also get a parseable error envelope.
+      const stdoutText = outSpy.mock.calls.map((c) => String(c[0])).join('');
+      const env = JSON.parse(stdoutText);
+      expect(env.ok).toBe(false);
+      expect(env.error.code).toBe('invalid_input');
+      expect(env.error.message).toContain('must be non-negative');
     } finally {
       exitSpy.mockRestore();
       errSpy.mockRestore();

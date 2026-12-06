@@ -136,6 +136,20 @@ describe('requireBb1AddressStrict', () => {
   it('does NOT silently convert when env var is unset', () => {
     expect(() => requireBb1AddressStrict(ZERO_ETH, '--creator')).toThrow('process.exit');
   });
+
+  it('also writes an invalid_address JSON envelope to stdout for agents', () => {
+    const stdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      expect(() => requireBb1AddressStrict('bb1garbage', '--creator')).toThrow('process.exit');
+      const env = JSON.parse(stdoutSpy.mock.calls.map((c) => String(c[0])).join(''));
+      expect(env.ok).toBe(false);
+      expect(env.error.code).toBe('invalid_address');
+      expect(env.error.message).toContain('invalid bb1 address');
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    } finally {
+      stdoutSpy.mockRestore();
+    }
+  });
 });
 
 describe('resolveRecipientList', () => {

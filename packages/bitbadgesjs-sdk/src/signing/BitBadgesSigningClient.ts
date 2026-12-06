@@ -225,7 +225,25 @@ export class BitBadgesSigningClient {
 
     // Fetch from node
     const endpoint = generateEndpointAccount(bbAddress);
-    const response = await this.axiosInstance.get<AccountResponse>(`${this.nodeUrl}${endpoint}`);
+    let response;
+    try {
+      response = await this.axiosInstance.get<AccountResponse>(`${this.nodeUrl}${endpoint}`);
+    } catch (error: any) {
+      // The Cosmos SDK LCD answers an address that has never received funds with
+      // HTTP 404 ({ code: 5, message: "account ... not found" }). Surface that
+      // instead of a bare "Request failed with status code 404" (BB-426).
+      if (error?.response?.status === 404) {
+        const lcdMessage = typeof error.response.data?.message === 'string' ? error.response.data.message : '';
+        const notFound = new Error(
+          `Account ${bbAddress} does not exist on chain yet (${this.nodeUrl} returned 404${lcdMessage ? `: ${lcdMessage}` : ''}). ` +
+            'An address is created on chain when it first receives funds; send it BADGE for fees before simulating or broadcasting.'
+        );
+        (notFound as any).cause = error;
+        (notFound as any).status = 404;
+        throw notFound;
+      }
+      throw error;
+    }
 
     // Handle various account response structures
     // The response can be nested differently depending on account type

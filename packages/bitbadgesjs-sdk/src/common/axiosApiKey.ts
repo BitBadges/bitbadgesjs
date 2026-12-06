@@ -153,6 +153,86 @@ function shallowStringScrub(node: any, secrets: readonly string[]): void {
 
 const SHALLOW_TYPES = new Set(['ClientRequest', 'IncomingMessage', 'Socket', 'TLSSocket', 'Agent', 'Request', 'Response']);
 
+/**
+ * Node keeps request and connection state under symbol keys: sockets retain the
+ * options they were opened with (`Symbol(connect-options)`, including request
+ * headers), requests keep their outgoing header table, and axios stores the
+ * current request on the socket. Sockets stay in the shared agent pool, so any
+ * error that references the agent can reach all of it. Clear credential headers
+ * from that retained state.
+ */
+function redactSymbolState(node: any, secrets: readonly string[], seen: WeakSet<object>): void {
+  if (!node || typeof node !== 'object') return;
+
+  for (const key of Object.getOwnPropertySymbols(node)) {
+    let value: any;
+    try {
+      value = node[key];
+    } catch {
+      continue;
+    }
+    if (!value || typeof value !== 'object' || (typeof Buffer !== 'undefined' && Buffer.isBuffer(value))) continue;
+
+    const typeName = value.constructor?.name;
+    if (typeName && SHALLOW_TYPES.has(typeName)) {
+      redactNode(value, secrets, seen, 1);
+      continue;
+    }
+    if (seen.has(value)) continue;
+
+    // Outgoing header tables map a lower-cased name to either a value or a [name, value] pair.
+    for (const name of Object.keys(value)) {
+      if (!SENSITIVE_HEADERS.includes(name.toLowerCase())) continue;
+      try {
+        value[name] = Array.isArray(value[name]) && value[name].length === 2 ? [value[name][0], REDACTED_API_KEY] : REDACTED_API_KEY;
+      } catch {
+        // ignore non-writable slots
+      }
+    }
+    // Connection options, redirect wrappers, and similar plain state objects.
+    redactNode(value, secrets, seen, 1);
+  }
+}
+
+function redactAgentPool(agent: any, secrets: readonly string[], seen: WeakSet<object>): void {
+  if (!agent || typeof agent !== 'object') return;
+  for (const poolName of ['sockets', 'freeSockets']) {
+    let pool: any;
+    try {
+      pool = agent[poolName];
+    } catch {
+      continue;
+    }
+    if (!pool || typeof pool !== 'object') continue;
+    for (const sockets of Object.values<any>(pool)) {
+      if (Array.isArray(sockets)) for (const socket of sockets) redactSymbolState(socket, secrets, seen);
+    }
+  }
+}
+
+function redactTransport(node: any, typeName: string, secrets: readonly string[], seen: WeakSet<object>): void {
+  switch (typeName) {
+    case 'ClientRequest':
+      redactHeaderBag(node._options?.headers, secrets, seen);
+      redactSymbolState(node, secrets, seen);
+      redactSymbolState(node.socket, secrets, seen);
+      redactAgentPool(node.agent, secrets, seen);
+      break;
+    case 'IncomingMessage':
+      redactSymbolState(node.socket, secrets, seen);
+      break;
+    case 'Socket':
+    case 'TLSSocket':
+      redactSymbolState(node, secrets, seen);
+      break;
+    case 'Agent':
+      redactAgentPool(node, secrets, seen);
+      break;
+    default:
+      break;
+  }
+}
+
 function redactNode(node: any, secrets: readonly string[], seen: WeakSet<object>, depth: number): void {
   if (!node || typeof node !== 'object' || depth > 8) return;
   if (typeof Buffer !== 'undefined' && Buffer.isBuffer(node)) return;
@@ -163,6 +243,11 @@ function redactNode(node: any, secrets: readonly string[], seen: WeakSet<object>
   const typeName = node.constructor?.name;
   if (typeName && SHALLOW_TYPES.has(typeName)) {
     shallowStringScrub(node, secrets);
+    try {
+      redactTransport(node, typeName, secrets, seen);
+    } catch {
+      // Redaction must not replace the original failure.
+    }
     return;
   }
 
@@ -189,6 +274,22 @@ function redactNode(node: any, secrets: readonly string[], seen: WeakSet<object>
       continue;
     }
     if (value && typeof value === 'object') redactNode(value, secrets, seen, depth + 1);
+  }
+}
+
+/**
+ * Successful responses also reference the request, its socket, and the shared
+ * agent pool. Clear credential headers from that transport state only; the
+ * response data and config are left exactly as the caller received them.
+ */
+export function redactResponseTransport(response: any, secrets?: readonly string[]): void {
+  try {
+    const request = response?.request;
+    const typeName = request?.constructor?.name;
+    if (!typeName || !SHALLOW_TYPES.has(typeName)) return;
+    redactNode(request, usableSecrets(secrets), new WeakSet<object>(), 0);
+  } catch {
+    // Redaction must not replace a successful response.
   }
 }
 
@@ -287,7 +388,10 @@ export function attachScopedApiKey(instance: AxiosInstance, options: ScopedApiKe
   });
 
   instance.interceptors.response.use(
-    (response) => response,
+    (response) => {
+      redactResponseTransport(response, secrets);
+      return response;
+    },
     (error: any) => {
       redactErrorHeaders(error, secrets);
       return Promise.reject(error);

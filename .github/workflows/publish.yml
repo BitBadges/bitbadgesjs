@@ -4,10 +4,18 @@ name: Publish to npm
 # No NPM_TOKEN is stored. The job waits for approval on the `npm-publish`
 # environment before anything is published.
 #
-# Release flow: bump "version" in packages/bitbadgesjs-sdk/package.json on main,
-# then push a matching tag (e.g. `git tag v0.45.11 && git push origin v0.45.11`;
-# creating a GitHub Release with a new tag also pushes it). Approve the
-# deployment when asked.
+# Release checklist:
+# 1. Bump "version" in packages/bitbadgesjs-sdk/package.json on main.
+# 2. Push a matching tag (e.g. `git tag v0.45.15 && git push origin v0.45.15`;
+#    creating a GitHub Release with a new tag also pushes it).
+# 3. Approve the `npm-publish` environment deployment when asked.
+# 4. After npm publish succeeds, this workflow dispatches `sdk-version-bump`
+#    to BitBadges/bitbadgeschain so `install.sh` (`install.bitbadges.io`)
+#    pins the new SDK version. That dispatch needs the INSTALL_SH_BUMP_PAT
+#    secret on this repo (a token that can trigger workflows on
+#    bitbadgeschain, and preferably admin-merge or push the pin to master).
+#    If the secret is unset, the hourly workflow in bitbadgeschain still
+#    bumps the pin when npm latest moves.
 
 on:
   push:
@@ -75,3 +83,32 @@ jobs:
 
       - name: Publish
         run: npm publish --provenance --access public
+
+  bump-install-pin:
+    name: Bump install.sh SDK pin
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Dispatch pin bump on bitbadgeschain
+        env:
+          GH_TOKEN: ${{ secrets.INSTALL_SH_BUMP_PAT }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "INSTALL_SH_BUMP_PAT is not configured on this repo."
+            echo "The hourly workflow in BitBadges/bitbadgeschain will bump install.sh SDK_VERSION."
+            exit 0
+          fi
+          VERSION="${TAG#v}"
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Refusing to dispatch a non-X.Y.Z version: ${VERSION}"
+            exit 1
+          fi
+          gh api --method POST repos/BitBadges/bitbadgeschain/dispatches --input - <<EOF
+          {"event_type":"sdk-version-bump","client_payload":{"version":"${VERSION}"}}
+          EOF
+          echo "Dispatched sdk-version-bump for bitbadges@${VERSION}"

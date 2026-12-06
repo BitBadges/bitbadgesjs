@@ -62,8 +62,14 @@ export const BBErrorCode = {
   UNKNOWN_TOKEN: 'unknown_token',
   /** Required API key absent (env / flag / config all empty). */
   MISSING_API_KEY: 'missing_api_key',
+  /** API key was sent but the indexer rejected it (wrong, revoked, or other network). */
+  INVALID_API_KEY: 'invalid_api_key',
   /** User-scoped auth required but no session is loaded. */
   NOT_AUTHENTICATED: 'not_authenticated',
+  /** Indexer answered HTTP 429 (rate limited). Retry after the hinted delay. */
+  RATE_LIMITED: 'rate_limited',
+  /** Indexer answered HTTP 402 (API credits exhausted or payment required). Retrying won't help. */
+  PAYMENT_REQUIRED: 'payment_required',
   /** Network call to indexer / chain RPC failed (transport / 5xx). */
   NETWORK_ERROR: 'network_error',
   /** Tx pre-flight validation failed (audit / simulate / dry-run). */
@@ -244,6 +250,25 @@ export function emitError(
     : JSON.stringify(env, bigIntReplacer, 2);
   process.stdout.write(text + '\n');
   process.exit(opts.exitCode ?? 1);
+}
+
+/**
+ * Input-validation failure: keep the human-readable `Error: …` line on
+ * stderr (existing behaviour, relied on by humans and tests) AND emit the
+ * standard `{ok:false,error:{code,message}}` envelope on stdout, so an agent
+ * running `bb … | jq` gets parseable JSON on every failure path instead of
+ * empty stdout. Exit code is preserved per call site.
+ */
+export function emitValidationError(
+  message: string,
+  opts: { exitCode?: number; code?: string | BBErrorCodeValue; hint?: string } = {}
+): never {
+  process.stderr.write(`Error: ${message}\n`);
+  return emitError(new Error(message), {
+    code: opts.code ?? BBErrorCode.INVALID_INPUT,
+    exitCode: opts.exitCode ?? 2,
+    ...(opts.hint ? { hint: opts.hint } : {})
+  });
 }
 
 /**

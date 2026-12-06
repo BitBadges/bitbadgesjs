@@ -168,15 +168,16 @@ export async function apiRequest(options: ApiRequestOptions): Promise<any> {
     const err = new Error(`API error: ${errorMessage}`);
     (err as any).status = response.status;
     (err as any).response = parsed;
-    // Targeted hint:" — only on 401/403 (Full Access required) when the
-    // caller didn't already attach a session cookie. Generic auth-failure
-    // errors are 401/403 with no cookie attached → the agent skipped the
-    // login step. Cookie attached but still 401 → session expired or
-    // scoped wrong; re-login is the right next step either way.
+    if (response.status === 429 || response.status === 402) {
+      const quota = classifyQuotaFailure(response.status, response.headers.get('retry-after'));
+      (err as any).code = quota.code;
+      (err as any).hint = quota.hint;
+      if (quota.retryAfterSeconds !== undefined) (err as any).retryAfterSeconds = quota.retryAfterSeconds;
+    }
     if (response.status === 401 || response.status === 403) {
-      (err as any).hint = cookie
-        ? 'Session may be expired or scoped wrong — run `bb auth login` again.'
-        : 'This route requires user-scoped auth — run `bb auth login`, then retry with `--with-session`.';
+      const auth = classifyAuthFailure(String(errorMessage), Boolean(cookie));
+      (err as any).code = auth.code;
+      (err as any).hint = auth.hint;
     }
     if (response.status === 404 && /\/collection\//.test(path)) {
       // /collection/:id 404 is the most common indexer-lag symptom: a tx
@@ -192,4 +193,58 @@ export async function apiRequest(options: ApiRequestOptions): Promise<any> {
   }
 
   return parsed;
+}
+
+/**
+ * Map an indexer 429 / 402 to an envelope code + next step so agents can tell
+ * "wait and retry" (rate limited) from "retrying won't help" (out of credits)
+ * without string-matching the body (BB-425, CLI surface).
+ */
+export function classifyQuotaFailure(
+  status: number,
+  retryAfter: string | null | undefined
+): { code: string; hint: string; retryAfterSeconds?: number } {
+  if (status === 429) {
+    const secs = retryAfter !== null && retryAfter !== undefined && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter.trim()) : undefined;
+    return {
+      code: BBErrorCode.RATE_LIMITED,
+      hint:
+        secs !== undefined
+          ? `Rate limited by the indexer (HTTP 429). Wait ${secs}s (Retry-After) and retry; avoid parallel bursts.`
+          : 'Rate limited by the indexer (HTTP 429). Back off and retry; avoid parallel bursts.',
+      ...(secs !== undefined ? { retryAfterSeconds: secs } : {})
+    };
+  }
+  return {
+    code: BBErrorCode.PAYMENT_REQUIRED,
+    hint: 'The indexer answered HTTP 402: API credits are exhausted or the route needs payment. Retrying will not help; check credits at https://bitbadges.io/developer.'
+  };
+}
+
+/**
+ * Map an indexer 401/403 to an envelope code + next step. The indexer uses
+ * distinct messages for "API key rejected", "no API key sent" and "this route
+ * needs a signed-in session"; only the last one is fixed by `bb auth login`
+ * (BB-423). Unknown 401/403s keep the previous session-oriented advice.
+ */
+export function classifyAuthFailure(errorMessage: string, hasCookie: boolean): { code: string; hint: string } {
+  if (/invalid api key/i.test(errorMessage)) {
+    return {
+      code: BBErrorCode.INVALID_API_KEY,
+      hint:
+        'The indexer rejected the API key. Check the key in BITBADGES_API_KEY / --api-key / `bb settings show` (keys are per network: mainnet, testnet and local are separate), or create one at https://bitbadges.io/developer.'
+    };
+  }
+  if (/only accessible with an api key/i.test(errorMessage)) {
+    return {
+      code: BBErrorCode.MISSING_API_KEY,
+      hint: 'No API key reached the indexer. Pass --api-key, set BITBADGES_API_KEY, or run `bb settings set apiKey <key>`.'
+    };
+  }
+  return {
+    code: BBErrorCode.NOT_AUTHENTICATED,
+    hint: hasCookie
+      ? 'Session may be expired or scoped wrong — run `bb auth login` again.'
+      : 'This route requires user-scoped auth — run `bb auth login`, then retry with `--with-session`.'
+  };
 }
