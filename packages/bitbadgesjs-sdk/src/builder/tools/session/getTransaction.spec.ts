@@ -11,11 +11,15 @@ import {
   resetAllSessions,
   getOrCreateSession,
   setCollectionMetadata,
-  setTokenMetadata
+  setTokenMetadata,
+  getTransaction as getTransactionFromSession
 } from '../../session/sessionState.js';
 
 function placeholdersOf(transaction: any): Record<string, any> {
-  return transaction?.messages?.[0]?.value?._meta?.metadataPlaceholders ?? {};
+  // Since BB-336 the export carries the sidecar at the message level
+  // (`messages[i]._meta`); older shapes kept it inside `value._meta`.
+  const msg = transaction?.messages?.[0];
+  return msg?._meta?.metadataPlaceholders ?? msg?.value?._meta?.metadataPlaceholders ?? {};
 }
 
 function firstImage(transaction: any): string | undefined {
@@ -183,5 +187,31 @@ describe('handleGetTransaction — placeholder-art post-step', () => {
       .filter((v: any): v is string => typeof v === 'string' && v.length > 0);
     expect(imgs.length).toBeGreaterThanOrEqual(2);
     expect(new Set(imgs).size).toBe(1); // same art across both fills
+  });
+});
+
+describe('handleGetTransaction — _meta sidecar kept out of messages[].value (BB-336)', () => {
+  beforeEach(() => resetAllSessions());
+
+  it('exports the sidecar at the message level, next to value, and leaves value chain-safe', () => {
+    setupSession('ses_meta_1', 'Sidecar Export', 'IMAGE_1');
+    const { transaction } = handleGetTransaction({ sessionId: 'ses_meta_1', creatorAddress: 'bb1test' });
+    const msg = (transaction as any).messages[0];
+
+    // The bare value — what the docs tell agents to pass to bitbadgeschaind.
+    expect(Object.prototype.hasOwnProperty.call(msg.value, '_meta')).toBe(false);
+    expect(JSON.stringify(msg.value)).not.toContain('"_meta"');
+
+    // The sidecar itself is preserved, one level up.
+    expect(msg._meta?.metadataPlaceholders?.['ipfs://METADATA_COLLECTION']?.name).toBe('Sidecar Export');
+    expect(msg.typeUrl).toBe('/tokenization.MsgCreateCollection');
+  });
+
+  it('does not move the sidecar inside the session (storage stays at value._meta)', () => {
+    setupSession('ses_meta_2', 'Session Untouched', 'IMAGE_1');
+    handleGetTransaction({ sessionId: 'ses_meta_2', creatorAddress: 'bb1test' });
+    const session = getTransactionFromSession('ses_meta_2', 'bb1test');
+    expect(session.messages[0].value._meta?.metadataPlaceholders?.['ipfs://METADATA_COLLECTION']).toBeDefined();
+    expect((session.messages[0] as any)._meta).toBeUndefined();
   });
 });

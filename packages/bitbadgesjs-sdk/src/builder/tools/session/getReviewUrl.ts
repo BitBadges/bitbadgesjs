@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import { getApiKey, getApiUrl, isLocalApiUrl } from '../../sdk/apiClient.js';
 import { getTransaction as getTransactionFromSession, ensureStringNumbers } from '../../session/sessionState.js';
-import { normalizeTxMessages } from '../../../cli/utils/normalizeMsg.js';
+import { foldBuilderSidecarsIntoValue, normalizeTxMessages } from '../../../cli/utils/normalizeMsg.js';
 import { buildReviewUrlFromCode } from '../../handoff.js';
 
 export const getReviewUrlSchema = z.object({
@@ -140,7 +140,9 @@ export async function handleGetReviewUrl(input: GetReviewUrlInput): Promise<GetR
     res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(apiKey ? { 'x-api-key': apiKey } : {}) },
-      body: JSON.stringify({ transaction: { messages, ...(transaction.memo ? { memo: transaction.memo } : {}) } })
+      body: JSON.stringify({
+        transaction: foldBuilderSidecarsIntoValue({ messages, ...(transaction.memo ? { memo: transaction.memo } : {}) })
+      })
     });
   } catch (err: any) {
     return { success: false, error: `Preview upload failed: ${err?.message || String(err)}` };

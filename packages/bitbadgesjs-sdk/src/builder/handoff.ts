@@ -11,6 +11,8 @@
  *     `/api/v0/builder/preview` store (1 hour TTL).
  */
 
+import { foldBuilderSidecarsIntoValue } from '../cli/utils/normalizeMsg.js';
+
 const COLLECTION_MSG_RE = /\.Msg(Universal)?(Create|Update)Collection$/;
 
 /** Strip trailing `ch` characters with a loop (avoids the `x+$` regex CodeQL flags as polynomial). */
@@ -55,7 +57,9 @@ function trimBase(frontendBase: string): string {
 
 /** Review-and-sign URL carrying the whole transaction in the URL hash. */
 export function buildHandoffUrl(frontendBase: string, tx: any): string {
-  return `${trimBase(frontendBase)}${reviewPath(tx)}#tx=${encodeTxForHash(tx)}`;
+  // The frontend reads the builder sidecar from `value._meta`; fold a
+  // message-level sidecar (MCP get_transaction export, BB-336) back in.
+  return `${trimBase(frontendBase)}${reviewPath(tx)}#tx=${encodeTxForHash(foldBuilderSidecarsIntoValue(tx))}`;
 }
 
 /** Review-and-sign URL for a `prv_` code from the preview endpoint. */

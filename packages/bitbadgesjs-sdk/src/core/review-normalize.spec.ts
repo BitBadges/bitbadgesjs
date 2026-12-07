@@ -306,3 +306,30 @@ describe('normalizeForReview — fallback path', () => {
     expect(r.creator).toBe('bb1abc');
   });
 });
+
+describe('normalizeForReview — message-level _meta sidecar (BB-336)', () => {
+  const sidecar = { metadataPlaceholders: { 'ipfs://METADATA_COLLECTION': { name: 'Msg Level' } } };
+
+  it('surfaces a message-level sidecar on the extracted value (tx wrapper)', () => {
+    const tx = { messages: [{ typeUrl: '/tokenization.MsgCreateCollection', _meta: sidecar, value: { creator: 'bb1abc' } }] };
+    expect(normalizeForReview(tx)._meta).toEqual(sidecar);
+    expect(extractCollectionValue(tx)._meta).toEqual(sidecar);
+  });
+
+  it('surfaces a message-level sidecar on a single { typeUrl, value } envelope', () => {
+    const msg = { typeUrl: '/tokenization.MsgCreateCollection', _meta: sidecar, value: { creator: 'bb1abc' } };
+    expect(extractCollectionValue(msg)._meta).toEqual(sidecar);
+  });
+
+  it('keeps a sidecar already inside the value when both exist', () => {
+    const inner = { metadataPlaceholders: { 'ipfs://METADATA_TOKEN_1': { name: 'Inner' } } };
+    const tx = { messages: [{ typeUrl: '/tokenization.MsgCreateCollection', _meta: sidecar, value: { creator: 'bb1abc', _meta: inner } }] };
+    expect(extractCollectionValue(tx)._meta).toEqual(inner);
+  });
+
+  it('does not mutate the input message', () => {
+    const tx = { messages: [{ typeUrl: '/tokenization.MsgCreateCollection', _meta: sidecar, value: { creator: 'bb1abc' } }] };
+    extractCollectionValue(tx);
+    expect((tx.messages[0].value as any)._meta).toBeUndefined();
+  });
+});

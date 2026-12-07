@@ -38,10 +38,29 @@ export function extractCollectionValue(input: unknown): any {
   const messages = obj.messages || (Array.isArray(obj) ? obj : undefined);
   if (messages && Array.isArray(messages) && messages.length > 0) {
     const msg = coerceToUniversal(messages[0]);
-    return msg?.value || msg || input;
+    return withMessageLevelSidecar(msg?.value || msg || input, msg);
   }
-  if (obj.value && typeof obj.value === 'object') return coerceToUniversal(obj).value;
+  if (obj.value && typeof obj.value === 'object') {
+    const msg = coerceToUniversal(obj);
+    return withMessageLevelSidecar(msg.value, msg);
+  }
   return obj;
+}
+
+/**
+ * MCP `get_transaction` exports the builder `_meta` sidecar at the message
+ * level (`messages[i]._meta`, next to `value`) so the bare value is safe
+ * for `bitbadgeschaind` (BB-336). Review checks read
+ * `value._meta.metadataPlaceholders`, so surface a message-level sidecar
+ * on the extracted value. Non-mutating; a sidecar already inside the
+ * value wins.
+ */
+function withMessageLevelSidecar(value: any, msg: any): any {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  if (!msg || msg === value || typeof msg !== 'object') return value;
+  if (value._meta && typeof value._meta === 'object') return value;
+  if (msg._meta && typeof msg._meta === 'object') return { ...value, _meta: msg._meta };
+  return value;
 }
 
 function mirrorPathFieldNames(value: Record<string, any>): Record<string, any> {
