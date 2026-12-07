@@ -166,6 +166,40 @@ export function execKeyringCommand(binary: string, args: string[]): { stdout: st
   return { stdout: String(result.stdout ?? ''), status: result.status ?? 1 };
 }
 
+/**
+ * Fallback tx lookup for the keyring `--exec` path: ask the same chain binary
+ * that broadcast the tx (`<binary> query tx <hash>`), reusing its `--node`
+ * and `--home`. A local node started per the docs has the LCD (API server)
+ * disabled by default, so the LCD lookup alone reported committed txs as
+ * failed and an agent that retried created a duplicate collection.
+ */
+export function queryTxViaBinary(
+  binary: string,
+  txHash: string,
+  broadcastArgs: string[],
+  spawnImpl: typeof spawnSync = spawnSync
+): ChainTxResult | undefined {
+  const pick = (flag: string): string[] => {
+    const i = broadcastArgs.indexOf(flag);
+    return i >= 0 && i + 1 < broadcastArgs.length ? [flag, broadcastArgs[i + 1]] : [];
+  };
+  const args = ['query', 'tx', txHash, '--output', 'json', ...pick('--node'), ...pick('--home')];
+  try {
+    const r = spawnImpl(binary, args, { shell: false, encoding: 'utf-8', timeout: 30_000 });
+    if (r.status !== 0) return undefined;
+    const tr = JSON.parse(String(r.stdout ?? ''));
+    if (!tr || (tr.txhash === undefined && tr.code === undefined)) return undefined;
+    return {
+      code: Number(tr.code ?? 0),
+      height: Number(tr.height ?? 0),
+      rawLog: tr.raw_log,
+      events: Array.isArray(tr.events) ? tr.events : []
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -858,7 +892,7 @@ deployCommand.action(async (input: string | undefined, opts: any) => {
       const result: ChainTxResult | undefined =
         ct?.checkTxCode !== undefined && ct.checkTxCode !== 0
           ? { code: ct.checkTxCode, height: 0, rawLog: ct.rawLog, events: [] }
-          : await fetchTxResult(nodeUrl, hash);
+          : ((await fetchTxResult(nodeUrl, hash)) ?? queryTxViaBinary(binary, hash, args));
       return { hash, result };
     };
 
@@ -995,6 +1029,11 @@ deployCommand.action(async (input: string | undefined, opts: any) => {
       emitError(new Error(`--exec broadcast did not succeed: ${why}`), {
         code: BBErrorCode.BROADCAST_FAILED,
         meta: payload,
+        ...(failed?.code === undefined
+          ? {
+              hint: `The tx was broadcast but its result could not be read, so it may still have committed. Check \`${sharedKeyringOpts.binary} query tx ${failed?.txHash ?? primaryHash}\` before re-running, or a retry can create a duplicate.`
+            }
+          : {}),
         exitCode: 1
       });
     }
