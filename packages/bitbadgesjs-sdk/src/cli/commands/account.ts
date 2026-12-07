@@ -50,6 +50,7 @@ import {
   addOutputOptions as addOutputOptionsEnv,
   emit as emitEnv,
   emitError as emitErrorEnv,
+  BBErrorCode,
 } from '../utils/envelope.js';
 
 // ── shared section fetchers ─────────────────────────────────────────────────
@@ -214,22 +215,25 @@ const DEFAULT_ALL_CHAIN_IDS: readonly string[] = [
   '137'
 ];
 
-async function safeCall<T>(label: string, fn: () => Promise<T>): Promise<T | { error: string; code?: string }> {
+async function safeCall<T>(label: string, fn: () => Promise<T>): Promise<T | { error: string; code?: string; hint?: string }> {
   try {
     return await fn();
   } catch (err) {
-    const e = err as { response?: unknown; message?: string; code?: string };
+    const e = err as { response?: unknown; message?: string; code?: string; hint?: string };
     const msg =
       e?.response !== undefined
         ? typeof e.response === 'string'
           ? e.response
           : JSON.stringify(e.response)
         : (e?.message ?? String(err));
-    return typeof e?.code === 'string' ? { error: `${label}: ${msg}`, code: e.code } : { error: `${label}: ${msg}` };
+    const out: { error: string; code?: string; hint?: string } = { error: `${label}: ${msg}` };
+    if (typeof e?.code === 'string') out.code = e.code;
+    if (typeof e?.hint === 'string') out.hint = e.hint;
+    return out;
   }
 }
 
-function isSectionError(v: unknown): v is { error: string; code?: string } {
+function isSectionError(v: unknown): v is { error: string; code?: string; hint?: string } {
   return !!v && typeof v === 'object' && typeof (v as { error?: unknown }).error === 'string';
 }
 
@@ -238,7 +242,10 @@ function isSectionError(v: unknown): v is { error: string; code?: string } {
  * activity fan out into three each) and split the failed ones out, so the
  * caller can fail loudly when nothing succeeded and warn when some did.
  */
-export function summarizeSectionErrors(results: unknown[]): { total: number; failed: { error: string; code?: string }[] } {
+export function summarizeSectionErrors(results: unknown[]): {
+  total: number;
+  failed: { error: string; code?: string; hint?: string }[];
+} {
   const leaves: unknown[] = [];
   for (const r of results) {
     if (r && typeof r === 'object' && !isSectionError(r) && ('collected' in r || 'transfers' in r)) {
@@ -561,16 +568,16 @@ addOutputFlags(
       return true;
     };
 
-    const work: { key: Section; promise: Promise<unknown> }[] = [];
+    const work: { key: Section; run: () => Promise<unknown> }[] = [];
 
     if (wants('account')) {
-      work.push({ key: 'account', promise: safeCall('account', () => fetchAccount(address, opts)) });
+      work.push({ key: 'account', run: () => safeCall('account', () => fetchAccount(address, opts)) });
     }
 
     if (wants('tokens')) {
       work.push({
         key: 'tokens',
-        promise: Promise.all([
+        run: () => Promise.all([
           safeCall('tokens.collected', () => fetchTokens(address, 'collected', opts)),
           safeCall('tokens.created', () => fetchTokens(address, 'created', opts)),
           safeCall('tokens.managing', () => fetchTokens(address, 'managing', opts))
@@ -579,20 +586,20 @@ addOutputFlags(
     }
 
     if (wants('balances')) {
-      work.push({ key: 'balances', promise: safeCall('balances', () => fetchBalances(address, opts)) });
+      work.push({ key: 'balances', run: () => safeCall('balances', () => fetchBalances(address, opts)) });
     }
 
     if (wants('assets')) {
       work.push({
         key: 'assets',
-        promise: safeCall('assets', () => fetchAssets(address, opts, opts))
+        run: () => safeCall('assets', () => fetchAssets(address, opts, opts))
       });
     }
 
     if (wants('activity')) {
       work.push({
         key: 'activity',
-        promise: Promise.all([
+        run: () => Promise.all([
           safeCall('activity.transfers', () => fetchActivity(address, 'tokens', opts)),
           safeCall('activity.claims', () => fetchActivity(address, 'claims', opts)),
           safeCall('activity.points', () => fetchActivity(address, 'points', opts))
@@ -603,11 +610,35 @@ addOutputFlags(
     if (wants('approvals')) {
       work.push({
         key: 'approvals',
-        promise: safeCall('approvals', () => fetchApprovals(address, opts, {}))
+        run: () => safeCall('approvals', () => fetchApprovals(address, opts, {}))
       });
     }
 
-    const results = await Promise.all(work.map((w) => w.promise));
+    // Fetch the first section alone, then the rest in parallel. If the first
+    // one is rate limited (429) or out of credits (402), every other section
+    // would hit the same wall, so skip them instead of firing the remaining
+    // requests into the limit (BB-425).
+    const results: unknown[] = [];
+    if (work.length > 0) {
+      const first = await work[0].run();
+      results.push(first);
+      const firstFailed = summarizeSectionErrors([first]);
+      const quotaStop =
+        firstFailed.total > 0 && firstFailed.failed.length === firstFailed.total
+          ? firstFailed.failed.find((f) => f.code === BBErrorCode.RATE_LIMITED || f.code === BBErrorCode.PAYMENT_REQUIRED)
+          : undefined;
+      if (quotaStop) {
+        for (const w of work.slice(1)) {
+          results.push({
+            error: `${w.key}: skipped after ${quotaStop.code} on an earlier section`,
+            code: quotaStop.code,
+            ...(quotaStop.hint ? { hint: quotaStop.hint } : {})
+          });
+        }
+      } else {
+        results.push(...(await Promise.all(work.slice(1).map((w) => w.run()))));
+      }
+    }
     const out: Record<string, unknown> = { address };
     for (let i = 0; i < work.length; i++) {
       out[work[i].key] = results[i];
@@ -620,7 +651,7 @@ addOutputFlags(
       const codes = [...new Set(failed.map((f) => f.code).filter(Boolean))];
       emitErrorEnv(
         { message: `every section failed. First error: ${failed[0].error}`, code: codes.length === 1 ? codes[0] : undefined },
-        { condensed: opts.condensed, meta: out }
+        { condensed: opts.condensed, meta: out, hint: failed.find((f) => f.hint)?.hint }
       );
     }
     emitEnv(out, {

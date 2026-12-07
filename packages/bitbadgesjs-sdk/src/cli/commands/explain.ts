@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { addNetworkOptions } from '../utils/io.js';
 import { emit, emitError, addOutputOptions, BBErrorCode } from '../utils/envelope.js';
+import { classifyAuthFailure, classifyQuotaFailure } from '../utils/api-client.js';
 
 function requiresApiKeyForExplain(opts: { network?: string; local?: boolean; url?: string }): boolean {
   if (opts.network === 'local' || opts.local) return false;
@@ -74,17 +75,31 @@ export const explainCommand = addOutputOptions(
       }
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
+          // A key that was sent and rejected needs a different fix than no key at all (BB-423).
+          const body = await response.text().catch(() => '');
+          const rejected = Boolean(apiKey) && /invalid api key/i.test(body);
           emitError(
             new Error(
-              `Could not fetch collection ${input} from ${baseUrl} — HTTP ${response.status} (missing or invalid API key).`
+              `Could not fetch collection ${input} from ${baseUrl} — HTTP ${response.status} (${rejected ? 'API key rejected' : 'missing or invalid API key'}).`
             ),
             {
-              code: BBErrorCode.MISSING_API_KEY,
-              hint: 'Set BITBADGES_API_KEY, pass --api-key <key>, or run `bb settings set apiKey <key>`. You can also pass collection JSON directly instead of a numeric id.',
+              code: rejected ? BBErrorCode.INVALID_API_KEY : BBErrorCode.MISSING_API_KEY,
+              hint: rejected
+                ? `${classifyAuthFailure(body, false).hint} You can also pass collection JSON directly instead of a numeric id.`
+                : 'Set BITBADGES_API_KEY, pass --api-key <key>, or run `bb settings set apiKey <key>`. You can also pass collection JSON directly instead of a numeric id.',
               condensed: opts.condensed,
               exitCode: 2
             }
           );
+        }
+        if (response.status === 429 || response.status === 402) {
+          const quota = classifyQuotaFailure(response.status, response.headers.get('retry-after'));
+          emitError(new Error(`Could not fetch collection ${input} from ${baseUrl} — HTTP ${response.status}.`), {
+            code: quota.code,
+            hint: quota.hint,
+            condensed: opts.condensed,
+            exitCode: 2
+          });
         }
         emitError(
           new Error(`Could not fetch collection ${input} from ${baseUrl} — HTTP ${response.status}.`),

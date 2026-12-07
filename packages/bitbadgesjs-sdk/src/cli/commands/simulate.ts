@@ -1,6 +1,7 @@
 import { Command } from 'commander';
 import { addNetworkOptions } from '../utils/io.js';
 import { emitError, isQuiet, BBErrorCode } from '../utils/envelope.js';
+import { classifyAuthFailure, classifyQuotaFailure } from '../utils/api-client.js';
 
 /**
  * Normalize loose CLI input into a transaction body with a `messages` array.
@@ -156,13 +157,11 @@ export const simulateCommand = addNetworkOptions(
     const simulationFailed = !result.success || result.valid === false;
     if (simulationFailed) {
       const errMsg = result.error || result.simulationError || 'Simulation reported the transaction as invalid.';
-      const isAuthErr = /\b(401|403|unauthorized|api key)\b/i.test(errMsg);
+      const failure = classifySimulateFailure(errMsg);
       emitError(new Error(errMsg), {
-        code: isAuthErr ? BBErrorCode.MISSING_API_KEY : 'simulation_failed',
+        code: failure.code,
         meta: { simulation: result },
-        hint: isAuthErr
-          ? 'Set BITBADGES_API_KEY, pass --api-key <key>, or run `bb settings set apiKey <key>`.'
-          : 'Fix the reported error and re-run. `bb check <input>` explains the transaction without touching the network.',
+        hint: failure.hint,
         condensed: opts.condensed,
         exitCode: 2
       });
@@ -171,3 +170,28 @@ export const simulateCommand = addNetworkOptions(
     output(result, { ...opts });
   }
 );
+
+/**
+ * Map a failed simulation's error text to an envelope code + next step.
+ * The simulate client reports indexer HTTP failures as "API Error <status>: <body>",
+ * so a 429 / 402 / rejected key would otherwise read as a tx problem
+ * ("Fix the reported error and re-run") (BB-425, BB-423).
+ */
+export function classifySimulateFailure(errMsg: string): { code: string; hint: string } {
+  const status = Number(/\bAPI Error (\d{3})\b/.exec(errMsg)?.[1]);
+  if (status === 429 || status === 402) {
+    const q = classifyQuotaFailure(status, null);
+    return { code: q.code, hint: q.hint };
+  }
+  if (/\b(401|403|unauthorized|api key)\b/i.test(errMsg)) {
+    if (/invalid api key/i.test(errMsg)) return classifyAuthFailure(errMsg, false);
+    return {
+      code: BBErrorCode.MISSING_API_KEY,
+      hint: 'Set BITBADGES_API_KEY, pass --api-key <key>, or run `bb settings set apiKey <key>`.'
+    };
+  }
+  return {
+    code: 'simulation_failed',
+    hint: 'Fix the reported error and re-run. `bb check <input>` explains the transaction without touching the network.'
+  };
+}
