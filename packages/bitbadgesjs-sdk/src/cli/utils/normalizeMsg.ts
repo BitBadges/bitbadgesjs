@@ -152,3 +152,74 @@ export function normalizeTxMessages<T extends { messages?: any[] }>(tx: T): T {
   if (!tx || !Array.isArray(tx.messages)) return tx;
   return { ...tx, messages: tx.messages.map((m) => normalizeToCreateOrUpdate(m)) };
 }
+
+function isPlainObject(v: unknown): v is Record<string, any> {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+/**
+ * Read a message's builder `_meta` sidecar (metadata placeholders) from
+ * either location: the message level (`messages[i]._meta`, next to
+ * `value` — where MCP `get_transaction` exports it) or inside the value
+ * (`messages[i].value._meta` — session storage and older exports).
+ * Message level wins when both are present.
+ */
+export function getMsgBuilderSidecar(msg: any): Record<string, any> | undefined {
+  if (!isPlainObject(msg)) return undefined;
+  if (isPlainObject(msg._meta)) return msg._meta;
+  if (isPlainObject(msg.value) && isPlainObject(msg.value._meta)) return msg.value._meta;
+  return undefined;
+}
+
+/**
+ * Export boundary for MCP `get_transaction`: move each message's builder
+ * `_meta` sidecar out of `messages[i].value` up to `messages[i]._meta`.
+ *
+ * The docs tell agents to pass the bare message (the inner `value`) to
+ * `bitbadgeschaind tx tokenization …`, which parses it strictly and fails
+ * with `unknown field "_meta"`. Moving (rather than dropping) the sidecar
+ * keeps the metadata placeholders available to agents and to review /
+ * `bb check`, which read both locations via `getMsgBuilderSidecar`.
+ *
+ * Non-mutating: returns a shallow-copied tx/messages only when a move
+ * happens. Session storage is untouched.
+ */
+export function liftBuilderSidecarsToMessageLevel<T>(tx: T): T {
+  if (!isPlainObject(tx) || !Array.isArray((tx as any).messages)) return tx;
+  let changed = false;
+  const messages = (tx as any).messages.map((msg: any) => {
+    if (!isPlainObject(msg) || !isPlainObject(msg.value)) return msg;
+    if (!Object.prototype.hasOwnProperty.call(msg.value, '_meta')) return msg;
+    const { _meta, ...value } = msg.value;
+    changed = true;
+    const lifted: Record<string, any> = { ...msg, value };
+    if (!isPlainObject(msg._meta)) lifted._meta = _meta;
+    return lifted;
+  });
+  return changed ? ({ ...(tx as any), messages } as T) : tx;
+}
+
+/**
+ * Frontend-bound carrier boundary (`bb preview` upload, MCP
+ * `get_review_url` upload, builder handoff `#tx=` links): the bitbadges.io
+ * frontend reads the builder sidecar only from
+ * `messages[i].value._meta.metadataPlaceholders` and strips it from the
+ * value before signing. When MCP `get_transaction` exported the sidecar at
+ * the message level (`messages[i]._meta`, BB-336), fold it back into the
+ * value here so the review page still resolves the AI metadata. A sidecar
+ * already inside the value wins; the message-level copy is removed either
+ * way. Non-mutating.
+ */
+export function foldBuilderSidecarsIntoValue<T>(tx: T): T {
+  if (!isPlainObject(tx) || !Array.isArray((tx as any).messages)) return tx;
+  let changed = false;
+  const messages = (tx as any).messages.map((msg: any) => {
+    if (!isPlainObject(msg) || !Object.prototype.hasOwnProperty.call(msg, '_meta')) return msg;
+    changed = true;
+    const { _meta, ...rest } = msg;
+    if (!isPlainObject(msg.value) || !isPlainObject(_meta)) return rest;
+    if (isPlainObject(msg.value._meta)) return rest;
+    return { ...rest, value: { ...msg.value, _meta } };
+  });
+  return changed ? ({ ...(tx as any), messages } as T) : tx;
+}

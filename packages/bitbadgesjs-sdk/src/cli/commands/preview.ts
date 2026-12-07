@@ -86,15 +86,17 @@ export const previewCommand = addOutputOptions(
     // Normalize msg type (Universal → Create/Update). The placeholder
     // sidecar lives inside `msg.value._meta` per the single-source-of-
     // truth contract — rides along inside the value automatically.
-    const { normalizeToCreateOrUpdate } = await import('../utils/normalizeMsg.js');
+    const { normalizeToCreateOrUpdate, foldBuilderSidecarsIntoValue } = await import('../utils/normalizeMsg.js');
     const cleanedMessages = (wrapped.messages || []).map((m: any) => normalizeToCreateOrUpdate(m));
 
+    // The frontend reads the sidecar from `value._meta`; fold a
+    // message-level sidecar (MCP get_transaction export) back in.
     const payload = {
-      transaction: {
+      transaction: foldBuilderSidecarsIntoValue({
         messages: cleanedMessages,
         ...(wrapped.memo ? { memo: wrapped.memo } : {}),
         ...(wrapped.fee ? { fee: wrapped.fee } : {})
-      }
+      })
     };
 
     // Direct fetch. The indexer gates /builder/preview behind an API key

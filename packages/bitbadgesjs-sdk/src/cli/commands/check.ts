@@ -1,4 +1,5 @@
 import { ensureTxWrapper } from '../utils/txInput.js';
+import { getMsgBuilderSidecar } from '../utils/normalizeMsg.js';
 import { Command } from 'commander';
 import { addNetworkOptions } from '../utils/io.js';
 
@@ -213,6 +214,10 @@ export const checkCommand = addNetworkOptions(
       placeholders = collectMetadataPlaceholders(firstMsg);
     }
 
+    // Builder sidecar: message level (`messages[i]._meta`, MCP
+    // get_transaction export since BB-336) or inside the value (older exports).
+    const filledSidecar = getMsgBuilderSidecar(firstMsg)?.metadataPlaceholders || {};
+
     if (!isQuiet()) {
       const lines: string[] = [];
       if (validation) {
@@ -232,7 +237,7 @@ export const checkCommand = addNetworkOptions(
       }
       if (placeholders.length > 0) {
         lines.push(
-          renderMetadataPlaceholders(placeholders, firstMsg?.value?._meta?.metadataPlaceholders, {
+          renderMetadataPlaceholders(placeholders, filledSidecar, {
             stream: process.stderr
           })
         );
@@ -247,7 +252,7 @@ export const checkCommand = addNetworkOptions(
       design,
       metadata: {
         placeholders,
-        filled: firstMsg?.value?._meta?.metadataPlaceholders || {}
+        filled: filledSidecar
       }
     };
     const hasValidationErrors = validation && validation.issues?.some((i: any) => i.severity === 'error');

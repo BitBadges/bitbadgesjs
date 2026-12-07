@@ -14,7 +14,10 @@ import {
   isCollectionMsg,
   normalizeToCreateOrUpdate,
   coerceToUniversal,
-  normalizeTxMessages
+  normalizeTxMessages,
+  liftBuilderSidecarsToMessageLevel,
+  foldBuilderSidecarsIntoValue,
+  getMsgBuilderSidecar
 } from './normalizeMsg.js';
 
 const UNIVERSAL = '/tokenization.MsgUniversalUpdateCollection';
@@ -287,5 +290,50 @@ describe('session default balance normalization', () => {
     expect(result.value.defaultBalances).toEqual(defaults);
     expect(result.value).not.toHaveProperty('updateInvariants');
     expect(result.value.invariants).toEqual({ maxSupplyPerId: '1' });
+  });
+});
+
+describe('builder _meta sidecar lift / fold (BB-336)', () => {
+  const sidecar = { metadataPlaceholders: { 'ipfs://METADATA_COLLECTION': { name: 'X' } } };
+
+  it('lift moves value._meta to the message level without mutating the input', () => {
+    const tx = { messages: [{ typeUrl: '/tokenization.MsgCreateCollection', value: { creator: 'bb1x', _meta: sidecar } }] };
+    const out = liftBuilderSidecarsToMessageLevel(tx);
+    expect((out.messages[0] as any)._meta).toEqual(sidecar);
+    expect('_meta' in out.messages[0].value).toBe(false);
+    expect(tx.messages[0].value._meta).toEqual(sidecar);
+    expect((tx.messages[0] as any)._meta).toBeUndefined();
+  });
+
+  it('lift leaves messages without a sidecar untouched', () => {
+    const tx = { messages: [{ typeUrl: '/tokenization.MsgTransferTokens', value: { from: 'bb1x' } }] };
+    expect(liftBuilderSidecarsToMessageLevel(tx)).toBe(tx);
+  });
+
+  it('getMsgBuilderSidecar reads message level first, then value', () => {
+    expect(getMsgBuilderSidecar({ typeUrl: 'x', _meta: sidecar, value: {} })).toEqual(sidecar);
+    expect(getMsgBuilderSidecar({ typeUrl: 'x', value: { _meta: sidecar } })).toEqual(sidecar);
+    expect(getMsgBuilderSidecar({ typeUrl: 'x', value: {} })).toBeUndefined();
+  });
+
+  it('fold puts a message-level sidecar back inside value for frontend carriers', () => {
+    const tx = { messages: [{ typeUrl: '/tokenization.MsgCreateCollection', _meta: sidecar, value: { creator: 'bb1x' } }] };
+    const out = foldBuilderSidecarsIntoValue(tx);
+    expect((out.messages[0].value as any)._meta).toEqual(sidecar);
+    expect('_meta' in out.messages[0]).toBe(false);
+    expect((tx.messages[0] as any)._meta).toEqual(sidecar);
+  });
+
+  it('fold drops the message-level copy when the value already has a sidecar', () => {
+    const other = { metadataPlaceholders: { 'ipfs://METADATA_TOKEN_1': { name: 'Y' } } };
+    const tx = { messages: [{ typeUrl: '/tokenization.MsgCreateCollection', _meta: other, value: { _meta: sidecar } }] };
+    const out = foldBuilderSidecarsIntoValue(tx);
+    expect((out.messages[0].value as any)._meta).toEqual(sidecar);
+    expect('_meta' in out.messages[0]).toBe(false);
+  });
+
+  it('lift then fold round-trips to the original shape', () => {
+    const tx = { messages: [{ typeUrl: '/tokenization.MsgCreateCollection', value: { creator: 'bb1x', _meta: sidecar } }] };
+    expect(foldBuilderSidecarsIntoValue(liftBuilderSidecarsToMessageLevel(tx))).toEqual(tx);
   });
 });

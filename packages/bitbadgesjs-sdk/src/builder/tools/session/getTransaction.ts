@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getTransaction as getTransactionFromSession, getOrCreateSession, ensureStringNumbers } from '../../session/sessionState.js';
-import { normalizeTxMessages } from '../../../cli/utils/normalizeMsg.js';
+import { liftBuilderSidecarsToMessageLevel, normalizeTxMessages } from '../../../cli/utils/normalizeMsg.js';
 import { generatePlaceholderArt } from '../../generators/placeholder-art/index.js';
 
 export const getTransactionSchema = z.object({
@@ -261,5 +261,8 @@ export function handleGetTransaction(input: GetTransactionInput) {
   // agent-facing boundary. Session storage stays on Universal (superset)
   // so internal mutators don't have to branch on message type.
   const normalized = normalizeTxMessages(cleaned);
-  return { success: true, transaction: normalized };
+  // BB-336: keep the builder `_meta` sidecar out of `messages[i].value` so
+  // the bare value can be passed straight to `bitbadgeschaind` (which
+  // rejects `unknown field "_meta"`). It moves up to `messages[i]._meta`.
+  return { success: true, transaction: liftBuilderSidecarsToMessageLevel(normalized) };
 }
