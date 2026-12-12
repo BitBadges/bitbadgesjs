@@ -75,7 +75,11 @@ export class MsgUpdateUserApprovals<T extends NumberType>
   }
 
   toProto(): prototokenization.MsgUpdateUserApprovals {
-    return new prototokenization.MsgUpdateUserApprovals(this.convert(Stringify));
+    return new prototokenization.MsgUpdateUserApprovals({
+      ...(this.convert(Stringify) as any),
+      outgoingApprovals: this.outgoingApprovals?.map((x) => x.toProto()),
+      incomingApprovals: this.incomingApprovals?.map((x) => x.toProto())
+    });
   }
 
   static fromJson<U extends NumberType>(

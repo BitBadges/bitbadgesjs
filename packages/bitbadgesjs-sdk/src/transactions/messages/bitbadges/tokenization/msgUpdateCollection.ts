@@ -91,7 +91,10 @@ export class MsgUpdateCollection<T extends NumberType> extends BaseNumberTypeCla
   }
 
   toProto(): prototokenization.MsgUpdateCollection {
-    return new prototokenization.MsgUpdateCollection(this.convert(Stringify));
+    return new prototokenization.MsgUpdateCollection({
+      ...(this.convert(Stringify) as any),
+      collectionApprovals: this.collectionApprovals?.map((x) => x.toProto())
+    });
   }
 
   static fromJson<U extends NumberType>(

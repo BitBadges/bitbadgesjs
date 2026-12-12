@@ -7,6 +7,46 @@ import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialM
 import { Message, proto3 } from "@bufbuild/protobuf";
 
 /**
+ * SignatureAlgorithm identifies the cryptographic signature scheme used to verify
+ * challenge proofs and Merkle leaf signer proofs.
+ *
+ * @generated from enum tokenization.SignatureAlgorithm
+ */
+export enum SignatureAlgorithm {
+  /**
+   * Legacy default: ETH secp256k1. For MerkleChallenge.leafSigner, preserves the
+   * legacy leaf + "-" + creatorAddress signing format. For ETHSignatureChallenge,
+   * verifies ETH secp256k1 over ETHSignatureChallengeMessage.
+   *
+   * @generated from enum value: SIGNATURE_ALGORITHM_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Explicit ETH secp256k1. For MerkleChallenge.leafSigner, signs the domain-separated
+   * MerkleLeafSignatureMessage. For ETHSignatureChallenge, signs ETHSignatureChallengeMessage.
+   *
+   * @generated from enum value: SIGNATURE_ALGORITHM_ETH_SECP256K1 = 1;
+   */
+  ETH_SECP256K1 = 1,
+
+  /**
+   * Post-quantum NIST FIPS 204 ML-DSA-65. Signer / leafSigner is a hex-encoded 1952-byte
+   * ML-DSA-65 public key (optional 0x prefix), and signatures are hex-encoded 3309-byte
+   * ML-DSA-65 signatures (optional 0x prefix).
+   *
+   * @generated from enum value: SIGNATURE_ALGORITHM_ML_DSA_65 = 2;
+   */
+  ML_DSA_65 = 2,
+}
+// Retrieve enum metadata with: proto3.getEnumType(SignatureAlgorithm)
+proto3.util.setEnumType(SignatureAlgorithm, "tokenization.SignatureAlgorithm", [
+  { no: 0, name: "SIGNATURE_ALGORITHM_UNSPECIFIED" },
+  { no: 1, name: "SIGNATURE_ALGORITHM_ETH_SECP256K1" },
+  { no: 2, name: "SIGNATURE_ALGORITHM_ML_DSA_65" },
+]);
+
+/**
  *
  * Challenges define a rule for the approval in the form of a Merkle challenge.
  *
@@ -72,12 +112,21 @@ export class MerkleChallenge extends Message<MerkleChallenge> {
   challengeTrackerId = "";
 
   /**
-   * Ethereum address that must sign the leaf. Used to protect against man-in-the-middle attacks.
-   * Signature scheme: sign(leaf + "-" + creatorAddress), verified using elliptic curve signature verification.
+   * Signer public key or Ethereum address that must sign the leaf. Used to protect against man-in-the-middle attacks.
+   * When leafSignerAlgorithm is UNSPECIFIED: 0x-prefixed 40-hex ETH address signing (leaf + "-" + creatorAddress).
+   * When leafSignerAlgorithm is ETH_SECP256K1: 0x-prefixed 40-hex ETH address signing MerkleLeafSignatureMessage(...).
+   * When leafSignerAlgorithm is ML_DSA_65: hex-encoded 1952-byte ML-DSA-65 public key (optional 0x prefix) signing MerkleLeafSignatureMessage(...).
    *
    * @generated from field: string leafSigner = 8;
    */
   leafSigner = "";
+
+  /**
+   * Cryptographic algorithm used to verify leafSigner signatures.
+   *
+   * @generated from field: tokenization.SignatureAlgorithm leafSignerAlgorithm = 9;
+   */
+  leafSignerAlgorithm = SignatureAlgorithm.UNSPECIFIED;
 
   constructor(data?: PartialMessage<MerkleChallenge>) {
     super();
@@ -95,6 +144,7 @@ export class MerkleChallenge extends Message<MerkleChallenge> {
     { no: 6, name: "customData", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 7, name: "challengeTrackerId", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 8, name: "leafSigner", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 9, name: "leafSignerAlgorithm", kind: "enum", T: proto3.getEnumType(SignatureAlgorithm) },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): MerkleChallenge {
@@ -119,7 +169,7 @@ export class MerkleChallenge extends Message<MerkleChallenge> {
  * ETHSignatureChallenge defines a rule for the approval in the form of an Ethereum signature challenge.
  *
  * An ETH signature challenge is a challenge where the user must provide a valid Ethereum signature for a specific nonce.
- * For v35+, sign the domain-separated, UTF-8 byte-length-prefixed message produced by getETHSignatureChallengeMessage and each signature can only be used once.
+ * For v35+, sign the domain-separated, UTF-8 byte-length-prefixed message produced by ETHSignatureChallengeMessage (SDK: getETHSignatureChallengeMessage) and each signature can only be used once.
  * All challenges must be met with valid solutions for the transfer to be approved.
  *
  * IMPORTANT: We track the usage of each signature to prevent replay attacks. Each signature can only be used once.
@@ -157,6 +207,14 @@ export class ETHSignatureChallenge extends Message<ETHSignatureChallenge> {
    */
   customData = "";
 
+  /**
+   * Cryptographic algorithm used to verify signatures for this challenge.
+   * UNSPECIFIED and ETH_SECP256K1 use ETH secp256k1; ML_DSA_65 uses FIPS 204 ML-DSA-65.
+   *
+   * @generated from field: tokenization.SignatureAlgorithm algorithm = 5;
+   */
+  algorithm = SignatureAlgorithm.UNSPECIFIED;
+
   constructor(data?: PartialMessage<ETHSignatureChallenge>) {
     super();
     proto3.util.initPartial(data, this);
@@ -169,6 +227,7 @@ export class ETHSignatureChallenge extends Message<ETHSignatureChallenge> {
     { no: 2, name: "challengeTrackerId", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "uri", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "customData", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "algorithm", kind: "enum", T: proto3.getEnumType(SignatureAlgorithm) },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ETHSignatureChallenge {
@@ -301,7 +360,7 @@ export class MerkleProof extends Message<MerkleProof> {
  */
 export class ETHSignatureProof extends Message<ETHSignatureProof> {
   /**
-   * The nonce that was signed. For v35+, sign the domain-separated, UTF-8 byte-length-prefixed message produced by getETHSignatureChallengeMessage.
+   * The nonce that was signed. For v35+, sign the domain-separated, UTF-8 byte-length-prefixed message produced by ETHSignatureChallengeMessage (SDK: getETHSignatureChallengeMessage).
    *
    * @generated from field: string nonce = 1;
    */

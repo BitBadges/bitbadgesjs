@@ -21,6 +21,8 @@ import {
 import { Conversion, ConversionWithoutDenom, DenomUnit, DenomUnitWithDetails, PathMetadata, PathMetadataWithDetails } from '@/core/ibc-wrappers.js';
 import type { JsonReadOptions, JsonValue } from '@bufbuild/protobuf';
 import { BigIntify, Stringify, type NumberType } from '../common/string-numbers.js';
+import type { SignatureAlgorithm } from '../common/types.js';
+import { fromProtoSignatureAlgorithm, toProtoSignatureAlgorithm } from './eth-signature-message.js';
 import type {
   CollectionId,
   iAmountTrackerIdDetails,
@@ -553,6 +555,7 @@ export class MerkleChallenge<T extends NumberType> extends BaseNumberTypeClass<M
   customData: string;
   challengeTrackerId: string;
   leafSigner: string;
+  leafSignerAlgorithm?: SignatureAlgorithm;
 
   constructor(merkleChallenge: iMerkleChallenge<T>) {
     super();
@@ -564,6 +567,9 @@ export class MerkleChallenge<T extends NumberType> extends BaseNumberTypeClass<M
     this.customData = merkleChallenge.customData;
     this.challengeTrackerId = merkleChallenge.challengeTrackerId;
     this.leafSigner = merkleChallenge.leafSigner;
+    if (merkleChallenge.leafSignerAlgorithm !== undefined) {
+      this.leafSignerAlgorithm = merkleChallenge.leafSignerAlgorithm;
+    }
   }
 
   static required(): MerkleChallenge<NumberType> {
@@ -593,13 +599,27 @@ export class MerkleChallenge<T extends NumberType> extends BaseNumberTypeClass<M
         uri: this.uri,
         customData: this.customData,
         challengeTrackerId: this.challengeTrackerId,
-        leafSigner: this.leafSigner
+        leafSigner: this.leafSigner,
+        ...(this.leafSignerAlgorithm !== undefined ? { leafSignerAlgorithm: this.leafSignerAlgorithm } : {})
       })
     );
   }
 
   toProto(): prototokenization.MerkleChallenge {
-    return new prototokenization.MerkleChallenge(this.convert(Stringify));
+    const converted = this.convert(Stringify);
+    return new prototokenization.MerkleChallenge({
+      root: converted.root,
+      expectedProofLength: converted.expectedProofLength,
+      useCreatorAddressAsLeaf: converted.useCreatorAddressAsLeaf,
+      maxUsesPerLeaf: converted.maxUsesPerLeaf,
+      uri: converted.uri,
+      customData: converted.customData,
+      challengeTrackerId: converted.challengeTrackerId,
+      leafSigner: converted.leafSigner,
+      ...(converted.leafSignerAlgorithm !== undefined
+        ? { leafSignerAlgorithm: toProtoSignatureAlgorithm(converted.leafSignerAlgorithm) }
+        : {})
+    });
   }
 
   static fromJson<U extends NumberType>(
@@ -619,6 +639,7 @@ export class MerkleChallenge<T extends NumberType> extends BaseNumberTypeClass<M
   }
 
   static fromProto<U extends NumberType>(item: prototokenization.MerkleChallenge, convertFunction: (item: NumberType) => U): MerkleChallenge<U> {
+    const leafSignerAlgorithm = fromProtoSignatureAlgorithm(item.leafSignerAlgorithm);
     return new MerkleChallenge<U>({
       root: item.root,
       expectedProofLength: convertFunction(BigInt(item.expectedProofLength)),
@@ -627,7 +648,8 @@ export class MerkleChallenge<T extends NumberType> extends BaseNumberTypeClass<M
       uri: item.uri,
       customData: item.customData,
       challengeTrackerId: item.challengeTrackerId,
-      leafSigner: item.leafSigner
+      leafSigner: item.leafSigner,
+      ...(leafSignerAlgorithm !== undefined ? { leafSignerAlgorithm } : {})
     });
   }
 }
@@ -1252,6 +1274,7 @@ export class ETHSignatureChallenge extends CustomTypeClass<ETHSignatureChallenge
   challengeTrackerId: string;
   uri: string;
   customData: string;
+  algorithm?: SignatureAlgorithm;
 
   constructor(ethSignatureChallenge: iETHSignatureChallenge) {
     super();
@@ -1259,6 +1282,9 @@ export class ETHSignatureChallenge extends CustomTypeClass<ETHSignatureChallenge
     this.challengeTrackerId = ethSignatureChallenge.challengeTrackerId;
     this.uri = ethSignatureChallenge.uri;
     this.customData = ethSignatureChallenge.customData;
+    if (ethSignatureChallenge.algorithm !== undefined) {
+      this.algorithm = ethSignatureChallenge.algorithm;
+    }
   }
 
   static required(): ETHSignatureChallenge {
@@ -1271,7 +1297,13 @@ export class ETHSignatureChallenge extends CustomTypeClass<ETHSignatureChallenge
   }
 
   toProto(): prototokenization.ETHSignatureChallenge {
-    return new prototokenization.ETHSignatureChallenge(this.clone().toJson());
+    return new prototokenization.ETHSignatureChallenge({
+      signer: this.signer,
+      challengeTrackerId: this.challengeTrackerId,
+      uri: this.uri,
+      customData: this.customData,
+      ...(this.algorithm !== undefined ? { algorithm: toProtoSignatureAlgorithm(this.algorithm) } : {})
+    });
   }
 
   clone(): ETHSignatureChallenge {
@@ -1292,11 +1324,13 @@ export class ETHSignatureChallenge extends CustomTypeClass<ETHSignatureChallenge
   }
 
   static fromProto(item: prototokenization.ETHSignatureChallenge): ETHSignatureChallenge {
+    const algorithm = fromProtoSignatureAlgorithm(item.algorithm);
     return new ETHSignatureChallenge({
       signer: item.signer,
       challengeTrackerId: item.challengeTrackerId,
       uri: item.uri,
-      customData: item.customData
+      customData: item.customData,
+      ...(algorithm !== undefined ? { algorithm } : {})
     });
   }
 }

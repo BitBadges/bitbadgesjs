@@ -3,6 +3,7 @@
 import type { BitBadgesAddress, iTokenMetadataDetails, iCollectionMetadataDetails } from '@/api-indexer/index.js';
 import type { iMetadata } from '@/api-indexer/metadata/metadata.js';
 import type { NumberType } from '@/common/string-numbers.js';
+import type { SignatureAlgorithm } from '@/common/types.js';
 import type { iCosmosCoin } from '@/core/coin.js';
 
 /**
@@ -619,9 +620,18 @@ export interface iMerkleChallenge<T extends NumberType> {
   challengeTrackerId: string;
 
   /**
-   * The signer of the leaf. Currently only supports ETH addresses.
+   * Signer public key or Ethereum address that must sign the leaf.
+   * When `leafSignerAlgorithm` is omitted / `SIGNATURE_ALGORITHM_UNSPECIFIED`: 0x-prefixed 40-hex ETH address signing `leaf + "-" + creatorAddress`.
+   * When `leafSignerAlgorithm` is `SIGNATURE_ALGORITHM_ETH_SECP256K1`: 0x-prefixed 40-hex ETH address signing `getMerkleLeafSignatureMessage(...)`.
+   * When `leafSignerAlgorithm` is `SIGNATURE_ALGORITHM_ML_DSA_65`: hex-encoded 1952-byte ML-DSA-65 public key (optional 0x prefix) signing `getMerkleLeafSignatureMessage(...)`.
    */
   leafSigner: string;
+
+  /**
+   * Cryptographic algorithm used to verify `leafSigner` signatures.
+   * Defaults to `SIGNATURE_ALGORITHM_UNSPECIFIED` (0) when omitted.
+   */
+  leafSignerAlgorithm?: SignatureAlgorithm;
 }
 
 /**
@@ -664,7 +674,8 @@ export interface iMerkleProof {
  */
 export interface iETHSignatureChallenge {
   /**
-   * The Ethereum address that must sign the nonce for verification.
+   * The Ethereum address (for ETH secp256k1) or hex-encoded 1952-byte ML-DSA-65 public key
+   * (for `SIGNATURE_ALGORITHM_ML_DSA_65`) that must sign the nonce for verification.
    */
   signer: string;
 
@@ -682,6 +693,12 @@ export interface iETHSignatureChallenge {
    * Arbitrary custom data associated with this ETH signature challenge.
    */
   customData: string;
+
+  /**
+   * Cryptographic algorithm used to verify signatures for this challenge.
+   * Defaults to `SIGNATURE_ALGORITHM_UNSPECIFIED` (0) when omitted.
+   */
+  algorithm?: SignatureAlgorithm;
 }
 
 /**

@@ -65,7 +65,11 @@ export class MsgCreateCollection<T extends NumberType> extends BaseNumberTypeCla
   }
 
   toProto(): prototokenization.MsgCreateCollection {
-    return new prototokenization.MsgCreateCollection(this.convert(Stringify));
+    return new prototokenization.MsgCreateCollection({
+      ...(this.convert(Stringify) as any),
+      defaultBalances: this.defaultBalances?.toProto(),
+      collectionApprovals: this.collectionApprovals?.map((x) => x.toProto())
+    });
   }
 
   static fromJson<U extends NumberType>(

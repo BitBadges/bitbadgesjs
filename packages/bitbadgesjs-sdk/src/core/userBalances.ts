@@ -37,8 +37,12 @@ export class UserBalanceStore<T extends NumberType> extends BaseNumberTypeClass<
     return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserBalanceStore<U>;
   }
 
-  toProto() {
-    return new ProtoUserBalanceStore(this.convert(Stringify));
+  toProto(): ProtoUserBalanceStore {
+    return new ProtoUserBalanceStore({
+      ...(this.convert(Stringify) as any),
+      incomingApprovals: this.incomingApprovals.map((x) => x.toProto()),
+      outgoingApprovals: this.outgoingApprovals.map((x) => x.toProto())
+    });
   }
 
   static fromProto<T extends NumberType>(item: ProtoUserBalanceStore, convertFunction: (item: NumberType) => T): UserBalanceStore<T> {
