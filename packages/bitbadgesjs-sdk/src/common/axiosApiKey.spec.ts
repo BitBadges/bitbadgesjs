@@ -1,3 +1,5 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import util from 'node:util';
 
@@ -135,5 +137,175 @@ describe('API key redaction on transport state', () => {
 
     expect(() => redactErrorHeaders(error, [KEY])).not.toThrow();
     expect(util.inspect(error, { depth: 10 })).not.toContain(KEY);
+  });
+
+  it('redacts accessToken, access-token, authorization, cookie, and x-api-key in headers, properties, and raw text (SDK-H1)', () => {
+    const ACCESS_TOKEN = 'bb-secret-access-token-88a1c3f9';
+    const COOKIE_VAL = 'session=secret-cookie-12345678';
+    const error: any = new AxiosError('Request failed with status code 401', AxiosError.ERR_BAD_REQUEST);
+    error.accessToken = ACCESS_TOKEN;
+    error.config = {
+      url: 'https://api.example.test/api/v0/auth',
+      accessToken: ACCESS_TOKEN,
+      headers: {
+        'x-api-key': KEY,
+        Authorization: `Bearer ${ACCESS_TOKEN}`,
+        Cookie: COOKIE_VAL,
+        'access-token': ACCESS_TOKEN,
+        'x-access-token': ACCESS_TOKEN,
+        accessToken: ACCESS_TOKEN,
+        'x-safe': 'keep-me'
+      }
+    };
+    error.request = {
+      _header:
+        `GET /api/v0/auth HTTP/1.1\r\n` +
+        `x-api-key: ${KEY}\r\n` +
+        `Authorization: Bearer ${ACCESS_TOKEN}\r\n` +
+        `Cookie: ${COOKIE_VAL}\r\n` +
+        `access-token: ${ACCESS_TOKEN}\r\n` +
+        `accessToken: ${ACCESS_TOKEN}\r\n`
+    };
+
+    redactErrorHeaders(error, [KEY]);
+
+    const dumped = everywhere(error);
+    expect(dumped).not.toContain(KEY);
+    expect(dumped).not.toContain(ACCESS_TOKEN);
+    expect(dumped).not.toContain(COOKIE_VAL);
+    expect(error.accessToken).toBe(REDACTED_API_KEY);
+    expect(error.config.accessToken).toBe(REDACTED_API_KEY);
+    expect(error.config.headers['x-api-key']).toBe(REDACTED_API_KEY);
+    expect(error.config.headers.Authorization).toBe(REDACTED_API_KEY);
+    expect(error.config.headers.Cookie).toBe(REDACTED_API_KEY);
+    expect(error.config.headers['access-token']).toBe(REDACTED_API_KEY);
+    expect(error.config.headers['x-access-token']).toBe(REDACTED_API_KEY);
+    expect(error.config.headers.accessToken).toBe(REDACTED_API_KEY);
+    expect(error.config.headers['x-safe']).toBe('keep-me');
+  });
+});
+
+describe('SDK-H1 — foreign host & cross-origin redirect credential isolation', () => {
+  const BEARER = 'bb-bearer-secret-99887766';
+  const COOKIE = 'bb_session=secret-cookie-value';
+
+  it('strips x-api-key, Authorization, Cookie, access-token and forces withCredentials=false on foreign hosts', async () => {
+    const instance = axios.create({
+      withCredentials: true,
+      headers: {
+        'x-api-key': KEY,
+        Authorization: `Bearer ${BEARER}`,
+        Cookie: COOKIE,
+        'access-token': BEARER
+      }
+    });
+    const captured: Array<{
+      url?: string;
+      withCredentials?: boolean;
+      apiKey?: unknown;
+      authorization?: unknown;
+      cookie?: unknown;
+      accessToken?: unknown;
+    }> = [];
+    instance.defaults.adapter = async (config) => {
+      const h: any = config.headers;
+      const read = (name: string) => (typeof h?.get === 'function' ? h.get(name) : h?.[name]);
+      captured.push({
+        url: config.url,
+        withCredentials: config.withCredentials,
+        apiKey: read('x-api-key'),
+        authorization: read('authorization'),
+        cookie: read('cookie'),
+        accessToken: read('access-token')
+      });
+      return { status: 200, statusText: 'OK', data: {}, headers: {}, config };
+    };
+    attachScopedApiKey(instance, {
+      apiKey: KEY,
+      apiBaseUrl: 'https://api.bitbadges.io',
+      getSecrets: () => [BEARER]
+    });
+
+    await instance.get('https://api.bitbadges.io/api/v0/status');
+    await instance.get('https://evil.example.com/steal');
+    await instance.get('http://api.bitbadges.io/downgrade');
+
+    // Allowed BitBadges host preserves credentials & withCredentials
+    expect(captured[0]).toEqual({
+      url: 'https://api.bitbadges.io/api/v0/status',
+      withCredentials: true,
+      apiKey: KEY,
+      authorization: `Bearer ${BEARER}`,
+      cookie: COOKIE,
+      accessToken: BEARER
+    });
+    // Foreign host and scheme downgrade strip all credentials and force withCredentials=false
+    for (const req of [captured[1], captured[2]]) {
+      expect(req.withCredentials).toBe(false);
+      expect(req.apiKey).toBeUndefined();
+      expect(req.authorization).toBeUndefined();
+      expect(req.cookie).toBeUndefined();
+      expect(req.accessToken).toBeUndefined();
+    }
+  });
+
+  it('strips x-api-key, Authorization, Cookie, and access-token on real cross-origin HTTP 302 redirects while preserving same-origin redirects', async () => {
+    const foreignReceived: http.IncomingHttpHeaders[] = [];
+    const sameOriginReceived: http.IncomingHttpHeaders[] = [];
+    let foreignUrl = '';
+
+    const foreignServer = http.createServer((req, res) => {
+      foreignReceived.push({ ...req.headers });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    const apiServer = http.createServer((req, res) => {
+      if (req.url === '/redirect-foreign') {
+        res.writeHead(302, { Location: `${foreignUrl}/landed` });
+        res.end();
+        return;
+      }
+      if (req.url === '/redirect-same') {
+        res.writeHead(302, { Location: '/same-target' });
+        res.end();
+        return;
+      }
+      sameOriginReceived.push({ ...req.headers });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+
+    await new Promise<void>((resolve) => foreignServer.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => apiServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const foreignPort = (foreignServer.address() as AddressInfo).port;
+      const apiPort = (apiServer.address() as AddressInfo).port;
+      foreignUrl = `http://127.0.0.1:${foreignPort}`;
+      const apiBaseUrl = `http://127.0.0.1:${apiPort}`;
+
+      const instance = axios.create({
+        headers: {
+          'x-api-key': KEY,
+          Authorization: `Bearer ${BEARER}`,
+          Cookie: COOKIE,
+          'access-token': BEARER
+        }
+      });
+      attachScopedApiKey(instance, { apiKey: KEY, apiBaseUrl });
+
+      await instance.get(`${apiBaseUrl}/redirect-foreign`);
+      expect(foreignReceived).toHaveLength(1);
+      expect(foreignReceived[0]['x-api-key']).toBeUndefined();
+      expect(foreignReceived[0]['authorization']).toBeUndefined();
+      expect(foreignReceived[0]['cookie']).toBeUndefined();
+      expect(foreignReceived[0]['access-token']).toBeUndefined();
+
+      await instance.get(`${apiBaseUrl}/redirect-same`);
+      expect(sameOriginReceived).toHaveLength(1);
+      expect(sameOriginReceived[0]['x-api-key']).toBe(KEY);
+    } finally {
+      await new Promise<void>((resolve) => foreignServer.close(() => resolve()));
+      await new Promise<void>((resolve) => apiServer.close(() => resolve()));
+    }
   });
 });

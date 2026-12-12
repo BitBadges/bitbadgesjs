@@ -22,7 +22,7 @@ export interface BuildEIP712Args {
   cosmosChainId: string;
   /** EIP-155 numeric chain id (50024 mainnet, 50025 testnet, 90123 local). */
   eip155ChainId: number;
-  fee: { amount: string; denom: string; gas: number };
+  fee: { amount: string; denom: string; gas: Uint64Like };
   memo?: string;
   sequence: Uint64Like;
   accountNumber: Uint64Like;

@@ -149,3 +149,90 @@ describe('handleApiError HTTP status (BB-425)', () => {
     expect(e.body).toBe('<html>503 Service Unavailable</html>');
   });
 });
+
+describe('BaseBitBadgesApi credential scoping & accessToken redaction (SDK-H1)', () => {
+  it('sends Authorization and withCredentials=true only to the configured API host and strips them on foreign hosts', async () => {
+    const api = new BaseBitBadgesApi({ apiKey: KEY, apiUrl: 'https://api.bitbadges.io', convertFunction: BigInt });
+    api.setAccessToken(TOKEN);
+
+    const seen: Array<{
+      url?: string;
+      withCredentials?: boolean;
+      apiKey?: unknown;
+      auth?: unknown;
+      cookie?: unknown;
+    }> = [];
+    api.axios.defaults.adapter = async (config) => {
+      const h: any = config.headers;
+      const get = (k: string) => (typeof h?.get === 'function' ? h.get(k) : h?.[k]);
+      seen.push({
+        url: config.url,
+        withCredentials: config.withCredentials,
+        apiKey: get('x-api-key'),
+        auth: get('authorization'),
+        cookie: get('cookie')
+      });
+      return { data: {}, status: 200, statusText: 'OK', headers: {}, config };
+    };
+
+    await api.axios.get('https://api.bitbadges.io/api/v0/status', { headers: { Cookie: 'sid=abc' } });
+    await api.axios.get('https://foreign.example.com/steal', { headers: { Cookie: 'sid=abc' } });
+    await api.axios.get('https://lcd.bitbadges.io/cosmos/base/tendermint/v1beta1/node_info', {
+      headers: { Cookie: 'sid=abc' }
+    });
+
+    expect(seen[0]).toEqual({
+      url: 'https://api.bitbadges.io/api/v0/status',
+      withCredentials: true,
+      apiKey: KEY,
+      auth: `Bearer ${TOKEN}`,
+      cookie: 'sid=abc'
+    });
+    for (const foreign of [seen[1], seen[2]]) {
+      expect(foreign.withCredentials).toBe(false);
+      expect(foreign.apiKey).toBeUndefined();
+      expect(foreign.auth).toBeUndefined();
+      expect(foreign.cookie).toBeUndefined();
+    }
+  });
+
+  it('redacts dynamically configured accessToken from axios errors and handleApiError', async () => {
+    const api = new BaseBitBadgesApi({ apiKey: KEY, apiUrl: 'https://api.example.com', convertFunction: BigInt });
+    api.setAccessToken(TOKEN);
+    api.axios.defaults.adapter = async (config) => {
+      const request = { _header: `GET /api/v0/me HTTP/1.1\r\nAuthorization: Bearer ${TOKEN}\r\nx-api-key: ${KEY}\r\n` };
+      const err: any = new axios.AxiosError(`Unauthorized with ${TOKEN}`, axios.AxiosError.ERR_BAD_REQUEST, config, request);
+      err.accessToken = TOKEN;
+      throw err;
+    };
+
+    let thrown: any;
+    try {
+      await api.axios.get('https://api.example.com/api/v0/me');
+    } catch (e) {
+      thrown = e;
+    }
+    expect(thrown).toBeDefined();
+    expect(JSON.stringify(thrown)).not.toContain(TOKEN);
+    expect(JSON.stringify(thrown)).not.toContain(KEY);
+    expect(thrown.accessToken).toBe('[REDACTED]');
+    expect(thrown.message).not.toContain(TOKEN);
+  });
+});
+
+describe('BaseBitBadgesApi.assertPositiveCollectionId precision (SDK-M1)', () => {
+  const api = new BaseBitBadgesApi({ apiUrl: 'https://api.example.com', convertFunction: BigInt });
+
+  it('accepts positive uint64 collectionIds above Number.MAX_SAFE_INTEGER without Number() truncation', () => {
+    expect(() => api.assertPositiveCollectionId('1')).not.toThrow();
+    expect(() => api.assertPositiveCollectionId('9007199254740993')).not.toThrow();
+    expect(() => api.assertPositiveCollectionId('18446744073709551615')).not.toThrow();
+    expect(() => api.assertPositiveCollectionId('18446744073709551615-sub')).not.toThrow();
+  });
+
+  it('rejects zero, negative, non-integer, hex, and scientific notation collectionIds', () => {
+    for (const bad of ['0', '-1', '-9007199254740993', '', '1e5', '0x10', '12abc', '1.5']) {
+      expect(() => api.assertPositiveCollectionId(bad)).toThrow();
+    }
+  });
+});

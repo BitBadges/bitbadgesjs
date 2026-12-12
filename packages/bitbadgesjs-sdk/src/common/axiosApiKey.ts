@@ -4,17 +4,30 @@ import type { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 export const REDACTED_API_KEY = '[REDACTED]';
 
 const API_KEY_HEADER = 'x-api-key';
-const SENSITIVE_HEADERS = [API_KEY_HEADER, 'authorization', 'cookie', 'set-cookie', 'proxy-authorization'];
+const CREDENTIAL_REQUEST_HEADERS = [
+  API_KEY_HEADER,
+  'authorization',
+  'cookie',
+  'proxy-authorization',
+  'access-token',
+  'x-access-token',
+  'accesstoken'
+];
+const SENSITIVE_HEADERS = [...CREDENTIAL_REQUEST_HEADERS, 'set-cookie'];
+const SENSITIVE_FIELDS = new Set([...CREDENTIAL_REQUEST_HEADERS, 'access_token']);
 const NESTED_HEADER_GROUPS = ['common', 'get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
-const RAW_HEADER_LINE = /^(x-api-key|authorization|cookie|set-cookie|proxy-authorization)\s*:\s*\S[^\n]*/gim;
+const RAW_HEADER_LINE =
+  /^(x-api-key|authorization|cookie|set-cookie|proxy-authorization|access-token|x-access-token|accesstoken)\s*:\s*\S[^\n]*/gim;
 const ABSOLUTE_URL = /^([a-z][a-z\d+\-.]*:)?\/\//i;
 const TO_JSON_MARK = Symbol('bbRedactedToJSON');
 
 export interface ScopedApiKeyOptions {
   /** Configured BitBadges API key. Omitted when the caller has none. */
   apiKey?: string;
-  /** API base URL whose host is allowed to receive `apiKey`. */
+  /** API base URL whose host is allowed to receive `apiKey` and credentials. */
   apiBaseUrl: string;
+  /** Optional dynamic provider of additional credential strings (e.g. access tokens) to redact. */
+  getSecrets?: () => readonly (string | undefined)[];
 }
 
 /**
@@ -141,7 +154,7 @@ function shallowStringScrub(node: any, secrets: readonly string[]): void {
       continue;
     }
     if (typeof value !== 'string') continue;
-    const next = scrubText(value, secrets);
+    const next = SENSITIVE_FIELDS.has(key.toLowerCase()) && value !== '' ? REDACTED_API_KEY : scrubText(value, secrets);
     if (next === value) continue;
     try {
       node[key] = next;
@@ -263,7 +276,7 @@ function redactNode(node: any, secrets: readonly string[], seen: WeakSet<object>
       continue;
     }
     if (typeof value === 'string') {
-      const next = scrubText(value, secrets);
+      const next = SENSITIVE_FIELDS.has(key.toLowerCase()) && value !== '' ? REDACTED_API_KEY : scrubText(value, secrets);
       if (next !== value) {
         try {
           node[key] = next;
@@ -329,17 +342,19 @@ export function redactErrorHeaders(error: any, secrets?: readonly string[]): voi
   }
 }
 
-function removeApiKeyHeader(headers: any): void {
+function removeCredentialHeaders(headers: any): void {
   if (!headers || typeof headers !== 'object') return;
   if (typeof headers.delete === 'function') {
-    try {
-      headers.delete(API_KEY_HEADER);
-    } catch {
-      // continue with property deletion
+    for (const name of CREDENTIAL_REQUEST_HEADERS) {
+      try {
+        headers.delete(name);
+      } catch {
+        // continue with property deletion
+      }
     }
   }
   for (const key of Object.keys(headers)) {
-    if (key.toLowerCase() === API_KEY_HEADER) {
+    if (CREDENTIAL_REQUEST_HEADERS.includes(key.toLowerCase())) {
       try {
         delete headers[key];
       } catch {
@@ -349,9 +364,29 @@ function removeApiKeyHeader(headers: any): void {
     }
     const value = headers[key];
     if (value && typeof value === 'object' && NESTED_HEADER_GROUPS.includes(key)) {
-      removeApiKeyHeader(value);
+      removeCredentialHeaders(value);
     }
   }
+}
+
+function resolveRedirectHref(redirectOptions: any): string | undefined {
+  if (!redirectOptions || typeof redirectOptions !== 'object') return undefined;
+  if (typeof redirectOptions.href === 'string' && redirectOptions.href) {
+    return redirectOptions.href;
+  }
+  const protocol = typeof redirectOptions.protocol === 'string' ? redirectOptions.protocol : '';
+  const host =
+    typeof redirectOptions.host === 'string' && redirectOptions.host
+      ? redirectOptions.host
+      : typeof redirectOptions.hostname === 'string'
+        ? redirectOptions.hostname
+        : '';
+  if (!protocol || !host) return undefined;
+  const normalizedProto = protocol.endsWith(':') ? protocol : `${protocol}:`;
+  const hasPortInHost = /:\d+$/.test(host);
+  const port = !hasPortInHost && redirectOptions.port ? `:${redirectOptions.port}` : '';
+  const path = typeof redirectOptions.path === 'string' ? redirectOptions.path : '';
+  return `${normalizedProto}//${host}${port}${path}`;
 }
 
 function ensureApiKeyHeader(headers: any, apiKey: string): void {
@@ -369,31 +404,59 @@ function ensureApiKeyHeader(headers: any, apiKey: string): void {
 }
 
 /**
- * Sends `x-api-key` only when the resolved request host matches `apiBaseUrl`.
- * Other hosts (LCD, RPC, custom nodes) have the header removed. Errors from
- * this instance are redacted before they propagate.
+ * Sends `x-api-key`, `Authorization`, `Cookie`, and `withCredentials` only when
+ * the resolved request host matches `apiBaseUrl`. Other hosts (LCD, RPC, custom
+ * nodes) and cross-origin redirects have credential headers stripped and
+ * `withCredentials` forced to `false`. Errors from this instance are redacted
+ * before they propagate.
  */
 export function attachScopedApiKey(instance: AxiosInstance, options: ScopedApiKeyOptions): void {
   const apiKey = options.apiKey;
-  const secrets = apiKey ? [apiKey] : [];
+  const resolveSecrets = (): string[] => {
+    const out: string[] = [];
+    if (apiKey) out.push(apiKey);
+    const extra = options.getSecrets?.();
+    if (extra) {
+      for (const s of extra) {
+        if (typeof s === 'string' && s) out.push(s);
+      }
+    }
+    return out;
+  };
 
   instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     const headers = config.headers;
     if (requestTargetsApiHost(config, options.apiBaseUrl)) {
       if (apiKey) ensureApiKeyHeader(headers, apiKey);
     } else {
-      removeApiKeyHeader(headers);
+      removeCredentialHeaders(headers);
+      config.withCredentials = false;
     }
+
+    const prevBeforeRedirect = (config as any).beforeRedirect;
+    (config as any).beforeRedirect = (redirectOptions: any, responseDetails: any, requestDetails: any) => {
+      const redirectHref = resolveRedirectHref(redirectOptions);
+      if (!redirectHref || !requestTargetsApiHost({ url: redirectHref }, options.apiBaseUrl)) {
+        removeCredentialHeaders(redirectOptions?.headers);
+        if (redirectOptions && typeof redirectOptions === 'object') {
+          redirectOptions.auth = undefined;
+        }
+      }
+      if (typeof prevBeforeRedirect === 'function') {
+        return prevBeforeRedirect(redirectOptions, responseDetails, requestDetails);
+      }
+    };
+
     return config;
   });
 
   instance.interceptors.response.use(
     (response) => {
-      redactResponseTransport(response, secrets);
+      redactResponseTransport(response, resolveSecrets());
       return response;
     },
     (error: any) => {
-      redactErrorHeaders(error, secrets);
+      redactErrorHeaders(error, resolveSecrets());
       return Promise.reject(error);
     }
   );

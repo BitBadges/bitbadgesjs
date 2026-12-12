@@ -81,6 +81,93 @@ export interface BridgeOptions {
 
 const INLINE_PAYLOAD_THRESHOLD = 2 * 1024;
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
+const ALLOWED_LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * Strictly validate a browser launch / frontend URL to allow ONLY `http:` or `https:`
+ * schemes with a non-empty hostname (blocks `file:`, `javascript:`, and custom OS URL
+ * schemes before they can ever reach `open()`).
+ */
+export function validateFrontendUrl(rawUrl: string): string {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    throw new Error('Invalid frontendUrl: URL must be a non-empty http:// or https:// URL.');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error(`Invalid frontendUrl "${rawUrl}": expected a valid http:// or https:// URL.`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Invalid frontendUrl "${rawUrl}": scheme "${parsed.protocol}" is not allowed (only http: and https: are permitted).`);
+  }
+  if (!parsed.hostname) {
+    throw new Error(`Invalid frontendUrl "${rawUrl}": missing hostname.`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error(`Invalid frontendUrl "${rawUrl}": embedded credentials are not allowed.`);
+  }
+  return rawUrl.trim();
+}
+
+/**
+ * Strictly validate `loopbackHost` so the callback URL only ever points to a local
+ * loopback interface (`127.0.0.1`, `localhost`, or `[::1]`).
+ */
+export function validateLoopbackHost(loopbackHost: string | undefined): string {
+  const normalized = (loopbackHost ?? '127.0.0.1').trim().toLowerCase();
+  if (!ALLOWED_LOOPBACK_HOSTS.has(normalized)) {
+    throw new Error(
+      `Invalid loopbackHost "${loopbackHost}": only loopback hosts (127.0.0.1, localhost, or [::1]) are allowed.`
+    );
+  }
+  return normalized;
+}
+
+/**
+ * Validate the incoming HTTP `Host` header against DNS rebinding attacks.
+ * Only loopback hosts (`127.0.0.1`, `localhost`, `[::1]`), optionally with the
+ * listener's exact port, are accepted.
+ */
+function isAllowedLoopbackHostHeader(hostHeader: string | undefined, expectedPort?: number): boolean {
+  if (!hostHeader || typeof hostHeader !== 'string') return false;
+  const trimmed = hostHeader.trim().toLowerCase();
+  if (!trimmed || /\s/.test(trimmed)) return false;
+
+  let hostPart: string;
+  let portPart: string | undefined;
+  if (trimmed.startsWith('[')) {
+    const closeIdx = trimmed.indexOf(']');
+    if (closeIdx === -1) return false;
+    hostPart = trimmed.slice(0, closeIdx + 1);
+    const rest = trimmed.slice(closeIdx + 1);
+    if (rest === '') {
+      portPart = undefined;
+    } else if (rest.startsWith(':')) {
+      portPart = rest.slice(1);
+    } else {
+      return false;
+    }
+  } else {
+    const firstColon = trimmed.indexOf(':');
+    if (firstColon === -1) {
+      hostPart = trimmed;
+    } else {
+      if (trimmed.indexOf(':', firstColon + 1) !== -1) return false;
+      hostPart = trimmed.slice(0, firstColon);
+      portPart = trimmed.slice(firstColon + 1);
+    }
+  }
+
+  if (!ALLOWED_LOOPBACK_HOSTS.has(hostPart)) {
+    return false;
+  }
+  if (portPart !== undefined) {
+    if (!/^\d+$/.test(portPart)) return false;
+    if (expectedPort !== undefined && Number(portPart) !== expectedPort) return false;
+  }
+  return true;
+}
 
 function randomState(): string {
   return crypto.randomBytes(16).toString('base64url');
@@ -230,10 +317,12 @@ function gonePage(): string {
  * goes wrong.
  */
 async function tryOpen(url: string): Promise<void> {
+  // Defense-in-depth: never pass a non-http(s) URL to the OS URL opener.
+  const safeUrl = validateFrontendUrl(url);
   try {
     const mod = await import('open');
     const openFn = (mod as any).default ?? (mod as any);
-    await openFn(url);
+    await openFn(safeUrl);
   } catch (err: any) {
     process.stderr.write(`(could not auto-launch browser: ${err?.message || err})\n`);
   }
@@ -246,6 +335,8 @@ export interface BridgeStartOptions extends BridgeOptions {
 }
 
 export async function bridgeSign(opts: BridgeStartOptions): Promise<BridgeResult> {
+  const safeFrontendUrl = validateFrontendUrl(opts.frontendUrl);
+  const loopbackHost = validateLoopbackHost(opts.loopbackHost);
   const state = randomState();
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 1800000) throw new Error('Invalid signing timeout');
@@ -275,9 +366,22 @@ export async function bridgeSign(opts: BridgeStartOptions): Promise<BridgeResult
   return new Promise<BridgeResult>((resolve, reject) => {
     let resolved = false;
     let timer: NodeJS.Timeout | undefined;
+    let boundPort: number | undefined;
 
     const server = http.createServer((req, res) => {
       res.setHeader('Connection', 'close');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('X-Frame-Options', 'DENY');
+
+      // Block DNS rebinding attempts by strictly enforcing a loopback Host header.
+      if (!isAllowedLoopbackHostHeader(req.headers.host, boundPort)) {
+        res.statusCode = 403;
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(errorPage('Rejected request with non-loopback Host header.'));
+        return;
+      }
+
       const reqUrl = new URL(req.url ?? '/', `http://127.0.0.1`);
 
       // Single-shot: any subsequent request after we've resolved gets 410.
@@ -380,13 +484,13 @@ export async function bridgeSign(opts: BridgeStartOptions): Promise<BridgeResult
     });
 
     const bindPort = opts.port ?? 0;
-    const loopbackHost = opts.loopbackHost ?? '127.0.0.1';
     server.listen(bindPort, '127.0.0.1', async () => {
       const addr = server.address() as AddressInfo;
       const port = addr.port;
+      boundPort = port;
       const returnUrl = `http://${loopbackHost}:${port}/callback`;
       const fullUrl =
-        `${opts.frontendUrl.replace(/\/$/, '')}/sign?mode=${encodeURIComponent(opts.mode)}` +
+        `${safeFrontendUrl.replace(/\/$/, '')}/sign?mode=${encodeURIComponent(opts.mode)}` +
         `&${payloadParam}` +
         `&return=${encodeURIComponent(returnUrl)}` +
         `&state=${encodeURIComponent(state)}`;
@@ -426,8 +530,8 @@ export async function bridgeSign(opts: BridgeStartOptions): Promise<BridgeResult
  * BITBADGES_FRONTEND_URL env override.
  */
 export function resolveFrontendUrl(network: 'mainnet' | 'testnet' | 'local', explicit?: string): string {
-  if (explicit) return explicit;
-  if (process.env.BITBADGES_FRONTEND_URL) return process.env.BITBADGES_FRONTEND_URL;
+  if (explicit) return validateFrontendUrl(explicit);
+  if (process.env.BITBADGES_FRONTEND_URL) return validateFrontendUrl(process.env.BITBADGES_FRONTEND_URL);
   if (network === 'testnet') return 'https://testnet.bitbadges.io';
   if (network === 'local') return 'http://localhost:3000';
   return 'https://bitbadges.io';

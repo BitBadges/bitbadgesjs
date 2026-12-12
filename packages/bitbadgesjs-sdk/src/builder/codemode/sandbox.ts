@@ -252,11 +252,54 @@ const VM_BOOTSTRAP_SOURCE = `
     JSON,
     Math
   ];
+  if (typeof Promise === 'function') {
+    toFreeze.push(Promise.prototype, Promise);
+  }
   for (let i = 0; i < toFreeze.length; i++) {
     try {
       _freeze(toFreeze[i]);
     } catch (_e) {}
   }
+
+  // Replace globalThis.Promise with a frozen synchronous thenable stub so guest code
+  // cannot schedule microtasks or trigger host unhandledRejection events, while
+  // returning a Promise/thenable still cleanly reports ERR_ASYNC_NOT_SUPPORTED.
+  const makeAsyncStub = function() {
+    const stub = _create(null);
+    const rejectAsync = function() {
+      throw new _Error('Async/Promise is not supported in synchronous Code Mode scripts');
+    };
+    _freeze(rejectAsync);
+    _defineProperty(stub, 'then', { value: rejectAsync, writable: false, enumerable: true, configurable: false });
+    _defineProperty(stub, 'catch', { value: rejectAsync, writable: false, enumerable: true, configurable: false });
+    _defineProperty(stub, 'finally', { value: rejectAsync, writable: false, enumerable: true, configurable: false });
+    _freeze(stub);
+    return stub;
+  };
+  const SafePromise = function SafePromise() {
+    return makeAsyncStub();
+  };
+  for (const staticName of ['resolve', 'reject', 'all', 'allSettled', 'any', 'race', 'withResolvers', 'try']) {
+    const fn = function() {
+      return makeAsyncStub();
+    };
+    _freeze(fn);
+    _defineProperty(SafePromise, staticName, {
+      value: fn,
+      writable: false,
+      enumerable: true,
+      configurable: false
+    });
+  }
+  _freeze(SafePromise);
+  try {
+    _defineProperty(globalThis, 'Promise', {
+      value: SafePromise,
+      writable: false,
+      enumerable: false,
+      configurable: false
+    });
+  } catch (_e) {}
 
   // Return a VM-realm serializer closure (never attached to globalThis)
   return function serializeVmResult(val) {
@@ -421,58 +464,219 @@ function createHostDispatcher(logs: string[], allowSolana: boolean): (method: st
   };
 }
 
+type JsTokenKind = 'ident' | 'punct' | 'number' | 'string' | 'template_tail' | 'regex';
+
+interface JsToken {
+  kind: JsTokenKind;
+  value: string;
+  hadLineTerminatorBefore: boolean;
+}
+
+const REGEX_PREFIX_KEYWORDS = new Set([
+  'return',
+  'throw',
+  'case',
+  'typeof',
+  'void',
+  'delete',
+  'in',
+  'instanceof',
+  'new',
+  'of',
+  'yield',
+  'await',
+  'do',
+  'else'
+]);
+
+const CONTROL_PAREN_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
+
+const EXPR_BRACE_PREFIX_KEYWORDS = new Set([
+  'return',
+  'throw',
+  'case',
+  'typeof',
+  'void',
+  'delete',
+  'in',
+  'instanceof',
+  'new',
+  'of',
+  'yield',
+  'await'
+]);
+
+const MULTI_CHAR_PUNCTS = [
+  '>>>=',
+  '===',
+  '!==',
+  '>>>',
+  '**=',
+  '<<=',
+  '>>=',
+  '&&=',
+  '||=',
+  '??=',
+  '...',
+  '++',
+  '--',
+  '=>',
+  '**',
+  '<<',
+  '>>',
+  '<=',
+  '>=',
+  '==',
+  '!=',
+  '&&',
+  '||',
+  '??',
+  '?.',
+  '+=',
+  '-=',
+  '*=',
+  '/=',
+  '%=',
+  '&=',
+  '|=',
+  '^='
+];
+
+function isLineTerminator(ch: string | undefined): boolean {
+  return ch === '\n' || ch === '\r' || ch === '\u2028' || ch === '\u2029';
+}
+
+function isIdentStart(ch: string | undefined): boolean {
+  if (!ch) return false;
+  return /[A-Za-z_$]/.test(ch) || ch.charCodeAt(0) >= 0x80;
+}
+
+function isIdentPart(ch: string | undefined): boolean {
+  if (!ch) return false;
+  return /[A-Za-z0-9_$]/.test(ch) || ch.charCodeAt(0) >= 0x80;
+}
+
 /**
- * Strip comments, regex literals, and string/template literal static text while properly lexing
- * nested `${ ... }` template expressions (including strings/comments/braces/nested templates inside
- * `${...}`). Defeats `${"}"}; import('node:fs')` while allowing `${"import('x')"}`.
+ * Tokenize a JavaScript script into lexical tokens while accurately distinguishing:
+ * - Multi-character punctuators (`++`, `--`, `=>`, `?.`, etc.) so postfix `x++ / 1` and `x-- / 1`
+ *   NEVER misclassify `/` as a regex literal
+ * - Control-flow parens (`if (...) /re/`) vs expression parens (`(1) / 2`)
+ * - Statement block braces (`if (1) {} /re/`) vs object/expression braces (`const o = {} / 1`)
+ * - All 4 ECMAScript line terminators (`\n`, `\r`, `\u2028`, `\u2029`) and HTML comments (`<!--`, `-->`)
+ * - Nested `${ ... }` template literal expressions
+ * - Unterminated `/` (fail-closed: never swallows trailing code on the line as a regex)
  */
-function stripStringsAndComments(source: string): string {
-  let out = '';
+function tokenizeCodeModeScript(source: string): JsToken[] {
+  const tokens: JsToken[] = [];
   let i = 0;
   const n = source.length;
-  let lastSignificant = '';
-  let lastWord = '';
-  // Stack of brace depths for active `${ ... }` template expressions
-  const templateBraceDepths: number[] = [];
+  let hadLineTerminator = true; // start of input behaves like start of line for `-->`
 
-  const regexPrefixWords = new Set([
-    'return',
-    'throw',
-    'case',
-    'typeof',
-    'void',
-    'delete',
-    'in',
-    'instanceof',
-    'new',
-    'of',
-    'yield',
-    'await',
-    'do',
-    'else'
-  ]);
-  const regexPrefixChars = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '&', '|', '^', '~', '+', '-', '*', '%', '<', '>']);
+  // Tracks what kind of construct opened each `(` so `)` and a following `{` know expression vs statement context
+  const parenStack: Array<'control' | 'funcExpr' | 'other'> = [];
+  // Distinguishes template `${...}` braces, object/expression `{...}` braces, and statement block `{...}` braces
+  const braceStack: Array<'template' | 'expr' | 'block'> = [];
+  let lastCloseParenKind: 'control' | 'funcExpr' | 'other' = 'other';
+  let lastCloseWasBlockBrace = false;
+
+  function emit(kind: JsTokenKind, value: string): void {
+    tokens.push({ kind, value, hadLineTerminatorBefore: hadLineTerminator });
+    hadLineTerminator = false;
+  }
+
+  function prevToken(): JsToken | undefined {
+    return tokens.length > 0 ? tokens[tokens.length - 1] : undefined;
+  }
+
+  function prevPrevToken(): JsToken | undefined {
+    return tokens.length > 1 ? tokens[tokens.length - 2] : undefined;
+  }
+
+  function isPrevPropertyAccess(): boolean {
+    const pp = prevPrevToken();
+    return Boolean(pp && pp.kind === 'punct' && (pp.value === '.' || pp.value === '?.'));
+  }
+
+  function isExpressionContextBefore(tokenIdx: number): boolean {
+    const tok = tokenIdx >= 0 ? tokens[tokenIdx] : undefined;
+    if (!tok) return false;
+    if (tok.kind === 'punct') {
+      return tok.value !== ';' && tok.value !== '{' && tok.value !== '}' && tok.value !== ')';
+    }
+    if (tok.kind === 'ident') {
+      const before = tokenIdx > 0 ? tokens[tokenIdx - 1] : undefined;
+      if (before && before.kind === 'punct' && (before.value === '.' || before.value === '?.')) {
+        return false;
+      }
+      return EXPR_BRACE_PREFIX_KEYWORDS.has(tok.value);
+    }
+    return false;
+  }
+
+  function canStartRegex(): boolean {
+    const prev = prevToken();
+    if (!prev) return true;
+    if (prev.kind === 'punct') {
+      if (prev.value === '++' || prev.value === '--') return false;
+      if (prev.value === ')') return lastCloseParenKind === 'control';
+      if (prev.value === '}') return lastCloseWasBlockBrace;
+      if (prev.value === ']' || prev.value === '.' || prev.value === '?.') return false;
+      return true;
+    }
+    if (prev.kind === 'ident') {
+      if (isPrevPropertyAccess()) return false;
+      return REGEX_PREFIX_KEYWORDS.has(prev.value);
+    }
+    return false;
+  }
+
+  function openBraceKind(): 'expr' | 'block' {
+    const prev = prevToken();
+    if (!prev) return 'block';
+    if (prev.kind === 'punct') {
+      if (prev.value === ')' && lastCloseParenKind === 'funcExpr') {
+        return 'expr';
+      }
+      // `{` after `;`, `{`, `}`, `)` (control flow or declaration params) is a block;
+      // `{` after expression operators (`=`, `(`, `[`, `,`, `:`, `?`, `+`, etc.) is an object literal expression.
+      if (prev.value === ';' || prev.value === '{' || prev.value === '}' || prev.value === ')') {
+        return 'block';
+      }
+      return 'expr';
+    }
+    if (prev.kind === 'ident' && !isPrevPropertyAccess()) {
+      if (EXPR_BRACE_PREFIX_KEYWORDS.has(prev.value)) {
+        return 'expr';
+      }
+      // `const C = class {}` or `const C = class Foo {}` -> expression class
+      if (prev.value === 'class' && isExpressionContextBefore(tokens.length - 2)) {
+        return 'expr';
+      }
+      const pp = prevPrevToken();
+      if (pp && pp.kind === 'ident' && pp.value === 'class' && isExpressionContextBefore(tokens.length - 3)) {
+        return 'expr';
+      }
+    }
+    return 'block';
+  }
 
   /** Scan static characters of a template literal starting at index `i`. */
   function scanTemplateBody(): void {
     while (i < n) {
-      if (source[i] === '\\') {
+      const c = source[i];
+      if (c === '\\') {
         i += 2;
         continue;
       }
-      if (source[i] === '$' && source[i + 1] === '{') {
-        out += ' (';
+      if (c === '$' && source[i + 1] === '{') {
         i += 2;
-        templateBraceDepths.push(0);
-        lastSignificant = '(';
-        lastWord = '';
+        braceStack.push('template');
+        emit('punct', '(');
         return;
       }
-      if (source[i] === '`') {
+      if (c === '`') {
         i += 1;
-        out += ' "" ';
-        lastSignificant = '`';
-        lastWord = '';
+        emit('template_tail', '`');
         return;
       }
       i += 1;
@@ -483,46 +687,85 @@ function stripStringsAndComments(source: string): string {
     const ch = source[i];
     const next = source[i + 1];
 
-    // Line comment
+    // Whitespace & line terminators
+    if (isLineTerminator(ch)) {
+      hadLineTerminator = true;
+      i += 1;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+
+    // Line comment `// ...`
     if (ch === '/' && next === '/') {
       i += 2;
-      while (i < n && source[i] !== '\n') i += 1;
-      out += ' ';
+      while (i < n && !isLineTerminator(source[i])) i += 1;
       continue;
     }
 
-    // Block comment
+    // HTML-style open comment `<!-- ...` (valid in V8 Script mode)
+    if (ch === '<' && source.startsWith('<!--', i)) {
+      i += 4;
+      while (i < n && !isLineTerminator(source[i])) i += 1;
+      continue;
+    }
+
+    // HTML-style close comment `--> ...` after a line terminator
+    if (hadLineTerminator && ch === '-' && source.startsWith('-->', i)) {
+      i += 3;
+      while (i < n && !isLineTerminator(source[i])) i += 1;
+      continue;
+    }
+
+    // Block comment `/* ... */`
     if (ch === '/' && next === '*') {
       i += 2;
-      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) i += 1;
+      while (i < n && !(source[i] === '*' && source[i + 1] === '/')) {
+        if (isLineTerminator(source[i])) hadLineTerminator = true;
+        i += 1;
+      }
       i += 2;
-      out += ' ';
       continue;
     }
 
-    // Regex literal
-    if (ch === '/' && (regexPrefixChars.has(lastSignificant) || regexPrefixWords.has(lastWord))) {
+    // Regex literal vs division operator
+    if (ch === '/' && canStartRegex()) {
+      const start = i;
       i += 1;
       let inClass = false;
+      let closed = false;
       while (i < n) {
-        if (source[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (source[i] === '[') inClass = true;
-        else if (source[i] === ']') inClass = false;
-        else if (source[i] === '/' && !inClass) {
-          i += 1;
-          while (i < n && /[a-z]/i.test(source[i])) i += 1;
+        const rc = source[i];
+        if (rc === '\\') {
+          if (i + 1 < n && !isLineTerminator(source[i + 1])) {
+            i += 2;
+            continue;
+          }
           break;
-        } else if (source[i] === '\n') {
+        }
+        if (isLineTerminator(rc)) {
+          break;
+        }
+        if (rc === '[') inClass = true;
+        else if (rc === ']') inClass = false;
+        else if (rc === '/' && !inClass) {
+          i += 1;
+          while (i < n && /[A-Za-z]/.test(source[i])) i += 1;
+          closed = true;
           break;
         }
         i += 1;
       }
-      out += ' /re/ ';
-      lastSignificant = ')';
-      lastWord = '';
+      if (closed) {
+        emit('regex', '/re/');
+        continue;
+      }
+      // Fail-closed: if no closing `/` on the same line, rewind and emit `/` as a punctuator
+      // so nothing on the line can be swallowed.
+      i = start + 1;
+      emit('punct', '/');
       continue;
     }
 
@@ -531,90 +774,261 @@ function stripStringsAndComments(source: string): string {
       const quote = ch;
       i += 1;
       while (i < n) {
-        if (source[i] === '\\') {
-          i += 2;
+        const sc = source[i];
+        if (sc === '\\') {
+          if (source[i + 1] === '\r' && source[i + 2] === '\n') {
+            i += 3;
+          } else {
+            i += 2;
+          }
           continue;
         }
-        if (source[i] === quote) {
+        if (sc === quote) {
           i += 1;
+          break;
+        }
+        if (sc === '\n' || sc === '\r') {
           break;
         }
         i += 1;
       }
-      out += ' "" ';
-      lastSignificant = '"';
-      lastWord = '';
+      emit('string', '""');
       continue;
     }
 
     // Template literal start
     if (ch === '`') {
       i += 1;
-      out += ' ';
       scanTemplateBody();
       continue;
     }
 
-    // Track braces when inside a `${ ... }` template expression
-    if (templateBraceDepths.length > 0) {
-      if (ch === '{') {
-        templateBraceDepths[templateBraceDepths.length - 1] += 1;
-        out += '{';
-        lastSignificant = '{';
-        lastWord = '';
-        i += 1;
-        continue;
-      }
-      if (ch === '}') {
-        const top = templateBraceDepths[templateBraceDepths.length - 1];
-        if (top > 0) {
-          templateBraceDepths[templateBraceDepths.length - 1] = top - 1;
-          out += '}';
-          lastSignificant = '}';
-          lastWord = '';
-          i += 1;
+    // Numeric literal
+    if ((ch >= '0' && ch <= '9') || (ch === '.' && next && next >= '0' && next <= '9')) {
+      const start = i;
+      while (i < n && /[0-9A-Za-z_.]/.test(source[i])) {
+        if ((source[i] === 'e' || source[i] === 'E') && (source[i + 1] === '+' || source[i + 1] === '-')) {
+          i += 2;
           continue;
         }
-        // Closing the active `${ ... }` expression -> resume enclosing template body!
-        templateBraceDepths.pop();
-        out += ') ';
-        i += 1;
-        scanTemplateBody();
-        continue;
-      }
-    }
-
-    if (/[A-Za-z_$]/.test(ch)) {
-      let word = '';
-      while (i < n && /[A-Za-z0-9_$]/.test(source[i])) {
-        word += source[i];
         i += 1;
       }
-      out += word;
-      lastSignificant = word[word.length - 1];
-      lastWord = word;
+      emit('number', source.slice(start, i));
       continue;
     }
 
-    if (!/\s/.test(ch)) {
-      lastSignificant = ch;
-      lastWord = '';
+    // Identifier / keyword
+    if (isIdentStart(ch)) {
+      const start = i;
+      i += 1;
+      while (i < n && isIdentPart(source[i])) i += 1;
+      emit('ident', source.slice(start, i));
+      continue;
     }
-    out += ch;
+
+    // Braces & parens with grammar-aware stacks
+    if (ch === '(') {
+      const prev = prevToken();
+      let parenKind: 'control' | 'funcExpr' | 'other' = 'other';
+      if (prev && prev.kind === 'ident' && !isPrevPropertyAccess() && CONTROL_PAREN_KEYWORDS.has(prev.value)) {
+        parenKind = 'control';
+      } else {
+        // Detect `function(...)` / `function* (...)` / `function name(...)` in expression context
+        let fnIdx = tokens.length - 1;
+        if (fnIdx >= 0 && tokens[fnIdx].kind === 'ident' && tokens[fnIdx].value !== 'function') {
+          fnIdx -= 1;
+        }
+        if (fnIdx >= 0 && tokens[fnIdx].kind === 'punct' && tokens[fnIdx].value === '*') {
+          fnIdx -= 1;
+        }
+        if (fnIdx >= 0 && tokens[fnIdx].kind === 'ident' && tokens[fnIdx].value === 'function') {
+          if (isExpressionContextBefore(fnIdx - 1)) {
+            parenKind = 'funcExpr';
+          }
+        }
+      }
+      parenStack.push(parenKind);
+      i += 1;
+      emit('punct', '(');
+      continue;
+    }
+    if (ch === ')') {
+      lastCloseParenKind = parenStack.pop() ?? 'other';
+      i += 1;
+      emit('punct', ')');
+      continue;
+    }
+    if (ch === '{') {
+      braceStack.push(openBraceKind());
+      i += 1;
+      emit('punct', '{');
+      continue;
+    }
+    if (ch === '}') {
+      const top = braceStack.pop();
+      i += 1;
+      if (top === 'template') {
+        lastCloseParenKind = 'other';
+        emit('punct', ')');
+        scanTemplateBody();
+        continue;
+      }
+      lastCloseWasBlockBrace = top === 'block';
+      emit('punct', '}');
+      continue;
+    }
+
+    // Multi-char punctuators (longest match first — guarantees `++` and `--` are never split into `+`/`-`)
+    let matchedPunct: string | undefined;
+    for (const p of MULTI_CHAR_PUNCTS) {
+      if (source.startsWith(p, i)) {
+        matchedPunct = p;
+        break;
+      }
+    }
+    if (matchedPunct) {
+      i += matchedPunct.length;
+      emit('punct', matchedPunct);
+      continue;
+    }
+
+    // Single-char punctuator
     i += 1;
+    emit('punct', ch);
   }
-  return out;
+
+  return tokens;
 }
 
-function hasForbiddenImportSyntax(code: string): boolean {
-  const cleaned = stripStringsAndComments(code);
-  return /(?<![.\w$])import\s*(?:\(|\.)/.test(cleaned);
+function findMatchingParenIndex(tokens: JsToken[], openParenIdx: number): number {
+  let depth = 0;
+  for (let i = openParenIdx; i < tokens.length; i++) {
+    if (tokens[i].kind === 'punct' && tokens[i].value === '(') depth += 1;
+    else if (tokens[i].kind === 'punct' && tokens[i].value === ')') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
 }
 
-function compileUserScript(code: string): vm.Script {
-  const scriptOptions: vm.ScriptOptions = {
-    filename: 'bitbadges-codemode.js'
-  };
+function detectForbiddenSyntax(code: string): CodeModeError | null {
+  const tokens = tokenizeCodeModeScript(code);
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const tok = tokens[idx];
+    if (tok.kind !== 'ident') continue;
+
+    const prev = tokens[idx - 1];
+    const next = tokens[idx + 1];
+
+    // Skip property accesses (`obj.import`, `obj?.export`, `obj.async`)
+    if (prev && prev.kind === 'punct' && (prev.value === '.' || prev.value === '?.')) {
+      continue;
+    }
+    // Skip plain object literal property keys (`{ import: 1, export: 2, async: 3 }`)
+    if (
+      next &&
+      next.kind === 'punct' &&
+      next.value === ':' &&
+      prev &&
+      prev.kind === 'punct' &&
+      (prev.value === '{' || prev.value === ',')
+    ) {
+      continue;
+    }
+
+    if (tok.value === 'import') {
+      if (
+        next &&
+        (next.kind === 'string' ||
+          next.kind === 'ident' ||
+          (next.kind === 'punct' &&
+            (next.value === '(' || next.value === '.' || next.value === '*' || next.value === '{')))
+      ) {
+        return {
+          code: 'ERR_FORBIDDEN_SYNTAX',
+          message: 'Dynamic import(), static import, and import.meta are disabled in Code Mode sandbox'
+        };
+      }
+    }
+
+    if (tok.value === 'export') {
+      return {
+        code: 'ERR_FORBIDDEN_SYNTAX',
+        message: 'export syntax is disabled in Code Mode sandbox'
+      };
+    }
+
+    if (tok.value === 'await') {
+      return {
+        code: 'ERR_ASYNC_NOT_SUPPORTED',
+        message: 'Async/await syntax is not supported in synchronous Code Mode scripts'
+      };
+    }
+
+    if (tok.value === 'async' && next && !next.hadLineTerminatorBefore) {
+      // `async function ...`
+      if (next.kind === 'ident' && next.value === 'function') {
+        return {
+          code: 'ERR_ASYNC_NOT_SUPPORTED',
+          message: 'Async functions are not supported in synchronous Code Mode scripts'
+        };
+      }
+      // `async x => ...`
+      const afterNext = tokens[idx + 2];
+      if (next.kind === 'ident' && afterNext && afterNext.kind === 'punct' && afterNext.value === '=>') {
+        return {
+          code: 'ERR_ASYNC_NOT_SUPPORTED',
+          message: 'Async arrow functions are not supported in synchronous Code Mode scripts'
+        };
+      }
+      // `async (...) => ...` or `async method(...) { ... }`
+      if (next.kind === 'punct' && next.value === '(') {
+        const closeIdx = findMatchingParenIndex(tokens, idx + 1);
+        const afterClose = closeIdx !== -1 ? tokens[closeIdx + 1] : undefined;
+        if (afterClose && afterClose.kind === 'punct' && afterClose.value === '=>') {
+          return {
+            code: 'ERR_ASYNC_NOT_SUPPORTED',
+            message: 'Async arrow functions are not supported in synchronous Code Mode scripts'
+          };
+        }
+      }
+      // `async methodName(...) {` inside object literal or class body
+      if (
+        (next.kind === 'ident' || next.kind === 'string' || next.kind === 'number') &&
+        afterNext &&
+        afterNext.kind === 'punct' &&
+        afterNext.value === '(' &&
+        prev &&
+        prev.kind === 'punct' &&
+        (prev.value === '{' || prev.value === ',' || prev.value === ';' || prev.value === '}')
+      ) {
+        const closeIdx = findMatchingParenIndex(tokens, idx + 2);
+        const afterClose = closeIdx !== -1 ? tokens[closeIdx + 1] : undefined;
+        if (afterClose && afterClose.kind === 'punct' && afterClose.value === '{') {
+          return {
+            code: 'ERR_ASYNC_NOT_SUPPORTED',
+            message: 'Async methods are not supported in synchronous Code Mode scripts'
+          };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function compileUserScript(code: string, context: vm.Context): vm.Script {
+  const scriptOptions = {
+    filename: 'bitbadges-codemode.js',
+    importModuleDynamically() {
+      // Defense-in-depth runtime guard: never load modules and never leak a host-realm Error
+      const vmErr = new vm.Script(
+        `new Error('Dynamic import() is disabled in Code Mode sandbox')`,
+        { filename: 'bitbadges-import-guard.js' }
+      ).runInContext(context, { timeout: 25 });
+      throw vmErr;
+    }
+  } as vm.ScriptOptions;
 
   try {
     return new vm.Script(`'use strict';\n${code}`, scriptOptions);
@@ -688,32 +1102,14 @@ export function runBitBadgesScript(
     };
   }
 
-  if (hasForbiddenImportSyntax(code)) {
+  const forbidden = detectForbiddenSyntax(code);
+  if (forbidden) {
     return {
       ok: false,
       maxOutputBytes,
       durationMs: Date.now() - startedAt,
       logs,
-      error: {
-        code: 'ERR_FORBIDDEN_SYNTAX',
-        message: 'Dynamic import() and import.meta are disabled in Code Mode sandbox'
-      }
-    };
-  }
-
-  let userScript: vm.Script;
-  try {
-    userScript = compileUserScript(code);
-  } catch (err) {
-    return {
-      ok: false,
-      maxOutputBytes,
-      durationMs: Date.now() - startedAt,
-      logs,
-      error: {
-        code: 'ERR_SCRIPT_SYNTAX',
-        message: safeExtractErrorMessage(err)
-      }
+      error: forbidden
     };
   }
 
@@ -726,6 +1122,22 @@ export function runBitBadgesScript(
     },
     microtaskMode: 'afterEvaluate'
   } as vm.CreateContextOptions);
+
+  let userScript: vm.Script;
+  try {
+    userScript = compileUserScript(code, context);
+  } catch (err) {
+    return {
+      ok: false,
+      maxOutputBytes,
+      durationMs: Date.now() - startedAt,
+      logs,
+      error: {
+        code: 'ERR_SCRIPT_SYNTAX',
+        message: safeExtractErrorMessage(err)
+      }
+    };
+  }
 
   const allowSolana = options.experimentalSolana ?? isExperimentalSolanaEnabled();
   const dispatcher = createHostDispatcher(logs, allowSolana);
