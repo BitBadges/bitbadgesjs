@@ -473,7 +473,7 @@ describe('BB-433 post-quantum ML-DSA-65 challenge support', () => {
       const eipArgs = {
         cosmosChainId: 'bitbadges-1',
         eip155ChainId: 50024,
-        fee: { amount: '1000', denom: 'ubadge', gas: '200000' },
+        fee: { amount: '2000000000000000', denom: 'abadge', gas: '200000' },
         memo: '',
         sequence: 0n,
         accountNumber: 1n
@@ -505,7 +505,7 @@ describe('BB-433 post-quantum ML-DSA-65 challenge support', () => {
       const eipArgs = {
         cosmosChainId: 'bitbadges-1',
         eip155ChainId: 50024,
-        fee: { amount: '1000', denom: 'ubadge', gas: '200000' },
+        fee: { amount: '2000000000000000', denom: 'abadge', gas: '200000' },
         memo: '',
         sequence: 0n,
         accountNumber: 1n
