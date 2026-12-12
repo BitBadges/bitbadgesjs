@@ -58,7 +58,7 @@ function numberify(_item: NumberType, options?: StringNumberStorageOptions): Num
     return BigInt(item);
   }
 
-  if (item >= Number.MAX_SAFE_INTEGER) {
+  if (item > Number.MAX_SAFE_INTEGER || item < Number.MIN_SAFE_INTEGER) {
     return item.toString();
   } else {
     return Number(item);

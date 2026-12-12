@@ -104,7 +104,7 @@ async function invoke(args: string[], input: string, opts: RunnerOptions) {
 
 export async function lifecycleDiagnostics(path?: string) {
   try {
-    const response = await invoke(['--version'], '', { executable: path, timeoutMs: 2000, maxOutputBytes: 4096 });
+    const response = await invoke(['--version'], '', { executable: path, timeoutMs: 5000, maxOutputBytes: 4096 });
     const version = versionSchema.parse(JSON.parse(response.stdout));
     if (response.code !== 0) throw new Error('Runner failed');
     return { available: true, ...version, sourceVerified: hasSourceRevision(version.chainCommit), localOnly: true };
