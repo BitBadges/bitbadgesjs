@@ -1,5 +1,5 @@
 import http from 'http';
-import { bridgeSign, explorerTxUrl } from './browser-bridge.js';
+import { bridgeSign, explorerTxUrl, resolveFrontendUrl, validateFrontendUrl, validateLoopbackHost } from './browser-bridge.js';
 
 const signer = 'bb1p0rrel3365scadq5k9pv0x0zp9j22js6dnw70d';
 const payload = () => ({ version: 2 as const, requestId: 'a'.repeat(32), expectedAddress: signer, network: 'mainnet' as const, chain: 'cosmos' as const, chainId: 'bitbadges-1', evmChainId: '50024', expiresAt: Date.now() + 60000, signOnly: false, txsInfo: [{ type: 'MsgSend', msg: {} }] });
@@ -177,5 +177,131 @@ describe('explorerTxUrl', () => {
     expect(explorerTxUrl('local', 'cosmos', hash)).toBeUndefined();
     expect(explorerTxUrl('mainnet', 'cosmos', '../evil"><script>')).toBeUndefined();
     expect(explorerTxUrl('mainnet', 'cosmos', undefined)).toBeUndefined();
+  });
+});
+
+describe('SDK-H2 — browser bridge URL, loopbackHost, DNS rebinding, and response header hardening', () => {
+  const requestWithHost = (targetUrl: URL, hostHeader?: string) =>
+    new Promise<{ status: number; headers: http.IncomingHttpHeaders; text: string }>((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port: Number(targetUrl.port),
+          path: targetUrl.pathname + targetUrl.search,
+          method: 'GET',
+          headers: hostHeader !== undefined ? { Host: hostHeader } : {}
+        },
+        (res) => {
+          let text = '';
+          res.on('data', (d) => (text += d));
+          res.on('end', () => resolve({ status: res.statusCode!, headers: res.headers, text }));
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+
+  test('rejects non-http(s) frontendUrl schemes before starting listener or launching browser', async () => {
+    const serverSpy = jest.spyOn(http, 'createServer');
+    const badUrls = [
+      'file:///etc/passwd',
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'smb://attacker.invalid/share',
+      'myapp://open?cmd=calc',
+      'https://user:pass@bitbadges.io',
+      'not-a-url',
+      ''
+    ];
+    try {
+      for (const bad of badUrls) {
+        expect(() => validateFrontendUrl(bad)).toThrow(/Invalid frontendUrl/i);
+        if (bad !== '') {
+          expect(() => resolveFrontendUrl('mainnet', bad)).toThrow(/Invalid frontendUrl/i);
+        }
+        await expect(
+          bridgeSign({
+            mode: 'msg',
+            payload: { message: 'hello' },
+            baseUrl: 'https://example.invalid',
+            frontendUrl: bad,
+            noOpen: true
+          })
+        ).rejects.toThrow(/Invalid frontendUrl/i);
+      }
+      expect(serverSpy).not.toHaveBeenCalled();
+    } finally {
+      serverSpy.mockRestore();
+    }
+  });
+
+  test('validates loopbackHost strictly to 127.0.0.1, localhost, or [::1]', async () => {
+    expect(validateLoopbackHost(undefined)).toBe('127.0.0.1');
+    expect(validateLoopbackHost('127.0.0.1')).toBe('127.0.0.1');
+    expect(validateLoopbackHost('localhost')).toBe('localhost');
+    expect(validateLoopbackHost('LOCALHOST')).toBe('localhost');
+    expect(validateLoopbackHost('[::1]')).toBe('[::1]');
+
+    const serverSpy = jest.spyOn(http, 'createServer');
+    try {
+      for (const badHost of ['0.0.0.0', 'attacker.invalid', '127.0.0.1.evil.test', '192.168.1.1', '::1', '127.0.0.1@evil.test']) {
+        expect(() => validateLoopbackHost(badHost)).toThrow(/Invalid loopbackHost/i);
+        await expect(
+          bridgeSign({
+            mode: 'msg',
+            payload: { message: 'hello' },
+            baseUrl: 'https://example.invalid',
+            frontendUrl: 'https://example.invalid',
+            loopbackHost: badHost,
+            noOpen: true
+          })
+        ).rejects.toThrow(/Invalid loopbackHost/i);
+      }
+      expect(serverSpy).not.toHaveBeenCalled();
+    } finally {
+      serverSpy.mockRestore();
+    }
+  });
+
+  test('rejects DNS rebinding requests with non-loopback Host headers (403) and sets security headers on every response', async () => {
+    const { callback, result } = await launch('msg', 5000);
+    const port = callback.port;
+
+    // Non-loopback Host headers (DNS rebinding) and wrong port must be rejected with 403
+    for (const evilHost of [`attacker.com:${port}`, 'rebind.evil.test', `127.0.0.1.attacker.com:${port}`, '127.0.0.1:9999']) {
+      const res = await requestWithHost(callback, evilHost);
+      expect(res.status).toBe(403);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.headers['pragma']).toBe('no-cache');
+      expect(res.headers['x-frame-options']).toBe('DENY');
+    }
+
+    // 404 unknown path also carries security headers
+    const notFoundUrl = new URL(`http://127.0.0.1:${port}/unknown`);
+    const res404 = await requestWithHost(notFoundUrl, `127.0.0.1:${port}`);
+    expect(res404.status).toBe(404);
+    expect(res404.headers['cache-control']).toBe('no-store');
+    expect(res404.headers['pragma']).toBe('no-cache');
+    expect(res404.headers['x-frame-options']).toBe('DENY');
+
+    // 403 wrong state also carries security headers
+    const wrongStateUrl = new URL(callback);
+    wrongStateUrl.searchParams.set('state', 'wrong-nonce');
+    const resWrongState = await requestWithHost(wrongStateUrl, `localhost:${port}`);
+    expect(resWrongState.status).toBe(403);
+    expect(resWrongState.headers['cache-control']).toBe('no-store');
+    expect(resWrongState.headers['pragma']).toBe('no-cache');
+    expect(resWrongState.headers['x-frame-options']).toBe('DENY');
+
+    // Legitimate callback with loopback Host succeeds with 200 and security headers
+    callback.searchParams.set('signature', 'valid-sig');
+    callback.searchParams.set('address', signer);
+    const resOk = await requestWithHost(callback, `127.0.0.1:${port}`);
+    expect(resOk.status).toBe(200);
+    expect(resOk.headers['cache-control']).toBe('no-store');
+    expect(resOk.headers['pragma']).toBe('no-cache');
+    expect(resOk.headers['x-frame-options']).toBe('DENY');
+
+    await expect(result).resolves.toMatchObject({ signature: 'valid-sig', address: signer });
   });
 });

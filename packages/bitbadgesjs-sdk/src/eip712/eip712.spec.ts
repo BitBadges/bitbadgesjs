@@ -19,7 +19,7 @@ import {
 } from './domain.js';
 import { flattenPayloadMessages, msgFieldForIndex } from './message.js';
 import { sanitizeTypedef } from './sanitize.js';
-import { encodeType, hashTypedData } from './hash.js';
+import { encodeType, hashStruct, hashTypedData } from './hash.js';
 import { buildEIP712Types } from './types-builder.js';
 import { wrapTxToTypedData } from './wrap.js';
 
@@ -235,5 +235,76 @@ describe('eip712/wrap end-to-end', () => {
     expect(encodeType('EIP712Domain', td.types)).toBe(
       'EIP712Domain(string name,string version,uint256 chainId,string verifyingContract,string salt)'
     );
+  });
+});
+
+describe('SDK-L1 — EIP-712 type map prototype collision hardening', () => {
+  it('ignores Object.prototype keys like toString and constructor in encodeType and hashStruct', () => {
+    const td = wrapTxToTypedData(msgSendSignDoc(), 50025);
+
+    for (const protoKey of ['toString', 'constructor', 'valueOf', 'hasOwnProperty']) {
+      expect(() => encodeType(protoKey, td.types)).toThrow(/missing from the types map/i);
+      expect(() => hashStruct(protoKey, {}, td.types)).toThrow(/missing from the types map/i);
+    }
+
+    // A struct referencing a field with type 'toString' or 'constructor' must NOT treat Object.prototype as a struct type
+    const typesWithProtoRef = {
+      ...td.types,
+      TestStruct: [{ name: 'badField', type: 'toString' }]
+    };
+    expect(encodeType('TestStruct', typesWithProtoRef)).toBe('TestStruct(toString badField)');
+    expect(() => hashStruct('TestStruct', { badField: 'x' }, typesWithProtoRef)).toThrow();
+  });
+
+  it('does not collide with Object.prototype properties in buildEIP712Types', () => {
+    const doc = {
+      account_number: '0',
+      chain_id: 'x',
+      fee: { amount: [], gas: '0' },
+      memo: '',
+      sequence: '0',
+      msgs: [
+        {
+          type: 'pkg/MsgProtoTest',
+          value: {
+            constructor: { toString: 'hello', valueOf: 'world' }
+          }
+        }
+      ]
+    };
+    const { payload, numPayloadMsgs } = flattenPayloadMessages(doc);
+    const types = buildEIP712Types(payload, numPayloadMsgs);
+
+    const msg0TypeName = types.Tx.find((t) => t.name === 'msg0')!.type;
+    expect(Object.hasOwn(types, msg0TypeName)).toBe(true);
+    const td = wrapTxToTypedData(doc, 50025);
+    expect(() => hashTypedData(td)).not.toThrow();
+  });
+
+  it('uses Object.hasOwn when an inherited property matches a generated type name', () => {
+    const protoKey = 'TypeMsgCustomProto0';
+    (Object.prototype as any)[protoKey] = [];
+    try {
+      const doc = {
+        account_number: '0',
+        chain_id: 'x',
+        fee: { amount: [], gas: '0' },
+        memo: '',
+        sequence: '0',
+        msgs: [{ type: 'pkg/MsgCustomProto', value: {} }]
+      };
+      const { payload, numPayloadMsgs } = flattenPayloadMessages(doc);
+      const types = buildEIP712Types(payload, numPayloadMsgs);
+      // Must be written as an OWN property on `types`, never shadowed by Object.prototype
+      expect(Object.hasOwn(types, protoKey)).toBe(true);
+      expect(types[protoKey]).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: 'type', type: 'string' }),
+          expect.objectContaining({ name: 'value' })
+        ])
+      );
+    } finally {
+      delete (Object.prototype as any)[protoKey];
+    }
   });
 });

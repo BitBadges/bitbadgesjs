@@ -165,7 +165,7 @@ export function createBody(message: any, memo: string) {
   return createBodyWithMultipleMessages([message], memo);
 }
 
-export function createFee(fee: string, denom: string, gasLimit: number) {
+export function createFee(fee: string, denom: string, gasLimit: Uint64Like) {
   return new Fee({
     amount: [
       new Coin({
@@ -173,7 +173,7 @@ export function createFee(fee: string, denom: string, gasLimit: number) {
         amount: fee
       })
     ],
-    gasLimit: BigInt(gasLimit)
+    gasLimit: toUint64(gasLimit, 'gasLimit')
   });
 }
 
@@ -248,7 +248,7 @@ export function createSignDoc(bodyBytes: Uint8Array, authInfoBytes: Uint8Array, 
   });
 }
 
-export function createStdFee(amount: string, denom: string, gasLimit: number) {
+export function createStdFee(amount: string, denom: string, gasLimit: Uint64Like) {
   return {
     amount: [
       {
@@ -256,7 +256,7 @@ export function createStdFee(amount: string, denom: string, gasLimit: number) {
         denom
       }
     ],
-    gas: gasLimit.toString()
+    gas: toUint64(gasLimit, 'gasLimit').toString()
   };
 }
 
@@ -272,7 +272,7 @@ function aminoSignDocBytes(
   memo: string,
   fee: string,
   denom: string,
-  gasLimit: number,
+  gasLimit: Uint64Like,
   sequence: Uint64Like,
   accountNumber: Uint64Like,
   chainId: string
@@ -296,7 +296,7 @@ export function createStdSignDigestFromProto(
   memo: string,
   fee: string,
   denom: string,
-  gasLimit: number,
+  gasLimit: Uint64Like,
   sequence: Uint64Like,
   accountNumber: Uint64Like,
   chainId: string,
@@ -312,7 +312,7 @@ export function createTransactionWithMultipleMessages(
   memo: string,
   fee: string,
   denom: string,
-  gasLimit: number,
+  gasLimit: Uint64Like,
   pubKey: string,
   sequence: Uint64Like,
   accountNumber: Uint64Like,
@@ -367,7 +367,7 @@ export function createTransaction(
   memo: string,
   fee: string,
   denom: string,
-  gasLimit: number,
+  gasLimit: Uint64Like,
   pubKey: string,
   sequence: Uint64Like,
   accountNumber: Uint64Like,

@@ -39,6 +39,24 @@ import type {
   MsgSwapExactAmountIn,
   MsgSwapExactAmountInWithIBCTransfer
 } from '@/gamm/tx/classes.js';
+import { toUint64, type Uint64Like } from '@/transactions/messages/common.js';
+
+const COSMOS_DEC_SCALE_DIGITS = 18;
+const COSMOS_DEC_SCALE = 10n ** BigInt(COSMOS_DEC_SCALE_DIGITS);
+const MAX_SAFE_INTEGER_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+
+/**
+ * Normalize a uint64 `pool_id` without losing precision above `Number.MAX_SAFE_INTEGER`.
+ * Safe uint64 values (0..2^53-1) stay numeric for Go JSON compatibility; larger uint64
+ * values are returned as exact decimal strings rather than silently truncated via parseInt/Number.
+ */
+function normalizePoolId(poolId: unknown): number | string {
+  if (poolId === undefined || poolId === null || poolId === '') {
+    return 0;
+  }
+  const big = toUint64(poolId as Uint64Like, 'poolId');
+  return big <= MAX_SAFE_INTEGER_BIGINT ? Number(big) : big.toString();
+}
 
 /**
  * Type for JSON message objects (matches Cosmos SDK message structure without creator field)
@@ -342,66 +360,80 @@ export function convertMsgSend(
 }
 
 /**
- * Convert Cosmos Dec (scaled integer) to decimal string format for precompile
- * Cosmos SDK uses integers with 18 decimal places of precision (1e18 scale)
- * Precompile expects decimal strings between 0 and 1 (e.g., "0.003" for 0.3%)
- * 
- * @param cosmosDec - The fee as a Cosmos Dec string (e.g., "3000000000000000" for 0.003)
- * @returns The fee as a decimal string (e.g., "0.003")
+ * Convert Cosmos Dec (scaled integer or fixed/scientific decimal string) to a canonical
+ * fixed-point decimal string in `[0, 1)` for precompile JSON without using `parseFloat`
+ * (never emits scientific notation like `"1e-7"` and preserves full 18-decimal precision).
+ *
+ * @param cosmosDec - The fee as a Cosmos Dec string/bigint/number (e.g., `"3000000000000000"` or `"0.003"`)
+ * @returns The fee as a fixed-point decimal string (e.g., `"0.003"`, `"0.0000001"`, `"0"`)
  */
-function cosmosDecToDecimalString(cosmosDec: string | number | bigint): string {
-  if (!cosmosDec || cosmosDec === '0' || cosmosDec === 0 || cosmosDec === 0n) {
+export function cosmosDecToDecimalString(cosmosDec: string | number | bigint): string {
+  if (cosmosDec === undefined || cosmosDec === null || cosmosDec === '' || cosmosDec === '0' || cosmosDec === 0 || cosmosDec === 0n) {
     return '0';
   }
-  
-  // Convert to string and handle bigint
-  const decStr = typeof cosmosDec === 'bigint' ? cosmosDec.toString() : String(cosmosDec);
-  
-  // If it's already a decimal string (contains '.'), validate and return
-  if (decStr.includes('.')) {
-    const num = parseFloat(decStr);
-    if (isNaN(num) || num < 0 || num >= 1) {
-      return '0';
-    }
-    // Return normalized (remove trailing zeros)
-    return num.toString();
-  }
-  
-  // Convert from scaled integer (1e18 scale) to decimal
-  try {
-    const scaledValue = BigInt(decStr);
-    const scale = BigInt(1e18);
-    
-    // If the value is 0, return '0'
-    if (scaledValue === 0n) {
-      return '0';
-    }
-    
-    // If value >= scale, it's >= 1.0, which is invalid for fees
-    if (scaledValue >= scale) {
-      return '0';
-    }
-    
-    // Convert to decimal: format as 18-digit decimal string
-    // Pad the scaled value to 18 digits (representing 18 decimal places)
-    const scaledStr = scaledValue.toString();
-    const paddedStr = scaledStr.padStart(18, '0');
-    
-    // Remove trailing zeros from the decimal part
-    const trimmedDecimal = paddedStr.replace(/0+$/, '');
-    
-    // If all digits were zeros, return '0'
-    if (trimmedDecimal === '') {
-      return '0';
-    }
-    
-    // Format as "0.XXX" where XXX is the trimmed decimal part
-    return `0.${trimmedDecimal}`;
-  } catch (error) {
-    // If conversion fails, return '0'
-    console.warn('Failed to convert Cosmos Dec to decimal string:', cosmosDec, error);
+
+  const raw = (typeof cosmosDec === 'bigint' ? cosmosDec.toString() : String(cosmosDec)).trim();
+  if (!raw || raw.startsWith('-')) {
     return '0';
   }
+  const decStr = raw.startsWith('+') ? raw.slice(1) : raw;
+
+  // Format a fractional digit string (already known to have integer part === 0) to up to 18 decimals.
+  const formatFraction = (fracDigits: string): string => {
+    const truncated = fracDigits.length > COSMOS_DEC_SCALE_DIGITS ? fracDigits.slice(0, COSMOS_DEC_SCALE_DIGITS) : fracDigits;
+    const trimmed = truncated.replace(/0+$/, '');
+    return trimmed === '' ? '0' : `0.${trimmed}`;
+  };
+
+  // Fixed-point decimal string (e.g. "0.0000001", "0.123456789012345678", ".003")
+  const fixedMatch = /^(\d*)\.(\d*)$/.exec(decStr);
+  if (fixedMatch && (fixedMatch[1] !== '' || fixedMatch[2] !== '')) {
+    const intPart = fixedMatch[1] || '0';
+    const fracPart = fixedMatch[2] || '';
+    if (BigInt(intPart) >= 1n) {
+      return '0';
+    }
+    return formatFraction(fracPart);
+  }
+
+  // Scientific notation string (e.g. JS number 0.0000001 -> "1e-7", or "1.25e-10")
+  const sciMatch = /^(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(decStr);
+  if (sciMatch) {
+    const intDigits = sciMatch[1];
+    const fracDigits = sciMatch[2] ?? '';
+    const exp = Number(sciMatch[3]);
+    if (!Number.isSafeInteger(exp)) {
+      return '0';
+    }
+    const allDigits = (intDigits + fracDigits).replace(/^0+/, '');
+    if (!allDigits) {
+      return '0';
+    }
+    // Decimal point position relative to start of `intDigits + fracDigits`:
+    // Before stripping leading zeros: pointPos = intDigits.length + exp.
+    const leadingZeros = (intDigits + fracDigits).length - allDigits.length;
+    const pointPos = intDigits.length - leadingZeros + exp;
+    // Value >= 1 if pointPos > 0 (there is at least one non-zero digit before the decimal point)
+    if (pointPos > 0) {
+      return '0';
+    }
+    const leadingFracZeros = -pointPos;
+    if (leadingFracZeros >= COSMOS_DEC_SCALE_DIGITS) {
+      return '0';
+    }
+    return formatFraction('0'.repeat(leadingFracZeros) + allDigits);
+  }
+
+  // Scaled integer (1e18 scale)
+  if (!/^\d+$/.test(decStr)) {
+    return '0';
+  }
+  const scaledValue = BigInt(decStr);
+  if (scaledValue <= 0n || scaledValue >= COSMOS_DEC_SCALE) {
+    return '0';
+  }
+  const paddedStr = scaledValue.toString().padStart(COSMOS_DEC_SCALE_DIGITS, '0');
+  return formatFraction(paddedStr);
 }
 
 /**
@@ -489,7 +521,7 @@ export function convertMsgJoinPool(
   // Note: sender is automatically set from msg.sender by precompile, so we omit it
   // pool_id must be a number (uint64), not a string
   const poolId = msgObj.pool_id ?? msgObj.poolId;
-  const poolIdNum = typeof poolId === 'string' ? parseInt(poolId, 10) : (typeof poolId === 'number' ? poolId : (typeof poolId === 'bigint' ? Number(poolId) : 0));
+  const poolIdNum = normalizePoolId(poolId);
   
   const tokenInMaxs = (msgObj.token_in_maxs || msgObj.tokenInMaxs || []).map((token: any) => ({
     denom: token.denom || '',
@@ -531,7 +563,7 @@ export function convertMsgExitPool(
   // Note: sender is automatically set from msg.sender by precompile, so we omit it
   // pool_id must be a number (uint64), not a string
   const poolId = msgObj.pool_id ?? msgObj.poolId;
-  const poolIdNum = typeof poolId === 'string' ? parseInt(poolId, 10) : (typeof poolId === 'number' ? poolId : (typeof poolId === 'bigint' ? Number(poolId) : 0));
+  const poolIdNum = normalizePoolId(poolId);
   
   const tokenOutMins = (msgObj.token_out_mins || msgObj.tokenOutMins || []).map((token: any) => ({
     denom: token.denom || '',
@@ -574,7 +606,7 @@ export function convertMsgSwapExactAmountIn(
   const routes = (msgObj.routes || []).map((route: any) => {
     // pool_id must be a number (uint64), not a string
     const poolId = route.pool_id ?? route.poolId;
-    const poolIdNum = typeof poolId === 'string' ? parseInt(poolId, 10) : (typeof poolId === 'number' ? poolId : (typeof poolId === 'bigint' ? Number(poolId) : 0));
+    const poolIdNum = normalizePoolId(poolId);
     
     return {
       pool_id: poolIdNum,
@@ -629,7 +661,7 @@ export function convertMsgSwapExactAmountInWithIBCTransfer(
   const routes = (msgObj.routes || []).map((route: any) => {
     // pool_id must be a number (uint64), not a string
     const poolId = route.pool_id ?? route.poolId;
-    const poolIdNum = typeof poolId === 'string' ? parseInt(poolId, 10) : (typeof poolId === 'number' ? poolId : (typeof poolId === 'bigint' ? Number(poolId) : 0));
+    const poolIdNum = normalizePoolId(poolId);
     
     return {
       pool_id: poolIdNum,

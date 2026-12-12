@@ -137,7 +137,11 @@ export class BaseBitBadgesApi<T extends NumberType> {
         ...apiDetails.appendedHeaders
       }
     });
-    attachScopedApiKey(this.axios, { apiKey: this.apiKey, apiBaseUrl: this.BACKEND_URL });
+    attachScopedApiKey(this.axios, {
+      apiKey: this.apiKey,
+      apiBaseUrl: this.BACKEND_URL,
+      getSecrets: () => [this.apiKey, this.accessToken]
+    });
   }
 
   setAccessToken(token: string) {
@@ -151,7 +155,8 @@ export class BaseBitBadgesApi<T extends NumberType> {
   }
 
   async handleApiError(error: any): Promise<void> {
-    redactErrorHeaders(error, this.apiKey ? [this.apiKey] : undefined);
+    const secrets = [this.apiKey, this.accessToken].filter((s): s is string => Boolean(s));
+    redactErrorHeaders(error, secrets.length > 0 ? secrets : undefined);
     console.error(summarizeApiError(error));
 
     if (error && error.response && error.response.data) {
@@ -195,8 +200,11 @@ export class BaseBitBadgesApi<T extends NumberType> {
   }
 
   assertPositiveCollectionId(collectionId: CollectionId) {
-    const num = Number(collectionId.split('-')[0]);
-    this.assertPositiveInteger(num);
+    const raw = String(collectionId).split('-')[0].trim();
+    if (!/^\d+$/.test(raw)) {
+      throw new Error(`Number is not a valid integer: ${collectionId}`);
+    }
+    this.assertPositiveInteger(raw);
   }
 }
 

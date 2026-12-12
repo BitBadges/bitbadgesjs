@@ -46,12 +46,16 @@ export function hashStruct(primaryType: string, value: Record<string, unknown>, 
  * its transitively-referenced struct types, in the order required by EIP-712
  * (primary first, then references sorted alphabetically by name).
  */
+function getOwnType(types: EIP712Types, name: string): { name: string; type: string }[] | undefined {
+  return Object.hasOwn(types, name) ? types[name] : undefined;
+}
+
 export function encodeType(primaryType: string, types: EIP712Types): string {
   const refs = collectReferencedTypes(primaryType, types);
   refs.delete(primaryType);
   const sortedRefs = Array.from(refs).sort();
   const ordered = [primaryType, ...sortedRefs];
-  return ordered.map((t) => formatType(t, types[t])).join('');
+  return ordered.map((t) => formatType(t, getOwnType(types, t))).join('');
 }
 
 function formatType(name: string, fields: { name: string; type: string }[] | undefined): string {
@@ -63,11 +67,12 @@ function formatType(name: string, fields: { name: string; type: string }[] | und
 
 function collectReferencedTypes(primaryType: string, types: EIP712Types, found: Set<string> = new Set()): Set<string> {
   if (found.has(primaryType)) return found;
-  if (!types[primaryType]) return found;
+  const fields = getOwnType(types, primaryType);
+  if (!fields) return found;
   found.add(primaryType);
-  for (const field of types[primaryType]) {
+  for (const field of fields) {
     const baseType = baseStructType(field.type);
-    if (baseType && types[baseType]) {
+    if (baseType && getOwnType(types, baseType)) {
       collectReferencedTypes(baseType, types, found);
     }
   }
@@ -93,7 +98,10 @@ function baseStructType(type: string): string | null {
 
 function encodeData(primaryType: string, value: Record<string, unknown>, types: EIP712Types): Uint8Array {
   const th = getBytes(keccak256(toUtf8Bytes(encodeType(primaryType, types))));
-  const fields = types[primaryType];
+  const fields = getOwnType(types, primaryType);
+  if (!fields) {
+    throw new Error(`eip712/hash: type '${primaryType}' is missing from the types map`);
+  }
   const encoded: Uint8Array[] = [th];
   for (const field of fields) {
     encoded.push(encodeField(field.type, value[field.name], types));
@@ -121,7 +129,7 @@ function encodeField(type: string, value: unknown, types: EIP712Types): Uint8Arr
     const parts = arr.map((v) => encodeField(elemType, v, types));
     return getBytes(keccak256(concat(parts.length === 0 ? [new Uint8Array(0)] : parts)));
   }
-  if (types[type]) {
+  if (getOwnType(types, type)) {
     return getBytes(keccak256(encodeData(type, (value ?? {}) as Record<string, unknown>, types)));
   }
   // Static primitive: bool, address, intN, uintN, bytesN.

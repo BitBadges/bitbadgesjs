@@ -104,7 +104,7 @@ const createCosmosPayload = (context: LegacyTxContext, cosmosPayload: any | any[
     memo,
     fee.amount,
     fee.denom,
-    parseInt(fee.gas, 10),
+    toUint64(fee.gas, 'fee.gas'),
     sender.pubkey,
     sender.sequence,
     sender.accountNumber,
@@ -315,7 +315,7 @@ const createTransactionPayloadFromTxContext = (
         messages: generatedMsgs,
         cosmosChainId: txContext.chain.cosmosChainId,
         eip155ChainId: eip155,
-        fee: { amount: txContext.fee.amount, denom: txContext.fee.denom, gas: parseInt(txContext.fee.gas, 10) },
+        fee: { amount: txContext.fee.amount, denom: txContext.fee.denom, gas: toUint64(txContext.fee.gas, 'fee.gas') },
         memo: txContext.memo,
         sequence: txContext.sender.sequence,
         accountNumber: txContext.sender.accountNumber

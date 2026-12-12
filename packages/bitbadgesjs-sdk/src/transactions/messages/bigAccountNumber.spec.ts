@@ -161,5 +161,34 @@ describe('BB-34 — account numbers larger than 2^53', () => {
         createTransactionPayload({ ...context, sender: { ...context.sender!, accountNumber: Number(BIG_ACCOUNT) } }, [msgSend().message])
       ).toThrow(/safe integer/);
     });
+
+    it('preserves uint64 fee.gas above Number.MAX_SAFE_INTEGER across signDirect, legacyAmino, and EIP-712 (SDK-M1)', () => {
+      const BIG_GAS = '9007199254740993';
+      const payload = createTransactionPayload(
+        {
+          ...context,
+          fee: { amount: '0', denom: 'ubadge', gas: BIG_GAS }
+        },
+        [msgSend().message]
+      );
+
+      expect(payload.signDirect.authInfo.fee?.gasLimit).toBe(BigInt(BIG_GAS));
+      expect(Buffer.from(payload.legacyAmino.signDocBytes).toString('utf8')).toContain(`"gas":"${BIG_GAS}"`);
+      expect((payload.eip712?.message as any)?.fee?.gas).toBe(BIG_GAS);
+    });
+
+    it('rejects malformed or negative fee.gas instead of silently truncating with parseInt (SDK-M1)', () => {
+      for (const badGas of ['200000abc', '-100', '1.5', '']) {
+        expect(() =>
+          createTransactionPayload(
+            {
+              ...context,
+              fee: { amount: '0', denom: 'ubadge', gas: badGas }
+            },
+            [msgSend().message]
+          )
+        ).toThrow(/unsigned integer/i);
+      }
+    });
   });
 });

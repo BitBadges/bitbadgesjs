@@ -140,12 +140,13 @@ function addTypesToRoot(typeMap: EIP712Types, typeDef: string, types: EIP712Type
   let indexAsDuplicate = 0;
   for (;;) {
     const indexedTypeDef = typeDefWithIndex(typeDef, indexAsDuplicate);
-    const existing = typeMap[indexedTypeDef];
+    const hasExisting = Object.hasOwn(typeMap, indexedTypeDef);
+    const existing = hasExisting ? typeMap[indexedTypeDef] : undefined;
 
     if (existing && typesAreEqual(types, existing)) {
       return indexedTypeDef;
     }
-    if (!existing) {
+    if (!hasExisting) {
       typeMap[indexedTypeDef] = types;
       return indexedTypeDef;
     }

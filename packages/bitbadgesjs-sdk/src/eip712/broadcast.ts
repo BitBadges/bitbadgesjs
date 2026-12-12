@@ -30,7 +30,7 @@ export interface BuildEip712TxRawArgs {
   /** Cosmos sequence at the time of signing. */
   sequence: Uint64Like;
   /** Fee parameters that match what the user signed in the EIP-712 typed-data. */
-  fee: { amount: string; denom: string; gas: number };
+  fee: { amount: string; denom: string; gas: Uint64Like };
   memo?: string;
   /** 65-byte hex signature returned by `eth_signTypedData_v4` / `Signer.signTypedData`. */
   signatureHex: string;

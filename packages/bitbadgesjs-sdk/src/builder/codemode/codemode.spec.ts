@@ -171,6 +171,81 @@ describe('Experimental Local-Only Code Mode — DTS, API Search, Sandboxed VM Ex
       expect(runBitBadgesScript(`return "use import('foo') in docs";`, opts).ok).toBe(true);
     });
 
+    it('blocks SDK-C1 lexer bypass PoCs (postfix ++/--, division, parens, braces, comments, templates, import.meta, export, async)', () => {
+      // Exact SDK-C1 PoC and division/regex disambiguation variants
+      const forbiddenImportPayloads = [
+        `let x = 1; x++ / 1; import('node:fs'); // /`,
+        `let x = 1; x-- / 1; import('node:fs'); // /`,
+        `let a = 4, b = 2; a / b; import('node:fs'); // /`,
+        `(1) / 2; import('node:fs'); // /`,
+        `const o = {} / 1; import('node:fs'); // /`,
+        `const f = function() {} / 1; import('node:fs'); // /`,
+        `if (true) /'/; import('node:fs');`,
+        `if (true) {} /'/; import('node:fs');`,
+        `// line comment\rimport('node:fs');`,
+        `// line comment\u2028import('node:fs');`,
+        `// line comment\u2029import('node:fs');`,
+        `<!-- html comment\nimport('node:fs');`,
+        `/* block comment */ import /* inner */ ('node:fs');`,
+        '`${`${"}"}`}`; import("node:fs");',
+        `import.meta.url`,
+        `import fs from 'node:fs';`,
+        `export const leaked = 1;`,
+        `export default 42;`
+      ];
+      for (const payload of forbiddenImportPayloads) {
+        const res = runBitBadgesScript(payload, opts);
+        expect(res.ok).toBe(false);
+        expect(res.error?.code).toBe('ERR_FORBIDDEN_SYNTAX');
+      }
+
+      // Async syntax variants must be rejected synchronously
+      const forbiddenAsyncPayloads = [
+        `async () => {}`,
+        `return async () => 1;`,
+        `async function run() { return 1; }`,
+        `const fn = async x => x + 1;`,
+        `const obj = { async m() { return 1; } };`,
+        `await 1;`
+      ];
+      for (const payload of forbiddenAsyncPayloads) {
+        const res = runBitBadgesScript(payload, opts);
+        expect(res.ok).toBe(false);
+        expect(res.error?.code).toBe('ERR_ASYNC_NOT_SUPPORTED');
+      }
+
+      // Runtime-isolated globals and dynamic codegen remain blocked
+      expect(runBitBadgesScript(`return process.env;`, opts).ok).toBe(false);
+      expect(runBitBadgesScript(`return new Function('return 1')();`, opts).ok).toBe(false);
+      expect(runBitBadgesScript(`return globalThis.process.env;`, opts).ok).toBe(false);
+
+      // Legitimate postfix ++/-- division and strings containing forbidden words still work
+      const safe = runBitBadgesScript(
+        `let x = 10; const y = x++ / 2; const z = x-- / 2; return { x, y, z, s: "import('x')", t: \`\${"export default 1"}\` };`,
+        opts
+      );
+      expect(safe.ok).toBe(true);
+      expect(safe.result).toEqual({ x: 10, y: 5, z: 5.5, s: "import('x')", t: 'export default 1' });
+    });
+
+    it('prevents guest Promise.reject from triggering host unhandledRejection events', async () => {
+      const unhandled: unknown[] = [];
+      const listener = (reason: unknown) => {
+        unhandled.push(reason);
+      };
+      process.on('unhandledRejection', listener);
+      try {
+        const r1 = runBitBadgesScript(`Promise.reject(new Error('guest-boom')); return 1;`, opts);
+        const r2 = runBitBadgesScript(`new Promise((_, rej) => rej(new Error('guest-boom-2'))); return 2;`, opts);
+        expect(r1.ok).toBe(true);
+        expect(r2.ok).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off('unhandledRejection', listener);
+      }
+    });
+
     it('blocks host-realm RangeError stack-exhaustion escapes and getter DoS bombs on thrown values', () => {
       // Stack-exhaustion attempt trying to catch a host-realm RangeError from rawDispatch entry
       const stackEscape = runBitBadgesScript(
