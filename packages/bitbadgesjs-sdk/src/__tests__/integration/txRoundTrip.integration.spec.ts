@@ -13,8 +13,8 @@
  *     -> buildEIP712TypedData() -> hashTypedData()
  *     -> sign -> buildEip712TxRaw() -> verifyEip712Tx()
  *
- * Respects the 9-decimal `ubadge` production baseline and post-v34 > 2^53
- * `accountNumber` & nanosecond `sequence` nonces.
+ * Respects the 18-decimal `abadge` native denom (10^18, `10000000000abadge` gas price)
+ * and post-v34 > 2^53 `accountNumber` & nanosecond `sequence` nonces.
  */
 
 import type { Message } from '@bufbuild/protobuf';
@@ -47,12 +47,12 @@ const VALIDATOR_BB = 'bbvaloper1xvenxvenxvenxvenxvenxvenxvenxven4t467a';
 const PUBKEY_BYTES = getBytes(TEST_WALLET.signingKey.compressedPublicKey);
 const PUBKEY_BASE64 = Buffer.from(PUBKEY_BYTES).toString('base64');
 
-// Production baseline: 9-decimal ubadge, mainnet bitbadges-1 / EIP-155 50024, post-v34 > 2^53 account number
+// 18-decimal abadge (10000000000abadge/gas), mainnet bitbadges-1 / EIP-155 50024, post-v34 > 2^53 account number
 const COSMOS_CHAIN_ID = 'bitbadges-1';
 const EIP155_CHAIN_ID = 50024;
 const ACCOUNT_NUMBER = 11715262360359940575n;
 const SEQUENCE = 1756500000000000123n;
-const FEE = { amount: '25000000', denom: 'ubadge', gas: 350_000 }; // 0.025 BADGE in 9-decimal ubadge
+const FEE = { amount: '3500000000000000', denom: 'abadge', gas: 350_000 }; // 350k gas @ 10000000000abadge/gas (0.0035 BADGE)
 const MEMO = 'tx-round-trip-integration';
 
 const SAFE_META_URI = 'ipfs://QmYwAPJzv5CZsnAzt8auVZRn5W3dS7n3L2r9mT7g8hK4pQ';
@@ -205,7 +205,7 @@ describe('End-to-end Transaction Round-Trip Integration Pipeline', () => {
             {
               id: 'inv-1',
               payer: kind === 'invoice' ? { kind: 'addresses', addresses: [PEER_BB] } : { kind: 'anyone' },
-              payouts: [{ recipient: SIGNER_BB, denom: 'ubadge', amount: '1000000000' }], // 1 BADGE (9 decimals)
+              payouts: [{ recipient: SIGNER_BB, denom: 'abadge', amount: '1000000000000000000' }], // 1 BADGE (18 decimals)
               startTime: (now + 1000n).toString(),
               endTime: (now + 86_400_000n).toString(),
               ...(kind === 'invoice' ? { requiredPayments: '1' } : {})
@@ -232,7 +232,7 @@ describe('End-to-end Transaction Round-Trip Integration Pipeline', () => {
           value: {
             fromAddress: SIGNER_BB,
             toAddress: PEER_BB,
-            amount: [{ denom: 'ubadge', amount: '1500000000' }]
+            amount: [{ denom: 'abadge', amount: '1500000000000000000' }]
           }
         }
       },
@@ -243,7 +243,7 @@ describe('End-to-end Transaction Round-Trip Integration Pipeline', () => {
           value: {
             delegatorAddress: SIGNER_BB,
             validatorAddress: VALIDATOR_BB,
-            amount: { denom: 'ubadge', amount: '5000000000' }
+            amount: { denom: 'abadge', amount: '5000000000000000000' }
           }
         }
       },
@@ -264,7 +264,7 @@ describe('End-to-end Transaction Round-Trip Integration Pipeline', () => {
           value: {
             sourcePort: 'transfer',
             sourceChannel: 'channel-0',
-            token: { denom: 'ubadge', amount: '1000000000' },
+            token: { denom: 'abadge', amount: '1000000000000000000' },
             sender: SIGNER_BB,
             receiver: 'osmo1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqmcn030',
             timeoutTimestamp: '1900000000000000000',
@@ -285,7 +285,7 @@ describe('End-to-end Transaction Round-Trip Integration Pipeline', () => {
       const msg = new MsgSwapExactAmountIn({
         sender: SIGNER_BB,
         routes: [new SwapAmountInRoute({ poolId: 1n, tokenOutDenom: 'ibc/usdc-denom' })],
-        tokenIn: new Coin({ denom: 'ubadge', amount: '1000000000' }),
+        tokenIn: new Coin({ denom: 'abadge', amount: '1000000000000000000' }),
         tokenOutMinAmount: '500000'
       });
       await runFullProtoPipeline(msg, 'gamm.v1beta1.MsgSwapExactAmountIn');
@@ -297,7 +297,7 @@ describe('End-to-end Transaction Round-Trip Integration Pipeline', () => {
         poolId: 1n,
         shareOutAmount: '1000000000000000000',
         tokenInMaxs: [
-          new Coin({ denom: 'ubadge', amount: '2000000000' }),
+          new Coin({ denom: 'abadge', amount: '2000000000000000000' }),
           new Coin({ denom: 'ibc/usdc-denom', amount: '1000000' })
         ]
       });
@@ -308,7 +308,7 @@ describe('End-to-end Transaction Round-Trip Integration Pipeline', () => {
       const msg = new MsgSendWithAliasRouting({
         fromAddress: SIGNER_BB,
         toAddress: PEER_BB,
-        amount: [new Coin({ denom: 'ubadge', amount: '1000000000' })]
+        amount: [new Coin({ denom: 'abadge', amount: '1000000000000000000' })]
       });
       await runFullProtoPipeline(msg, 'sendmanager.v1.MsgSendWithAliasRouting');
     });

@@ -9,7 +9,7 @@
  *   3. Every top-level command supports `--help` (exit 0 + Usage/help text)
  *   4. Invalid flags, unknown commands, and malformed JSON inputs exit non-zero
  *      with a structured JSON error envelope `{ ok: false, error: { code, message } }`
- *   5. 9-decimal `ubadge` production baseline via `bb amount to-raw` / `to-display`
+ *   5. 18-decimal `abadge` defaults + legacy 9-decimal `ubadge` read compatibility via `bb amount to-raw` / `to-display`
  */
 
 import * as fs from 'node:fs';
@@ -214,22 +214,32 @@ describe('Offline CLI Matrix Integration Suite', () => {
     }
   }, 20_000);
 
-  it('preserves the 9-decimal ubadge baseline in offline amount conversion commands', async () => {
-    const [toRaw, toDisplay] = await Promise.all([
+  it('uses 18-decimal abadge defaults while preserving legacy 9-decimal ubadge read compatibility in offline amount commands', async () => {
+    const [toRawBadge, toDisplayAbadge, toDisplayLegacyUbadge] = await Promise.all([
       runCliAsync(['amount', 'to-raw', '1.5', '--denom', 'BADGE']),
+      runCliAsync(['amount', 'to-display', '1500000000000000000', '--denom', 'abadge']),
       runCliAsync(['amount', 'to-display', '1500000000', '--denom', 'ubadge'])
     ]);
 
-    expect(toRaw.exitCode).toBe(0);
-    const rawEnv = JSON.parse(toRaw.stdout);
+    expect(toRawBadge.exitCode).toBe(0);
+    const rawEnv = JSON.parse(toRawBadge.stdout);
     expect(rawEnv.ok).toBe(true);
-    expect(rawEnv.data.raw).toBe('1500000000');
-    expect(rawEnv.data.decimals).toBe(9);
+    expect(rawEnv.data.denom).toBe('abadge');
+    expect(rawEnv.data.raw).toBe('1500000000000000000');
+    expect(rawEnv.data.decimals).toBe(18);
 
-    expect(toDisplay.exitCode).toBe(0);
-    const dispEnv = JSON.parse(toDisplay.stdout);
-    expect(dispEnv.ok).toBe(true);
-    expect(dispEnv.data.display).toBe('1.500000000');
-    expect(dispEnv.data.decimals).toBe(9);
+    expect(toDisplayAbadge.exitCode).toBe(0);
+    const dispAbadgeEnv = JSON.parse(toDisplayAbadge.stdout);
+    expect(dispAbadgeEnv.ok).toBe(true);
+    expect(dispAbadgeEnv.data.denom).toBe('abadge');
+    expect(dispAbadgeEnv.data.display).toBe('1.500000000000000000');
+    expect(dispAbadgeEnv.data.decimals).toBe(18);
+
+    expect(toDisplayLegacyUbadge.exitCode).toBe(0);
+    const dispUbadgeEnv = JSON.parse(toDisplayLegacyUbadge.stdout);
+    expect(dispUbadgeEnv.ok).toBe(true);
+    expect(dispUbadgeEnv.data.denom).toBe('ubadge');
+    expect(dispUbadgeEnv.data.display).toBe('1.500000000');
+    expect(dispUbadgeEnv.data.decimals).toBe(9);
   }, 20_000);
 });

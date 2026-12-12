@@ -298,7 +298,7 @@ const BUILDER_PARAM_ARBITRARIES: Record<string, fc.Arbitrary<Record<string, unkn
     paymentDenom: arbDenom,
     provider: arbBbAddress,
     serviceId: fc.constantFrom('image-gen', 'llm-tokens', 'compute-v1'),
-    pricePerPack: fc.constantFrom('1000000', '500000000', '1000000000'),
+    pricePerPack: fc.constantFrom('1000000', '1000000000000000000', '25000000000000000000'),
     creditsPerPack: fc.constantFrom('10', '100', '1000'),
     uri: arbSafeUri
   }),
@@ -324,8 +324,8 @@ const arbPaymentRequestV2Params: fc.Arbitrary<PaymentRequestV2Params> = fc
     fc.integer({ min: 1, max: 3 }),
     arbDistinctAddresses(4),
     arbSafeUri,
-    fc.constantFrom('ubadge', 'ibc/usdc-test'),
-    fc.bigInt({ min: 1n, max: 10_000_000_000_000n })
+    fc.constantFrom('abadge', 'ubadge', 'ibc/usdc-test'),
+    fc.bigInt({ min: 1n, max: 100n * 10n ** 18n })
   )
   .map(([kind, payerKind, usePartial, numObligations, addrs, uri, denom, baseAmount]) => {
     const recipient = addrs[0];
