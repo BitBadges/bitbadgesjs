@@ -16,7 +16,7 @@ import { doesCollectionFollowQuestProtocol } from '../quests.js';
 import { doesCollectionFollowBountyProtocol } from '../bounties.js';
 import { doesCollectionFollowCrowdfundProtocol } from '../crowdfunds.js';
 import { doesCollectionFollowAuctionProtocol } from '../auctions.js';
-import { doesCollectionFollowProductProtocol } from '../products.js';
+import { doesCollectionFollowProductCatalogProtocol } from '../products.js';
 
 interface ProtocolCopy {
   title: string;
@@ -137,7 +137,7 @@ export const skillChecks: UxCheck[] = [
       { standard: 'Bounty', check: doesCollectionFollowBountyProtocol as any, key: 'bounty' },
       { standard: 'Crowdfund', check: doesCollectionFollowCrowdfundProtocol as any, key: 'crowdfund' },
       { standard: 'Auction', check: doesCollectionFollowAuctionProtocol as any, key: 'auction' },
-      { standard: 'Products', check: doesCollectionFollowProductProtocol as any, key: 'product_catalog' }
+      { standard: 'Products', check: doesCollectionFollowProductCatalogProtocol as any, key: 'product_catalog' }
     ];
     for (const { standard, check, key } of protocolChecks) {
       if (!standards.includes(standard)) continue;

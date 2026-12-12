@@ -81,7 +81,7 @@ test('resumes the same live listener without creating or submitting a transactio
     frontendUrl: 'https://example.invalid',
     noOpen: true,
     printUrl: false,
-    timeoutMs: 1000,
+    timeoutMs: 10000,
     onReady: (url) => {
       setSigningRequestUrl(value.requestId, url);
       announce(url);

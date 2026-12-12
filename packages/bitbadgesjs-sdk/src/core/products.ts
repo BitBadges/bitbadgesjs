@@ -84,7 +84,7 @@ export const validateProductCatalogCollection = (collection: Readonly<iCollectio
       const ct = criteria.coinTransfers[0];
       if (ct.coins.length !== 1) {
         errors.push(`${prefix}: coinTransfer must have exactly 1 coin`);
-      } else if (ct.coins[0].amount <= 0n) {
+      } else if (BigInt(ct.coins[0].amount) <= 0n) {
         errors.push(`${prefix}: coinTransfer amount must be > 0`);
       }
 
