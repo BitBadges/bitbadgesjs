@@ -105,7 +105,11 @@ export class MsgUniversalUpdateCollection<T extends NumberType>
   }
 
   toProto(): prototokenization.MsgUniversalUpdateCollection {
-    return new prototokenization.MsgUniversalUpdateCollection(this.convert(Stringify));
+    return new prototokenization.MsgUniversalUpdateCollection({
+      ...(this.convert(Stringify) as any),
+      defaultBalances: this.defaultBalances?.toProto(),
+      collectionApprovals: this.collectionApprovals?.map((x) => x.toProto())
+    });
   }
   static fromJson<U extends NumberType>(
     jsonValue: JsonValue,

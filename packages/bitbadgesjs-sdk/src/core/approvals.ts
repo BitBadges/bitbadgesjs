@@ -243,7 +243,10 @@ export class UserOutgoingApproval<T extends NumberType> extends BaseNumberTypeCl
   }
 
   toProto(): prototokenization.UserOutgoingApproval {
-    return new prototokenization.UserOutgoingApproval(this.convert(Stringify) as any);
+    return new prototokenization.UserOutgoingApproval({
+      ...(this.convert(Stringify) as any),
+      approvalCriteria: this.approvalCriteria?.toProto()
+    });
   }
 
   static fromJson<U extends NumberType>(
@@ -370,6 +373,8 @@ export class OutgoingApprovalCriteria<T extends NumberType>
     const converted = this.convert(Stringify) as any;
     return new prototokenization.OutgoingApprovalCriteria({
       ...converted,
+      merkleChallenges: this.merkleChallenges?.map((x) => x.toProto()),
+      ethSignatureChallenges: this.ethSignatureChallenges?.map((x) => x.toProto()),
       evmQueryChallenges: this.evmQueryChallenges?.map((x) => x.toProto())
     });
   }
@@ -1082,7 +1087,10 @@ export class UserIncomingApproval<T extends NumberType> extends BaseNumberTypeCl
   }
 
   toProto(): prototokenization.UserIncomingApproval {
-    return new prototokenization.UserIncomingApproval(this.convert(Stringify) as any);
+    return new prototokenization.UserIncomingApproval({
+      ...(this.convert(Stringify) as any),
+      approvalCriteria: this.approvalCriteria?.toProto()
+    });
   }
 
   static fromJson<U extends NumberType>(
@@ -1208,6 +1216,8 @@ export class IncomingApprovalCriteria<T extends NumberType>
     const converted = this.convert(Stringify) as any;
     return new prototokenization.IncomingApprovalCriteria({
       ...converted,
+      merkleChallenges: this.merkleChallenges?.map((x) => x.toProto()),
+      ethSignatureChallenges: this.ethSignatureChallenges?.map((x) => x.toProto()),
       evmQueryChallenges: this.evmQueryChallenges?.map((x) => x.toProto())
     });
   }
@@ -1344,7 +1354,10 @@ export class CollectionApproval<T extends NumberType> extends BaseNumberTypeClas
   }
 
   toProto(): prototokenization.CollectionApproval {
-    return new prototokenization.CollectionApproval(this.convert(Stringify) as any);
+    return new prototokenization.CollectionApproval({
+      ...(this.convert(Stringify) as any),
+      approvalCriteria: this.approvalCriteria?.toProto()
+    });
   }
 
   static fromJson<U extends NumberType>(
@@ -1780,6 +1793,8 @@ export class ApprovalCriteria<T extends NumberType> extends BaseNumberTypeClass<
     const converted = this.convert(Stringify) as any;
     return new prototokenization.ApprovalCriteria({
       ...converted,
+      merkleChallenges: this.merkleChallenges?.map((x) => x.toProto()),
+      ethSignatureChallenges: this.ethSignatureChallenges?.map((x) => x.toProto()),
       evmQueryChallenges: this.evmQueryChallenges?.map((x) => x.toProto())
     });
   }

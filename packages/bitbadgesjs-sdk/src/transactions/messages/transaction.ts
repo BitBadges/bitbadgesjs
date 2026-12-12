@@ -89,10 +89,10 @@ const UINT_ZERO = '0';
 const DEC_ZERO = '0.000000000000000000';
 
 // Recursively strips fields that gogoproto's `MarshalAminoJSON`
-// omits via `omitempty`: empty strings, `false` bools, empty arrays,
-// `null`, and `undefined`. Empty objects (`{}`) are kept — gogoproto
-// emits the field with a struct value even when all inner fields
-// dropped to zero (e.g. `senderChecks: {}`).
+// omits via `omitempty`: empty strings, `false` bools, `0` numeric/enum
+// defaults, empty arrays, `null`, and `undefined`. Empty objects (`{}`)
+// are kept — gogoproto emits the field with a struct value even when all
+// inner fields dropped to zero (e.g. `senderChecks: {}`).
 //
 // Customtype string fields (`(gogoproto.customtype) = "Uint" | "Int" |
 // "LegacyDec" | …`) are non-`omitempty` on the chain side, so their
@@ -105,7 +105,8 @@ const DEC_ZERO = '0.000000000000000000';
 // Required for EIP-712 typed-data parity. The chain's verifier
 // reconstructs the signDoc by re-amino-marshaling the proto messages
 // via Go's `MarshalAminoJSON`. If the SDK's typed-data tree carries
-// `""` where the chain emits `"0"`, the keccak diverges →
+// `""` where the chain emits `"0"`, or `0` for an unset enum where the
+// chain omits the field via `omitempty`, the keccak diverges →
 // "signature verification failed".
 function pruneAminoEmpties(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -119,7 +120,7 @@ function pruneAminoEmpties(value: unknown): unknown {
         if (UINT_CUSTOMTYPE_FIELDS.has(k)) pv = UINT_ZERO;
         else if (DEC_CUSTOMTYPE_FIELDS.has(k)) pv = DEC_ZERO;
       }
-      if (pv === '' || pv === false || pv === null || pv === undefined) continue;
+      if (pv === '' || pv === false || pv === 0 || pv === null || pv === undefined) continue;
       if (Array.isArray(pv) && pv.length === 0) continue;
       out[k] = pv;
     }

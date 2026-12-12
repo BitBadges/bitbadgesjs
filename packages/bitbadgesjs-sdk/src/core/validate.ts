@@ -8,6 +8,13 @@
  */
 
 import { AddressList } from './addressLists.js';
+import {
+  isValidMLDSA65PublicKeyHex,
+  isValidSignatureAlgorithm,
+  ML_DSA_65_PUBKEY_BYTES,
+  toProtoSignatureAlgorithm
+} from './eth-signature-message.js';
+import { SignatureAlgorithm as ProtoSignatureAlgorithm } from '@/proto/tokenization/challenges_pb.js';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -748,11 +755,51 @@ export function validateApprovalCriteria(approvals: unknown[], path: string, iss
       });
     }
 
-    // Validate claimConfig plugins inside merkleChallenges
+    // Validate leafSigner / leafSignerAlgorithm & claimConfig plugins inside merkleChallenges
+    const isStrictNonZeroEthAddress = (addr: unknown): boolean =>
+      typeof addr === 'string' && /^0x[0-9a-fA-F]{40}$/.test(addr) && !/^0x0{40}$/.test(addr);
+
     if (Array.isArray(criteria.merkleChallenges)) {
       (criteria.merkleChallenges as unknown[]).forEach((mc, mcIdx) => {
         if (!mc || typeof mc !== 'object') return;
         const challenge = mc as Record<string, unknown>;
+        const mcPath = `${approvalPath}.approvalCriteria.merkleChallenges[${mcIdx}]`;
+
+        const rawAlg = challenge.leafSignerAlgorithm;
+        const leafSigner = challenge.leafSigner;
+        if (rawAlg !== undefined && !isValidSignatureAlgorithm(rawAlg)) {
+          issues.push({
+            severity: 'error',
+            message: `Invalid merkleChallenge leafSignerAlgorithm: "${String(rawAlg)}".`,
+            path: `${mcPath}.leafSignerAlgorithm`
+          });
+        } else {
+          const alg = toProtoSignatureAlgorithm(rawAlg);
+          if (alg === ProtoSignatureAlgorithm.ML_DSA_65) {
+            if (typeof leafSigner !== 'string' || !isValidMLDSA65PublicKeyHex(leafSigner)) {
+              issues.push({
+                severity: 'error',
+                message: `merkleChallenge with ML-DSA-65 leafSignerAlgorithm requires a valid non-zero ${ML_DSA_65_PUBKEY_BYTES}-byte hex public key (optional 0x prefix).`,
+                path: `${mcPath}.leafSigner`
+              });
+            }
+          } else if (alg === ProtoSignatureAlgorithm.ETH_SECP256K1) {
+            if (!isStrictNonZeroEthAddress(leafSigner)) {
+              issues.push({
+                severity: 'error',
+                message: 'merkleChallenge with ETH_SECP256K1 leafSignerAlgorithm requires a valid non-zero 0x-prefixed 40-hex Ethereum address.',
+                path: `${mcPath}.leafSigner`
+              });
+            }
+          } else if (typeof leafSigner === 'string' && leafSigner !== '' && !isStrictNonZeroEthAddress(leafSigner)) {
+            issues.push({
+              severity: 'error',
+              message: 'merkleChallenge leafSigner must be a valid non-zero 0x-prefixed 40-hex Ethereum address (or set leafSignerAlgorithm to SIGNATURE_ALGORITHM_ML_DSA_65 for ML-DSA-65 keys).',
+              path: `${mcPath}.leafSigner`
+            });
+          }
+        }
+
         const claimConfig = challenge.claimConfig as Record<string, unknown> | undefined;
         if (!claimConfig) return;
         const plugins = claimConfig.plugins;
@@ -764,7 +811,7 @@ export function validateApprovalCriteria(approvals: unknown[], path: string, iss
           issues.push({
             severity: 'error',
             message: 'Claims require a numUses plugin. Add { pluginId: "numUses", publicParams: { maxUses: N } }.',
-            path: `${approvalPath}.approvalCriteria.merkleChallenges[${mcIdx}].claimConfig.plugins`
+            path: `${mcPath}.claimConfig.plugins`
           });
         }
 
@@ -774,17 +821,53 @@ export function validateApprovalCriteria(approvals: unknown[], path: string, iss
             issues.push({
               severity: 'error',
               message: `numUses maxUses (${p.publicParams.maxUses}) exceeds 50,000 limit.`,
-              path: `${approvalPath}.approvalCriteria.merkleChallenges[${mcIdx}].claimConfig.plugins[numUses].maxUses`
+              path: `${mcPath}.claimConfig.plugins[numUses].maxUses`
             });
           }
           if (p?.pluginId === 'codes' && p?.publicParams?.numCodes > 50000) {
             issues.push({
               severity: 'error',
               message: `codes numCodes (${p.publicParams.numCodes}) exceeds 50,000 limit.`,
-              path: `${approvalPath}.approvalCriteria.merkleChallenges[${mcIdx}].claimConfig.plugins[codes].numCodes`
+              path: `${mcPath}.claimConfig.plugins[codes].numCodes`
             });
           }
         });
+      });
+    }
+
+    // Validate signer / algorithm inside ethSignatureChallenges
+    if (Array.isArray(criteria.ethSignatureChallenges)) {
+      (criteria.ethSignatureChallenges as unknown[]).forEach((ec, ecIdx) => {
+        if (!ec || typeof ec !== 'object') return;
+        const challenge = ec as Record<string, unknown>;
+        const ecPath = `${approvalPath}.approvalCriteria.ethSignatureChallenges[${ecIdx}]`;
+
+        const rawAlg = challenge.algorithm;
+        const signer = challenge.signer;
+        if (rawAlg !== undefined && !isValidSignatureAlgorithm(rawAlg)) {
+          issues.push({
+            severity: 'error',
+            message: `Invalid ethSignatureChallenge algorithm: "${String(rawAlg)}".`,
+            path: `${ecPath}.algorithm`
+          });
+        } else {
+          const alg = toProtoSignatureAlgorithm(rawAlg);
+          if (alg === ProtoSignatureAlgorithm.ML_DSA_65) {
+            if (typeof signer !== 'string' || !isValidMLDSA65PublicKeyHex(signer)) {
+              issues.push({
+                severity: 'error',
+                message: `ethSignatureChallenge with ML-DSA-65 algorithm requires a valid non-zero ${ML_DSA_65_PUBKEY_BYTES}-byte hex public key (optional 0x prefix).`,
+                path: `${ecPath}.signer`
+              });
+            }
+          } else if (!isStrictNonZeroEthAddress(signer)) {
+            issues.push({
+              severity: 'error',
+              message: 'ethSignatureChallenge signer must be a valid non-zero 0x-prefixed 40-hex Ethereum address (or set algorithm to SIGNATURE_ALGORITHM_ML_DSA_65 for ML-DSA-65 keys).',
+              path: `${ecPath}.signer`
+            });
+          }
+        }
       });
     }
 
