@@ -24,47 +24,105 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createServer, getBuilderPackageVersion } from './server.js';
 import { MCP_TOOLSET_NAMES } from './tools/registry.js';
 
+export const DEFAULT_BUILDER_TOOLSETS = 'core';
+
 export function formatBuilderHelp(version: string = getBuilderPackageVersion()): string {
   return [
     `bitbadges-builder v${version} — BitBadges Builder MCP stdio server`,
     '',
     'Usage:',
-    '  bitbadges-builder            Start the MCP server over stdio',
-    '  bitbadges-builder --version  Print package version and exit',
-    '  bitbadges-builder --help     Show this help message and exit',
+    '  bitbadges-builder                    Start the MCP server over stdio (default toolset: core)',
+    '  bitbadges-builder --toolsets <list>  Start with specific toolsets (e.g. core, query,validate, or all)',
+    '  bitbadges-builder --version          Print package version and exit',
+    '  bitbadges-builder --help             Show this help message and exit',
     '',
     'Options:',
+    `  --toolsets <list>            Comma-separated toolsets for tools/list (default: ${DEFAULT_BUILDER_TOOLSETS}; use "all" or "*" for all tools)`,
     '  -v, --version                Print package version and exit',
     '  -h, --help                   Show this help message and exit',
     '',
     'Environment Variables:',
-    `  BITBADGES_MCP_TOOLSETS       Optional comma-separated toolset filter for tools/list`,
-    `                               (default: unset = all tools). Available toolsets:`,
-    `                               ${MCP_TOOLSET_NAMES.join(', ')}`,
+    `  BITBADGES_MCP_TOOLSETS       Comma-separated toolset filter for tools/list when --toolsets is omitted`,
+    `                               (default: ${DEFAULT_BUILDER_TOOLSETS}; set to "all" or "*" to expose all tools).`,
+    `                               Available toolsets: ${MCP_TOOLSET_NAMES.join(', ')}`,
     '  BITBADGES_API_KEY            API key for query / simulation tools',
     '  BITBADGES_API_URL            Optional custom indexer API base URL',
     ''
   ].join('\n');
 }
 
-export function handleBuilderCliArgs(args: readonly string[], entryFile?: string): { exit: boolean; stdout?: string } {
+export interface BuilderCliArgsResult {
+  exit: boolean;
+  exitCode?: number;
+  stdout?: string;
+  stderr?: string;
+  toolsets?: string;
+}
+
+export function handleBuilderCliArgs(args: readonly string[], entryFile?: string): BuilderCliArgsResult {
   if (args.includes('--version') || args.includes('-v')) {
     return { exit: true, stdout: getBuilderPackageVersion(entryFile) + '\n' };
   }
   if (args.includes('--help') || args.includes('-h')) {
     return { exit: true, stdout: formatBuilderHelp(getBuilderPackageVersion(entryFile)) };
   }
-  return { exit: false };
+
+  let toolsets: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--toolsets') {
+      const next = args[i + 1];
+      if (next === undefined || next.trim().length === 0 || next.startsWith('-')) {
+        return {
+          exit: true,
+          exitCode: 1,
+          stderr: 'Missing value for --toolsets. Pass a comma-separated list such as --toolsets core or --toolsets all.\n'
+        };
+      }
+      toolsets = next.trim();
+      i++;
+    } else if (arg.startsWith('--toolsets=')) {
+      const val = arg.slice('--toolsets='.length).trim();
+      if (val.length === 0) {
+        return {
+          exit: true,
+          exitCode: 1,
+          stderr: 'Missing value for --toolsets. Pass a comma-separated list such as --toolsets=core or --toolsets=all.\n'
+        };
+      }
+      toolsets = val;
+    }
+  }
+
+  return toolsets !== undefined ? { exit: false, toolsets } : { exit: false };
+}
+
+/**
+ * Resolve effective toolsets for the `bitbadges-builder` stdio MCP server binary.
+ * Precedence: CLI `--toolsets` > `BITBADGES_MCP_TOOLSETS` env var > `'core'` default.
+ */
+export function resolveBuilderToolsets(
+  cliToolsets?: string,
+  envToolsets: string | undefined = process.env.BITBADGES_MCP_TOOLSETS
+): string {
+  if (cliToolsets !== undefined && cliToolsets.trim().length > 0) {
+    return cliToolsets.trim();
+  }
+  if (envToolsets !== undefined && envToolsets.trim().length > 0) {
+    return envToolsets.trim();
+  }
+  return DEFAULT_BUILDER_TOOLSETS;
 }
 
 async function main() {
   const handled = handleBuilderCliArgs(process.argv.slice(2), process.argv[1]);
   if (handled.exit) {
     if (handled.stdout) process.stdout.write(handled.stdout);
-    process.exit(0);
+    if (handled.stderr) process.stderr.write(handled.stderr);
+    process.exit(handled.exitCode ?? 0);
   }
 
-  const server = createServer();
+  const server = createServer({ toolsets: resolveBuilderToolsets(handled.toolsets) });
   const transport = new StdioServerTransport();
 
   await server.connect(transport);

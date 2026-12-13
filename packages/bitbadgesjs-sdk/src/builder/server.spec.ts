@@ -20,8 +20,20 @@ import {
   inferToolAnnotations,
   getWorkflowPrompts
 } from './server.js';
-import { handleBuilderCliArgs } from './index.js';
-import { listTools, callTool, toolRegistry, getToolToolsets, MCP_TOOLSET_NAMES, isToolRemoteSafe } from './tools/registry.js';
+import {
+  DEFAULT_BUILDER_TOOLSETS,
+  handleBuilderCliArgs,
+  resolveBuilderToolsets
+} from './index.js';
+import {
+  CORE_TOOL_NAMES,
+  listTools,
+  callTool,
+  toolRegistry,
+  getToolToolsets,
+  MCP_TOOLSET_NAMES,
+  isToolRemoteSafe
+} from './tools/registry.js';
 
 const MODEL_ENV_VARS = [
   'ANTHROPIC_API_KEY',
@@ -123,9 +135,16 @@ describe('MCP server ergonomics (BB-313)', () => {
     const help = handleBuilderCliArgs(['--help']);
     expect(help.exit).toBe(true);
     expect(help.stdout).toContain('bitbadges-builder');
+    expect(help.stdout).toContain('--toolsets <list>');
     expect(help.stdout).toContain('BITBADGES_MCP_TOOLSETS');
+    expect(help.stdout).toContain('default: core');
+    expect(help.stdout).toContain('"all"');
     expect(handleBuilderCliArgs(['-h']).exit).toBe(true);
     expect(handleBuilderCliArgs([])).toEqual({ exit: false });
+    expect(handleBuilderCliArgs(['--toolsets', 'all'])).toEqual({ exit: false, toolsets: 'all' });
+    expect(handleBuilderCliArgs(['--toolsets=query,validate'])).toEqual({ exit: false, toolsets: 'query,validate' });
+    expect(handleBuilderCliArgs(['--toolsets'])).toMatchObject({ exit: true, exitCode: 1 });
+    expect(handleBuilderCliArgs(['--toolsets='])).toMatchObject({ exit: true, exitCode: 1 });
 
     const entry = join(__dirname, 'index.ts');
     const verRun = spawnSync('bun', [entry, '--version'], { encoding: 'utf-8', timeout: 10_000 });
@@ -135,6 +154,9 @@ describe('MCP server ergonomics (BB-313)', () => {
     const helpRun = spawnSync('bun', [entry, '--help'], { encoding: 'utf-8', timeout: 10_000 });
     expect(helpRun.status).toBe(0);
     expect(helpRun.stdout).toContain('BITBADGES_MCP_TOOLSETS');
+    expect(helpRun.stdout).toContain('--toolsets <list>');
+    expect(helpRun.stdout).toContain('default: core');
+    expect(helpRun.stdout).toContain('"all"');
   });
 
   it('validate_address returns isError: false for invalid addresses', async () => {
@@ -173,6 +195,97 @@ describe('MCP server ergonomics (BB-313)', () => {
       expect(queryAndValidate.map((t) => t.name)).toContain('query_collection');
       expect(queryAndValidate.map((t) => t.name)).toContain('validate_transaction');
       expect(queryAndValidate.map((t) => t.name)).not.toContain('set_standards');
+
+      // Lean `core` toolset (BB-405) returns ~16 high-leverage tools, all remoteSafe
+      process.env.BITBADGES_MCP_TOOLSETS = 'core';
+      const coreTools = listTools();
+      expect(MCP_TOOLSET_NAMES).toContain('core');
+      expect(coreTools.length).toBe(CORE_TOOL_NAMES.size);
+      expect(coreTools.length).toBeGreaterThanOrEqual(14);
+      expect(coreTools.length).toBeLessThanOrEqual(16);
+      expect(coreTools.length).toBeLessThan(all.length);
+      for (const name of CORE_TOOL_NAMES) {
+        expect(name in toolRegistry).toBe(true);
+        expect(isToolRemoteSafe(name)).toBe(true);
+        expect(getToolToolsets(name)).toContain('core');
+      }
+      expect(coreTools.map((t) => t.name)).toEqual(
+        expect.arrayContaining([
+          'compile_spec',
+          'diff_compile_spec',
+          'explain_collection',
+          'review_collection',
+          'simulate_transaction',
+          'query_collection',
+          'query_balance',
+          'search',
+          'convert_address',
+          'get_standards',
+          'validate_transaction',
+          'get_review_url'
+        ])
+      );
+
+      // Explicit `all` and `*` restore the full registry
+      process.env.BITBADGES_MCP_TOOLSETS = 'all';
+      expect(listTools().length).toBe(all.length);
+      process.env.BITBADGES_MCP_TOOLSETS = '*';
+      expect(listTools().length).toBe(all.length);
+    } finally {
+      if (saved === undefined) delete process.env.BITBADGES_MCP_TOOLSETS;
+      else process.env.BITBADGES_MCP_TOOLSETS = saved;
+    }
+  });
+
+  it('defaults bitbadges-builder stdio server to lean core toolset while keeping callTool able to execute any registered tool (BB-405)', async () => {
+    const saved = process.env.BITBADGES_MCP_TOOLSETS;
+    try {
+      delete process.env.BITBADGES_MCP_TOOLSETS;
+
+      // Default resolution: unset CLI flag + unset env var -> 'core'
+      expect(DEFAULT_BUILDER_TOOLSETS).toBe('core');
+      expect(resolveBuilderToolsets(undefined, undefined)).toBe('core');
+      expect(resolveBuilderToolsets(undefined, '')).toBe('core');
+      expect(resolveBuilderToolsets(undefined, 'all')).toBe('all');
+      expect(resolveBuilderToolsets(undefined, '*')).toBe('*');
+      expect(resolveBuilderToolsets('all', 'core')).toBe('all');
+      expect(resolveBuilderToolsets('query,docs', 'all')).toBe('query,docs');
+
+      // Server configured via the binary's default toolset resolution exposes only `core` in tools/list
+      const defaultHandled = handleBuilderCliArgs([]);
+      const defaultServer = createServer({ toolsets: resolveBuilderToolsets(defaultHandled.toolsets) });
+      const client = new Client({ name: 'core-default-test', version: '1.0.0' });
+      const [cTransport, sTransport] = InMemoryTransport.createLinkedPair();
+      await defaultServer.connect(sTransport);
+      await client.connect(cTransport);
+      try {
+        const listed = (await client.listTools()).tools;
+        expect(listed.length).toBe(CORE_TOOL_NAMES.size);
+        expect(listed.map((t) => t.name).sort()).toEqual([...CORE_TOOL_NAMES].sort());
+
+        // Non-core registered tools remain callable via callTool even when filtered out of tools/list
+        expect(CORE_TOOL_NAMES.has('get_current_timestamp')).toBe(false);
+        const nonCoreRes = await client.callTool({ name: 'get_current_timestamp', arguments: {} });
+        expect(nonCoreRes.isError).toBeFalsy();
+      } finally {
+        await client.close();
+        await defaultServer.close();
+      }
+
+      // Opting into `--toolsets all` exposes the entire registry
+      const allHandled = handleBuilderCliArgs(['--toolsets', 'all']);
+      const allServer = createServer({ toolsets: resolveBuilderToolsets(allHandled.toolsets) });
+      const allClient = new Client({ name: 'all-opt-in-test', version: '1.0.0' });
+      const [allCTransport, allSTransport] = InMemoryTransport.createLinkedPair();
+      await allServer.connect(allSTransport);
+      await allClient.connect(allCTransport);
+      try {
+        const allListed = (await allClient.listTools()).tools;
+        expect(allListed.length).toBe(Object.keys(toolRegistry).length);
+      } finally {
+        await allClient.close();
+        await allServer.close();
+      }
     } finally {
       if (saved === undefined) delete process.env.BITBADGES_MCP_TOOLSETS;
       else process.env.BITBADGES_MCP_TOOLSETS = saved;

@@ -590,6 +590,7 @@ export function getCapabilityCatalog(id?: string) {
 }
 
 export const MCP_TOOLSET_NAMES = [
+  'core',
   'build',
   'session',
   'query',
@@ -601,6 +602,30 @@ export const MCP_TOOLSET_NAMES = [
 ] as const;
 
 export type McpToolsetName = (typeof MCP_TOOLSET_NAMES)[number];
+
+/**
+ * Lean high-leverage `core` toolset mirroring `mcp.bitbadges.io`'s default profile.
+ * Covers the full build -> validate/review/explain/simulate -> query -> docs -> signing handoff
+ * workflow in 16 stateless, `remoteSafe` tools instead of dumping the full 170+ tool catalog.
+ */
+export const CORE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'compile_spec',
+  'diff_compile_spec',
+  'decompile_collection',
+  'validate_transaction',
+  'review_collection',
+  'explain_collection',
+  'simulate_transaction',
+  'simulate_transaction_diff',
+  'query_collection',
+  'query_balance',
+  'search',
+  'convert_address',
+  'get_standards',
+  'fetch_docs',
+  'search_knowledge_base',
+  'get_review_url'
+]);
 
 const SESSION_TOOL_NAMES = new Set([
   'list_presets',
@@ -700,6 +725,7 @@ export function getToolToolsets(name: string): McpToolsetName[] {
   if (name.startsWith('build_') || name.startsWith('generate_') || name === 'compile_spec' || name === 'diff_compile_spec') {
     sets.add('build');
   }
+  if (CORE_TOOL_NAMES.has(name)) sets.add('core');
   if (QUERY_TOOL_NAMES.has(name)) sets.add('query');
   if (VALIDATE_TOOL_NAMES.has(name)) sets.add('validate');
   if (DOCS_TOOL_NAMES.has(name)) sets.add('docs');

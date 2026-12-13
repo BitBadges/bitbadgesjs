@@ -16,6 +16,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer, getWorkflowPrompts, LOCAL_ONLY_MCP_TOOLS } from '@/builder/server.js';
+import { CORE_TOOL_NAMES, toolRegistry } from '@/builder/tools/registry.js';
 import { encodeMsgFromJson } from '@/transactions/messages/fromJson.js';
 
 const SDK_ROOT = path.resolve(__dirname, '../../..');
@@ -345,10 +346,17 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
     const command = useDist ? 'node' : 'bun';
     const args = useDist ? [DIST_BUILDER_ENTRY] : [SRC_BUILDER_ENTRY];
 
+    const cleanEnv: Record<string, string> = Object.fromEntries(
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string' && entry[0] !== 'BITBADGES_MCP_TOOLSETS'
+      )
+    );
+
     const transport = new StdioClientTransport({
       command,
       args,
       cwd: SDK_ROOT,
+      env: cleanEnv,
       stderr: 'pipe'
     });
     const client = new Client({ name: 'mcp-stdio-integration-test', version: '1.0.0' });
@@ -357,8 +365,10 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
     try {
       expect(client.getServerVersion()?.name).toBe('bitbadges-builder');
 
+      // Default bitbadges-builder launch exposes the lean `core` toolset (not all 170+ tools)
       const { tools } = await client.listTools();
-      expect(tools.length).toBeGreaterThan(30);
+      expect(tools.length).toBe(CORE_TOOL_NAMES.size);
+      expect(tools.map((t) => t.name).sort()).toEqual([...CORE_TOOL_NAMES].sort());
 
       const { resources } = await client.listResources();
       expect(resources.length).toBeGreaterThan(5);
@@ -370,7 +380,7 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
       const buildPrompt = await client.getPrompt({ name: 'build', arguments: { goal: 'create a vault' } });
       expect(buildPrompt.messages.length).toBeGreaterThan(0);
 
-      // Verify 9-decimal ubadge baseline through real stdio tool call
+      // Non-core registered tools remain directly callable via callTool over real stdio
       const badgeInfo = await client.callTool({
         name: 'lookup_token_info',
         arguments: { query: 'BADGE' }
@@ -388,6 +398,23 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
       expect(bad.isError).toBe(true);
     } finally {
       await client.close();
+    }
+
+    // Opting in via `--toolsets all` over real stdio exposes the entire registry
+    const allTransport = new StdioClientTransport({
+      command,
+      args: [...args, '--toolsets', 'all'],
+      cwd: SDK_ROOT,
+      env: cleanEnv,
+      stderr: 'pipe'
+    });
+    const allClient = new Client({ name: 'mcp-stdio-all-test', version: '1.0.0' });
+    await allClient.connect(allTransport);
+    try {
+      const { tools: allTools } = await allClient.listTools();
+      expect(allTools.length).toBe(Object.keys(toolRegistry).length);
+    } finally {
+      await allClient.close();
     }
   }, 30_000);
 });
