@@ -8,9 +8,9 @@ describe('evaluation workflow policy', () => {
     const workflow = parse(readFileSync(resolve(root, '.github/workflows/agent-lifecycle.yml'), 'utf8'));
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
   });
-  it('runs golden evaluations only by explicit dispatch', () => {
+  it('runs golden evaluations only on weekly schedule or explicit dispatch', () => {
     const workflow = parse(readFileSync(resolve(root, '.github/workflows/agent-evals.yml'), 'utf8'));
-    expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
+    expect(Object.keys(workflow.on).sort()).toEqual(['schedule', 'workflow_dispatch']);
     expect(JSON.stringify(workflow)).toContain('test:agent-golden');
   });
   it('does not execute evaluation suites in normal PR checks', () => {
