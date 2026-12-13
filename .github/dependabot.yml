@@ -17,6 +17,10 @@ updates:
           - "patch"
     commit-message:
       prefix: "chore(deps)"
+    ignore:
+      - dependency-name: "@bufbuild/protoc-gen-es"
+        versions:
+          - ">=2.0.0"
 
   - package-ecosystem: "github-actions"
     directory: "/"
