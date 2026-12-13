@@ -106,7 +106,7 @@ jobs:
           git status --short
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v8
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           commit-message: "chore: update hosted OpenAPI spec for LLMs"
@@ -121,6 +121,11 @@ jobs:
             - `packages/bitbadgesjs-sdk/openapi-hosted/openapi.yaml`
           branch: update-openapi-hosted
           delete-branch: true
-          # Only commit the files we explicitly staged
-          author: GitHub Actions <action@github.com>
-          committer: GitHub Actions <action@github.com>
+          # Only commit the hosted spec files.
+          add-paths: |
+            packages/bitbadgesjs-sdk/openapi-hosted/openapi.json
+            packages/bitbadgesjs-sdk/openapi-hosted/openapi.yaml
+            packages/bitbadgesjs-sdk/openapi-hosted/README.md
+          # Default branches require signed commits (BB-445). With GITHUB_TOKEN this
+          # commits through the GitHub API as github-actions[bot], signed by GitHub.
+          sign-commits: true
