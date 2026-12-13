@@ -583,6 +583,25 @@
         "maxClaims": {
           "type": "number"
         },
+        "merkleRoot": {
+          "type": "string",
+          "description": "Precomputed 64-char SHA-256 hex Merkle root for the quest claim challenge. Provide either merkleRoot or claimCodes (not both); omitting both fails validation."
+        },
+        "expectedProofLength": {
+          "type": "number",
+          "description": "Expected Merkle proof depth (integer 0-20) when supplying merkleRoot directly. Defaults to 0."
+        },
+        "claimCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Plaintext claim codes used to compute a SHA-256 Merkle root and expectedProofLength automatically (matches bitbadgeschain CheckMerklePath). Provide either claimCodes or merkleRoot (not both)."
+        },
+        "leafSigner": {
+          "type": "string",
+          "description": "Optional non-zero 0x-prefixed Ethereum address that must sign each claim leaf to prevent mempool front-running."
+        },
         "uri": {
           "type": "string",
           "description": "Pre-hosted collection metadata URI. If provided, name/image/description are ignored."

@@ -106,7 +106,11 @@
     "uri": "https://example.com/metadata.json",
     "reward": 1,
     "denom": "BADGE",
-    "maxClaims": 2
+    "maxClaims": 2,
+    "claimCodes": [
+      "quest-example-code-1",
+      "quest-example-code-2"
+    ]
   },
   "smart-token": {
     "uri": "https://example.com/metadata.json",
