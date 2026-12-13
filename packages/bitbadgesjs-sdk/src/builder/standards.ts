@@ -187,7 +187,10 @@ const lifecycle: Record<string, Lifecycle> = {
   },
   quests: {
     summary: 'Claim and reward approval configuration.',
-    constraints: ['External task completion requires its configured verification source.'],
+    constraints: [
+      'External task completion requires its configured verification source.',
+      'build_quests requires either merkleRoot (64-char SHA-256 hex) or non-empty claimCodes because chain CheckTx rejects empty merkle challenge roots (code 1527).'
+    ],
     unsupported: ['Automatic verification of arbitrary off-chain tasks.']
   },
   'address-list': {

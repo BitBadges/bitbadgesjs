@@ -761,9 +761,34 @@ export function validateApprovalCriteria(approvals: unknown[], path: string, iss
 
     if (Array.isArray(criteria.merkleChallenges)) {
       (criteria.merkleChallenges as unknown[]).forEach((mc, mcIdx) => {
-        if (!mc || typeof mc !== 'object') return;
-        const challenge = mc as Record<string, unknown>;
         const mcPath = `${approvalPath}.approvalCriteria.merkleChallenges[${mcIdx}]`;
+        if (!mc || typeof mc !== 'object') {
+          issues.push({
+            severity: 'error',
+            message: `merkleChallenge at index ${mcIdx} is null or invalid. Chain CheckTx rejects nil merkle challenges (code 1527).`,
+            path: mcPath
+          });
+          return;
+        }
+        const challenge = mc as Record<string, unknown>;
+        const claimConfig = challenge.claimConfig as Record<string, unknown> | undefined;
+        const hasResolvableClaimConfig = Boolean(
+          claimConfig &&
+            typeof claimConfig === 'object' &&
+            Array.isArray(claimConfig.plugins) &&
+            claimConfig.plugins.length > 0
+        );
+
+        // Chain CheckTx (`ValidateMerkleChallenges`) rejects empty merkle challenge roots (code 1527).
+        // Skip only when synthetic frontend `claimConfig` plugins are present to generate the tree.
+        const root = challenge.root;
+        if (!hasResolvableClaimConfig && (typeof root !== 'string' || root.trim() === '')) {
+          issues.push({
+            severity: 'error',
+            message: `merkleChallenge at index ${mcIdx} has an empty root. Chain CheckTx rejects empty merkle challenge roots (code 1527). Supply a non-empty SHA-256 hex root (or configure claimConfig plugins for frontend resolution).`,
+            path: `${mcPath}.root`
+          });
+        }
 
         const rawAlg = challenge.leafSignerAlgorithm;
         const leafSigner = challenge.leafSigner;
@@ -800,7 +825,6 @@ export function validateApprovalCriteria(approvals: unknown[], path: string, iss
           }
         }
 
-        const claimConfig = challenge.claimConfig as Record<string, unknown> | undefined;
         if (!claimConfig) return;
         const plugins = claimConfig.plugins;
         if (!Array.isArray(plugins)) return;

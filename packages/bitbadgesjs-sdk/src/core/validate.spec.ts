@@ -487,11 +487,87 @@ describe('validateApprovalCriteria', () => {
   it('flags more than 1 merkleChallenge', () => {
     const issues: ValidationIssue[] = [];
     validateApprovalCriteria(
-      [{ approvalCriteria: { merkleChallenges: [{}, {}] } }],
+      [{ approvalCriteria: { merkleChallenges: [{ root: 'a'.repeat(64) }, { root: 'b'.repeat(64) }] } }],
       'approvals',
       issues
     );
     expect(issues.some((i) => i.message.includes('at most 1 merkleChallenge'))).toBe(true);
+  });
+
+  it('flags empty or missing merkleChallenge root when no claimConfig plugins are present (BB-460 CheckTx parity)', () => {
+    const emptyRootIssues: ValidationIssue[] = [];
+    validateApprovalCriteria(
+      [
+        {
+          approvalCriteria: {
+            merkleChallenges: [{ root: '', expectedProofLength: '0', maxUsesPerLeaf: '1', useCreatorAddressAsLeaf: false }]
+          }
+        }
+      ],
+      'approvals',
+      emptyRootIssues
+    );
+    expect(
+      emptyRootIssues.some(
+        (i) => i.severity === 'error' && i.path === 'approvals[0].approvalCriteria.merkleChallenges[0].root' && /empty root/i.test(i.message)
+      )
+    ).toBe(true);
+
+    const missingRootIssues: ValidationIssue[] = [];
+    validateApprovalCriteria(
+      [{ approvalCriteria: { merkleChallenges: [{ expectedProofLength: '0' }] } }],
+      'approvals',
+      missingRootIssues
+    );
+    expect(
+      missingRootIssues.some((i) => i.severity === 'error' && i.path === 'approvals[0].approvalCriteria.merkleChallenges[0].root')
+    ).toBe(true);
+
+    const emptyClaimConfigIssues: ValidationIssue[] = [];
+    validateApprovalCriteria(
+      [{ approvalCriteria: { merkleChallenges: [{ root: '', claimConfig: { plugins: [] } }] } }],
+      'approvals',
+      emptyClaimConfigIssues
+    );
+    expect(
+      emptyClaimConfigIssues.some((i) => i.severity === 'error' && i.path === 'approvals[0].approvalCriteria.merkleChallenges[0].root')
+    ).toBe(true);
+  });
+
+  it('accepts non-empty merkleChallenge root and frontend claimConfig with plugins', () => {
+    const nonEmptyRootIssues: ValidationIssue[] = [];
+    validateApprovalCriteria(
+      [
+        {
+          approvalCriteria: {
+            merkleChallenges: [{ root: 'a'.repeat(64), expectedProofLength: '1', maxUsesPerLeaf: '1', useCreatorAddressAsLeaf: false }]
+          }
+        }
+      ],
+      'approvals',
+      nonEmptyRootIssues
+    );
+    expect(nonEmptyRootIssues.filter((i) => i.severity === 'error')).toHaveLength(0);
+
+    const claimConfigIssues: ValidationIssue[] = [];
+    validateApprovalCriteria(
+      [
+        {
+          approvalCriteria: {
+            merkleChallenges: [
+              {
+                root: '',
+                expectedProofLength: '0',
+                claimConfig: { plugins: [{ pluginId: 'numUses', publicParams: { maxUses: 10 } }] }
+              }
+            ]
+          }
+        }
+      ],
+      'approvals',
+      claimConfigIssues
+    );
+    expect(claimConfigIssues.some((i) => i.path?.endsWith('.root'))).toBe(false);
   });
 
   it('flags missing numUses plugin in claim', () => {

@@ -2,6 +2,7 @@
  * Quests builder — creates a MsgUniversalUpdateCollection for quest reward tokens.
  * @module core/builders/quests
  */
+import { concat, getBytes, hexlify, sha256, toUtf8Bytes, type BytesLike } from 'ethers';
 import { parseBuilderInput } from './input-schemas.js';
 import {
   FOREVER,
@@ -17,10 +18,140 @@ import {
   approvalMetadata
 } from './shared.js';
 
+const MAX_MERKLE_PROOF_LENGTH = 20;
+const FILL_DEFAULT_HASH_BYTES = getBytes(`0x${'00'.repeat(32)}`);
+const HEX_64_RE = /^[0-9a-f]{64}$/;
+const STRICT_ETH_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
+const ZERO_ETH_ADDR_RE = /^0x0{40}$/;
+
+function sha256Bytes(data: BytesLike): Uint8Array {
+  return getBytes(sha256(data));
+}
+
+/**
+ * Compute a SHA-256 Merkle root and proof depth matching bitbadgeschain's
+ * `CheckMerklePath` and `merkletreejs` with `fillDefaultHash: '00'.repeat(32)`.
+ */
+function computeQuestMerkleRoot(claimCodes: string[]): { root: string; expectedProofLength: number } {
+  let layer: Uint8Array[] = claimCodes.map((code) => sha256Bytes(toUtf8Bytes(code)));
+  let targetSize = 1;
+  while (targetSize < layer.length) {
+    targetSize *= 2;
+  }
+  while (layer.length < targetSize) {
+    layer.push(FILL_DEFAULT_HASH_BYTES);
+  }
+
+  let depth = 0;
+  while (layer.length > 1) {
+    const next: Uint8Array[] = [];
+    for (let i = 0; i < layer.length; i += 2) {
+      next.push(sha256Bytes(concat([layer[i], layer[i + 1]])));
+    }
+    layer = next;
+    depth++;
+  }
+
+  if (depth > MAX_MERKLE_PROOF_LENGTH) {
+    throw new Error(
+      `Invalid quests input: computed Merkle proof length (${depth}) exceeds chain maximum (${MAX_MERKLE_PROOF_LENGTH}).`
+    );
+  }
+
+  return {
+    root: hexlify(layer[0]).slice(2),
+    expectedProofLength: depth
+  };
+}
+
+function resolveQuestMerkleChallenge(params: QuestsParams): {
+  root: string;
+  expectedProofLength: string;
+  leafSigner: string;
+} {
+  const hasRoot = params.merkleRoot !== undefined;
+  const hasCodes = params.claimCodes !== undefined;
+
+  if (hasRoot && hasCodes) {
+    throw new Error('Invalid quests input: provide either "merkleRoot" or "claimCodes", not both.');
+  }
+  if (!hasRoot && !hasCodes) {
+    throw new Error(
+      'Invalid quests input: a non-empty Merkle challenge root is required because chain CheckTx rejects empty roots (code 1527). Provide either "merkleRoot" (64-char SHA-256 hex) or non-empty "claimCodes".'
+    );
+  }
+
+  let root: string;
+  let expectedProofLength: number;
+
+  if (hasCodes) {
+    if (params.expectedProofLength !== undefined) {
+      throw new Error(
+        'Invalid quests input: "expectedProofLength" is computed automatically from "claimCodes". Omit it or pass "merkleRoot" instead.'
+      );
+    }
+    const codes = params.claimCodes!;
+    if (codes.length === 0) {
+      throw new Error('Invalid quests input: "claimCodes" must contain at least one non-empty claim code.');
+    }
+    for (let i = 0; i < codes.length; i++) {
+      if (codes[i].length === 0) {
+        throw new Error(`Invalid quests input: "claimCodes[${i}]" must be a non-empty string.`);
+      }
+    }
+    const computed = computeQuestMerkleRoot(codes);
+    root = computed.root;
+    expectedProofLength = computed.expectedProofLength;
+  } else {
+    const normalized = params.merkleRoot!.trim().replace(/^0x/i, '').toLowerCase();
+    if (!HEX_64_RE.test(normalized)) {
+      throw new Error(
+        'Invalid quests input: "merkleRoot" must be a non-empty 64-character SHA-256 hex string (optional 0x prefix).'
+      );
+    }
+    if (params.expectedProofLength !== undefined) {
+      if (
+        !Number.isInteger(params.expectedProofLength) ||
+        params.expectedProofLength < 0 ||
+        params.expectedProofLength > MAX_MERKLE_PROOF_LENGTH
+      ) {
+        throw new Error(
+          `Invalid quests input: "expectedProofLength" must be an integer between 0 and ${MAX_MERKLE_PROOF_LENGTH}.`
+        );
+      }
+      expectedProofLength = params.expectedProofLength;
+    } else {
+      expectedProofLength = 0;
+    }
+    root = normalized;
+  }
+
+  const leafSigner = params.leafSigner ?? '';
+  if (leafSigner !== '' && (!STRICT_ETH_ADDR_RE.test(leafSigner) || ZERO_ETH_ADDR_RE.test(leafSigner))) {
+    throw new Error(
+      'Invalid quests input: "leafSigner" must be a valid non-zero 0x-prefixed 40-hex Ethereum address.'
+    );
+  }
+
+  return {
+    root,
+    expectedProofLength: String(expectedProofLength),
+    leafSigner
+  };
+}
+
 export interface QuestsParams {
   reward: number; // display units per claim
   denom: string; // USDC, BADGE
   maxClaims: number;
+  /** Precomputed 64-char SHA-256 hex Merkle root for the quest claim challenge. Provide either merkleRoot or claimCodes (not both); omitting both fails validation. */
+  merkleRoot?: string;
+  /** Expected Merkle proof depth (integer 0-20) when supplying merkleRoot directly. Defaults to 0. */
+  expectedProofLength?: number;
+  /** Plaintext claim codes used to compute a SHA-256 Merkle root and expectedProofLength automatically (matches bitbadgeschain CheckMerklePath). Provide either claimCodes or merkleRoot (not both). */
+  claimCodes?: string[];
+  /** Optional non-zero 0x-prefixed Ethereum address that must sign each claim leaf to prevent mempool front-running. */
+  leafSigner?: string;
   /** Pre-hosted collection metadata URI. If provided, name/image/description are ignored. */
   uri?: string;
   name?: string;
@@ -30,6 +161,10 @@ export interface QuestsParams {
 
 export function buildQuests(params: QuestsParams): any {
   params = parseBuilderInput('quests', params);
+  if (!Number.isInteger(params.maxClaims) || params.maxClaims <= 0) {
+    throw new Error('Invalid quests input: "maxClaims" must be a positive integer.');
+  }
+  const merkle = resolveQuestMerkleChallenge(params);
   const coin = resolveCoin(params.denom);
   const rewardBase = toBaseUnits(params.reward, coin.decimals);
 
@@ -76,21 +211,18 @@ export function buildQuests(params: QuestsParams): any {
         ],
         overridesFromOutgoingApprovals: true,
         // A quest approval MUST carry exactly one merkleChallenge with
-        // maxUsesPerLeaf:1 and useCreatorAddressAsLeaf:false, or
-        // `isQuestApproval` (and the FE quests page) won't recognize it
-        // as a quest. An empty root + empty leafSigner is an open
-        // challenge — keeps the streamlined "anyone can claim, capped by
-        // overallMaxNumTransfers" behavior while staying classifiable.
+        // maxUsesPerLeaf:1, useCreatorAddressAsLeaf:false, and a non-empty
+        // SHA-256 root (chain CheckTx rejects empty roots with code 1527).
         merkleChallenges: [
           {
-            root: '',
-            expectedProofLength: '0',
+            root: merkle.root,
+            expectedProofLength: merkle.expectedProofLength,
             useCreatorAddressAsLeaf: false,
             maxUsesPerLeaf: '1',
             uri: '',
             customData: '',
             challengeTrackerId: questApprovalId,
-            leafSigner: ''
+            leafSigner: merkle.leafSigner
           }
         ]
       }

@@ -826,7 +826,9 @@ describe('mintCustom2FA (mint-side expiry helper, ticket 0407)', () => {
 });
 
 describe('quests builder', () => {
-  const msg = buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, ...META });
+  const SAMPLE_CODES = ['quest-code-alpha', 'quest-code-beta', 'quest-code-gamma'];
+  const SAMPLE_ROOT = 'a'.repeat(64);
+  const msg = buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, claimCodes: SAMPLE_CODES, ...META });
   const r = val(msg);
 
   test('has Quests standard', () => {
@@ -840,24 +842,85 @@ describe('quests builder', () => {
     expect(q.approvalCriteria.coinTransfers[0].overrideFromWithApproverAddress).toBe(true);
     expect(q.approvalCriteria.coinTransfers[0].overrideToWithInitiator).toBe(true);
   });
-  test('emits exactly one classifiable merkleChallenge', () => {
-    // `merkleChallenges: []` made the approval unrecognizable as a quest
-    // (isQuestApproval requires exactly one challenge, maxUsesPerLeaf 1,
-    // useCreatorAddressAsLeaf false). Open challenge (empty root) keeps
-    // the streamlined "anyone can claim, capped by maxClaims" behavior.
+  test('emits exactly one classifiable merkleChallenge with a valid non-empty SHA-256 root from claimCodes', () => {
     const q = r.collectionApprovals.find((a: any) => a.approvalId === 'quests-approval');
     const mc = q.approvalCriteria.merkleChallenges;
     expect(mc.length).toBe(1);
+    expect(mc[0].root).toMatch(/^[0-9a-f]{64}$/);
+    expect(mc[0].expectedProofLength).toBe('2'); // 3 leaves -> padded to 4 -> depth 2
     expect(mc[0].maxUsesPerLeaf).toBe('1');
     expect(mc[0].useCreatorAddressAsLeaf).toBe(false);
     expect(mc[0].challengeTrackerId).toBe('quests-approval');
   });
+  test('computed claimCodes root and depth match merkletreejs + bitbadgeschain CheckMerklePath for every leaf', async () => {
+    const { default: MerkleTree } = await import('merkletreejs');
+    const { sha256, toUtf8Bytes, getBytes, concat, hexlify } = await import('ethers');
+    const fillHex = '00'.repeat(32);
+    const sha256Buf = (buf: Uint8Array) => Buffer.from(getBytes(sha256(buf)));
+
+    for (const count of [1, 2, 3, 4, 5, 7, 8]) {
+      const codes = Array.from({ length: count }, (_, i) => `bb-quest-${count}-${i}`);
+      const built = val(buildQuests({ reward: 1, denom: 'BADGE', maxClaims: count, claimCodes: codes, ...META }));
+      const mc = built.collectionApprovals.find((a: any) => a.approvalId === 'quests-approval').approvalCriteria.merkleChallenges[0];
+
+      const hashed = codes.map((c) => sha256Buf(toUtf8Bytes(c)));
+      const mt = new MerkleTree(hashed, sha256Buf, { fillDefaultHash: fillHex });
+      expect(mc.root).toBe(mt.getRoot().toString('hex'));
+      expect(mc.expectedProofLength).toBe(String(mt.getLayerCount() - 1));
+
+      for (let i = 0; i < codes.length; i++) {
+        const proof = mt.getProof(hashed[i], i);
+        expect(proof.length).toBe(Number(mc.expectedProofLength));
+        let curr: Uint8Array = getBytes(sha256(toUtf8Bytes(codes[i])));
+        for (const step of proof) {
+          curr =
+            step.position === 'right'
+              ? getBytes(sha256(concat([curr, step.data])))
+              : getBytes(sha256(concat([step.data, curr])));
+        }
+        expect(hexlify(curr).slice(2)).toBe(mc.root);
+      }
+    }
+  });
+  test('accepts a precomputed merkleRoot (with optional 0x prefix and expectedProofLength)', () => {
+    const built = val(
+      buildQuests({
+        reward: 10,
+        denom: 'BADGE',
+        maxClaims: 100,
+        merkleRoot: `0x${'AB'.repeat(32)}`,
+        expectedProofLength: 4,
+        ...META
+      })
+    );
+    const mc = built.collectionApprovals.find((a: any) => a.approvalId === 'quests-approval').approvalCriteria.merkleChallenges[0];
+    expect(mc.root).toBe('ab'.repeat(32));
+    expect(mc.expectedProofLength).toBe('4');
+  });
+  test('fails fast when neither merkleRoot nor claimCodes is supplied (BB-460)', () => {
+    expect(() => buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, ...META })).toThrow(/merkleRoot.*claimCodes|empty root/i);
+  });
+  test('fails fast on invalid merkleRoot / claimCodes / expectedProofLength combinations', () => {
+    expect(() =>
+      buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, merkleRoot: SAMPLE_ROOT, claimCodes: SAMPLE_CODES, ...META })
+    ).toThrow(/not both/i);
+    expect(() => buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, merkleRoot: '', ...META })).toThrow(/64-character/i);
+    expect(() => buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, merkleRoot: 'not-hex', ...META })).toThrow(/64-character/i);
+    expect(() => buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, claimCodes: [], ...META })).toThrow(/at least one/i);
+    expect(() => buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, claimCodes: ['valid', ''], ...META })).toThrow(/non-empty/i);
+    expect(() =>
+      buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, claimCodes: SAMPLE_CODES, expectedProofLength: 2, ...META })
+    ).toThrow(/computed automatically/i);
+    expect(() =>
+      buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, merkleRoot: SAMPLE_ROOT, expectedProofLength: 21, ...META })
+    ).toThrow(/between 0 and 20/i);
+  });
   test('deterministic — identical params produce a byte-identical msg', () => {
-    const p = { reward: 10, denom: 'BADGE', maxClaims: 100, ...META };
+    const p = { reward: 10, denom: 'BADGE', maxClaims: 100, claimCodes: SAMPLE_CODES, ...META };
     expect(buildQuests(p)).toEqual(buildQuests(p));
   });
   test('producer↔recognizer drift guard — built quest is recognized by isQuestApproval (#0434)', () => {
-    const built = normalizeForReview(buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, ...META }));
+    const built = normalizeForReview(buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, claimCodes: SAMPLE_CODES, ...META }));
     const questApproval = built.collectionApprovals.find((a: any) => a.approvalId === 'quests-approval');
     expect(questApproval).toBeTruthy();
     expect(isQuestApproval(questApproval)).toBe(true);
@@ -1282,7 +1345,7 @@ describe('all collection builders pass verifyStandardsCompliance with zero viola
         creator: 'bb1manager'
       })
     ],
-    ['quests', buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, ...META })],
+    ['quests', buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, claimCodes: ['quest-code-1', 'quest-code-2'], ...META })],
     ['address-list', buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image' })]
   ];
 

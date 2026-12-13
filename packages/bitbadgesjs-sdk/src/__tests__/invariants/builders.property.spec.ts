@@ -283,12 +283,26 @@ const BUILDER_PARAM_ARBITRARIES: Record<string, fc.Arbitrary<Record<string, unkn
       { minLength: 1, maxLength: 4 }
     )
   }),
-  quests: fc.record({
-    uri: arbSafeUri,
-    reward: arbPositiveDisplayAmount,
-    denom: arbDenom,
-    maxClaims: fc.integer({ min: 1, max: 50 })
-  }),
+  quests: fc.oneof(
+    fc.record({
+      uri: arbSafeUri,
+      reward: arbPositiveDisplayAmount,
+      denom: arbDenom,
+      maxClaims: fc.integer({ min: 1, max: 50 }),
+      claimCodes: fc.array(fc.constantFrom('alpha-code', 'beta-code', 'gamma-code', 'delta-code'), {
+        minLength: 1,
+        maxLength: 5
+      })
+    }),
+    fc.record({
+      uri: arbSafeUri,
+      reward: arbPositiveDisplayAmount,
+      denom: arbDenom,
+      maxClaims: fc.integer({ min: 1, max: 50 }),
+      merkleRoot: fc.constantFrom('a'.repeat(64), '0f'.repeat(32)),
+      expectedProofLength: fc.integer({ min: 0, max: 6 })
+    })
+  ),
   'smart-token': fc.record({
     uri: arbSafeUri,
     backingCoin: arbDenom,
