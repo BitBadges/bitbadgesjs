@@ -368,6 +368,7 @@ export class CollectionDoc<T extends NumberType>
   collectionPermissions: CollectionPermissions<T>;
   collectionApprovals: CollectionApproval<T>[];
   standards: string[];
+  verifiedStandards: string[];
   isArchived: boolean;
   defaultBalances: UserBalanceStore<T>;
   createdBy: BitBadgesAddress;
@@ -392,6 +393,7 @@ export class CollectionDoc<T extends NumberType>
     this.collectionPermissions = new CollectionPermissions(data.collectionPermissions);
     this.collectionApprovals = data.collectionApprovals.map((collectionApproval) => new CollectionApproval(collectionApproval));
     this.standards = data.standards;
+    this.verifiedStandards = Array.isArray(data.verifiedStandards) ? [...data.verifiedStandards] : [];
     this.isArchived = data.isArchived;
     this.defaultBalances = new UserBalanceStore(data.defaultBalances);
     this.createdBy = data.createdBy;

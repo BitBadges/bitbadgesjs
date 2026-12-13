@@ -24,6 +24,44 @@ describe('On-chain creation metadata & precompile query parity', () => {
     expect(fromJson.createdTimestamp).toBe(1735689600123n);
   });
 
+  it('round-trips TokenCollection verifiedStandards (tag 19) in binary and JSON with pre-v37 backwards compat', () => {
+    const col = new TokenCollection({
+      collectionId: '42',
+      standards: ['UntrustedSpoof'],
+      verifiedStandards: ['NFTs', 'Smart Token']
+    });
+
+    const decoded = TokenCollection.fromBinary(col.toBinary());
+    expect(decoded.collectionId).toBe('42');
+    expect(decoded.standards).toEqual(['UntrustedSpoof']);
+    expect(decoded.verifiedStandards).toEqual(['NFTs', 'Smart Token']);
+
+    const json = col.toJson();
+    expect((json as Record<string, unknown>).standards).toEqual(['UntrustedSpoof']);
+    expect((json as Record<string, unknown>).verifiedStandards).toEqual(['NFTs', 'Smart Token']);
+
+    const fromJson = TokenCollection.fromJson(json);
+    expect(fromJson.standards).toEqual(['UntrustedSpoof']);
+    expect(fromJson.verifiedStandards).toEqual(['NFTs', 'Smart Token']);
+
+    // Pre-v37 JSON (omitted or null verifiedStandards) must default to []
+    const preV37Omitted = TokenCollection.fromJson({ collectionId: '42', standards: ['NFTs'] });
+    expect(preV37Omitted.standards).toEqual(['NFTs']);
+    expect(preV37Omitted.verifiedStandards).toEqual([]);
+
+    const preV37Null = TokenCollection.fromJson({ collectionId: '42', verifiedStandards: null });
+    expect(preV37Null.verifiedStandards).toEqual([]);
+
+    const empty = TokenCollection.fromJson({ collectionId: '42', verifiedStandards: [] });
+    expect(empty.verifiedStandards).toEqual([]);
+
+    // Pre-v37 binary without tag 19 must default verifiedStandards to []
+    const preV37Binary = new TokenCollection({ collectionId: '42', standards: ['NFTs'] }).toBinary();
+    const decodedPreV37 = TokenCollection.fromBinary(preV37Binary);
+    expect(decodedPreV37.standards).toEqual(['NFTs']);
+    expect(decodedPreV37.verifiedStandards).toEqual([]);
+  });
+
   it('round-trips QueryResolveDenomRequest and QueryResolveDenomResponse', () => {
     const req = new QueryResolveDenomRequest({ denom: 'badges:1:nft-42' });
     expect(QueryResolveDenomRequest.fromBinary(req.toBinary()).denom).toBe('badges:1:nft-42');
