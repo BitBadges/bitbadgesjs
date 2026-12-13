@@ -160,6 +160,14 @@ export class TokenCollection extends Message<TokenCollection> {
    */
   createdTimestamp = protoInt64.zero;
 
+  /**
+   * Chain-computed, read-only canonical standards verified deterministically from on-chain collection structure.
+   * Never user-writable; always recomputed by the chain on every collection create, update, genesis init, and migration.
+   *
+   * @generated from field: repeated string verifiedStandards = 19;
+   */
+  verifiedStandards: string[] = [];
+
   constructor(data?: PartialMessage<TokenCollection>) {
     super();
     proto3.util.initPartial(data, this);
@@ -186,6 +194,7 @@ export class TokenCollection extends Message<TokenCollection> {
     { no: 16, name: "aliasPaths", kind: "message", T: AliasPath, repeated: true },
     { no: 17, name: "createdBlock", kind: "scalar", T: 4 /* ScalarType.UINT64 */ },
     { no: 18, name: "createdTimestamp", kind: "scalar", T: 4 /* ScalarType.UINT64 */ },
+    { no: 19, name: "verifiedStandards", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): TokenCollection {

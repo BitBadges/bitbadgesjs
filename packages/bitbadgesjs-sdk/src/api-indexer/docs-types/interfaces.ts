@@ -419,6 +419,12 @@ export interface iCollectionDoc<T extends NumberType> extends Doc {
   collectionApprovals: iCollectionApproval<T>[];
   /** The standards */
   standards: string[];
+  /**
+   * Chain-computed, read-only canonical standards verified deterministically from on-chain collection structure.
+   * Never user-writable; always recomputed by the chain on every collection create, update, genesis init, and migration.
+   * Optional on inputs for backwards compatibility with pre-v37 payloads (defaults to `[]` on `CollectionDoc`).
+   */
+  verifiedStandards?: string[];
   /** The is archived flag */
   isArchived: boolean;
   /** The default balances for users who have not interacted with the collection yet. Only used if collection has "Standard" balance type. */
