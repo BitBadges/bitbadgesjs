@@ -367,8 +367,27 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
 
       // Default bitbadges-builder launch exposes the lean `core` toolset (not all 170+ tools)
       const { tools } = await client.listTools();
+      const listedNames = new Set(tools.map((t) => t.name));
       expect(tools.length).toBe(CORE_TOOL_NAMES.size);
       expect(tools.map((t) => t.name).sort()).toEqual([...CORE_TOOL_NAMES].sort());
+
+      // initialize.instructions on default core stdio launch only steers to tools present in tools/list
+      const defaultInstructions = client.getInstructions() ?? '';
+      expect(defaultInstructions).toContain('compile_spec');
+      for (const absent of [
+        'list_skills',
+        'get_skill_instructions',
+        'build_payment_request_v2',
+        'reset_session',
+        'get_transaction'
+      ]) {
+        expect(defaultInstructions).not.toContain(absent);
+      }
+      for (const name of (defaultInstructions.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? []).filter(
+        (n) => n in toolRegistry
+      )) {
+        expect(listedNames.has(name)).toBe(true);
+      }
 
       const { resources } = await client.listResources();
       expect(resources.length).toBeGreaterThan(5);
@@ -413,8 +432,30 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
     try {
       const { tools: allTools } = await allClient.listTools();
       expect(allTools.length).toBe(Object.keys(toolRegistry).length);
+      const allInstructions = allClient.getInstructions() ?? '';
+      expect(allInstructions).toContain('list_skills');
+      expect(allInstructions).toContain('get_skill_instructions');
+      expect(allInstructions).toContain('reset_session');
     } finally {
       await allClient.close();
+    }
+
+    // Comma-only BITBADGES_MCP_TOOLSETS falls back to lean `core` default rather than exposing all tools
+    const commaEnvTransport = new StdioClientTransport({
+      command,
+      args,
+      cwd: SDK_ROOT,
+      env: { ...cleanEnv, BITBADGES_MCP_TOOLSETS: ' , , ' },
+      stderr: 'pipe'
+    });
+    const commaEnvClient = new Client({ name: 'mcp-stdio-comma-env-test', version: '1.0.0' });
+    await commaEnvClient.connect(commaEnvTransport);
+    try {
+      const { tools: commaTools } = await commaEnvClient.listTools();
+      expect(commaTools.length).toBe(CORE_TOOL_NAMES.size);
+      expect(commaTools.map((t) => t.name).sort()).toEqual([...CORE_TOOL_NAMES].sort());
+    } finally {
+      await commaEnvClient.close();
     }
   }, 30_000);
 });

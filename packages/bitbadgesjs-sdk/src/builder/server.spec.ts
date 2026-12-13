@@ -23,7 +23,8 @@ import {
 import {
   DEFAULT_BUILDER_TOOLSETS,
   handleBuilderCliArgs,
-  resolveBuilderToolsets
+  resolveBuilderToolsets,
+  validateBuilderToolsets
 } from './index.js';
 import {
   CORE_TOOL_NAMES,
@@ -114,9 +115,72 @@ describe('MCP server instructions', () => {
   it('names only tools that actually exist', () => {
     const instructions = getServerInstructions();
     const named = instructions.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? [];
-    const toolLike = named.filter((n) => n in toolRegistry || /^(set|add|get|remove|list|validate|review|simulate|generate|reset|query|build|explain|search|lookup|verify|flag|analyze)_/.test(n));
+    const toolLike = named.filter((n) => n in toolRegistry || /^(set|add|get|remove|list|validate|review|simulate|generate|reset|query|build|explain|search|lookup|verify|flag|analyze|compile|diff|decompile|convert|fetch|request|describe|run|diagnose|signing|environment|lifecycle|standard)_/.test(n));
     for (const name of new Set(toolLike)) {
       expect(Object.keys(toolRegistry)).toContain(name);
+    }
+  });
+
+  it('matches active tools/list across every toolset and mode without steering to unavailable tools', () => {
+    const extractMentionedTools = (instructions: string): string[] => {
+      const snakeNamed = instructions.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? [];
+      const found = new Set<string>(
+        snakeNamed.filter(
+          (n) =>
+            n in toolRegistry ||
+            /^(set|add|get|remove|list|validate|review|simulate|generate|reset|query|build|explain|search|lookup|verify|flag|analyze|compile|diff|decompile|convert|fetch|request|describe|run|diagnose|signing|environment|lifecycle|standard)_/.test(
+              n
+            )
+        )
+      );
+      if (/\bsearch\b/.test(instructions)) {
+        found.add('search');
+      }
+      return [...found];
+    };
+
+    const saved = process.env.BITBADGES_MCP_TOOLSETS;
+    try {
+      delete process.env.BITBADGES_MCP_TOOLSETS;
+
+      for (const mode of ['local', 'remote'] as const) {
+        for (const ts of [...MCP_TOOLSET_NAMES, 'all', '*']) {
+          const activeNames = new Set(
+            listTools(ts)
+              .filter((t) => mode === 'local' || isToolRemoteSafe(t.name))
+              .map((t) => t.name)
+          );
+          const instructions = getServerInstructions(mode, ts);
+          const mentioned = extractMentionedTools(instructions);
+          for (const toolName of mentioned) {
+            expect(activeNames.has(toolName)).toBe(true);
+          }
+          if (mode === 'remote') {
+            expect(instructions).toContain('REMOTE HTTP MODE');
+            expect(instructions).not.toContain('reset_session');
+            expect(instructions).not.toContain('get_transaction');
+          }
+        }
+      }
+
+      // Default core instructions steer to compile_spec workflow and omit non-core tools
+      const coreInstructions = getServerInstructions('local', 'core');
+      expect(coreInstructions).toContain('compile_spec');
+      expect(coreInstructions).toContain('validate_transaction');
+      expect(coreInstructions).toContain('review_collection');
+      expect(coreInstructions).toContain('get_review_url');
+      for (const absent of [
+        'list_skills',
+        'get_skill_instructions',
+        'build_payment_request_v2',
+        'reset_session',
+        'get_transaction'
+      ]) {
+        expect(coreInstructions).not.toContain(absent);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.BITBADGES_MCP_TOOLSETS;
+      else process.env.BITBADGES_MCP_TOOLSETS = saved;
     }
   });
 });
@@ -142,9 +206,47 @@ describe('MCP server ergonomics (BB-313)', () => {
     expect(handleBuilderCliArgs(['-h']).exit).toBe(true);
     expect(handleBuilderCliArgs([])).toEqual({ exit: false });
     expect(handleBuilderCliArgs(['--toolsets', 'all'])).toEqual({ exit: false, toolsets: 'all' });
+    expect(handleBuilderCliArgs(['--toolsets', '*'])).toEqual({ exit: false, toolsets: '*' });
+    expect(handleBuilderCliArgs(['--toolsets', 'CORE'])).toEqual({ exit: false, toolsets: 'core' });
     expect(handleBuilderCliArgs(['--toolsets=query,validate'])).toEqual({ exit: false, toolsets: 'query,validate' });
+    expect(handleBuilderCliArgs(['--toolsets', 'query, validate'])).toEqual({ exit: false, toolsets: 'query,validate' });
     expect(handleBuilderCliArgs(['--toolsets'])).toMatchObject({ exit: true, exitCode: 1 });
     expect(handleBuilderCliArgs(['--toolsets='])).toMatchObject({ exit: true, exitCode: 1 });
+    expect(handleBuilderCliArgs(['--toolsets=   '])).toMatchObject({ exit: true, exitCode: 1 });
+    expect(handleBuilderCliArgs(['--toolsets', '   '])).toMatchObject({ exit: true, exitCode: 1 });
+    expect(handleBuilderCliArgs(['--toolsets', '--other'])).toMatchObject({ exit: true, exitCode: 1 });
+
+    // Unknown flags and positional args exit 1 with diagnostic
+    const unknownFlag = handleBuilderCliArgs(['--toolset', 'all']);
+    expect(unknownFlag).toMatchObject({ exit: true, exitCode: 1 });
+    expect(unknownFlag.stderr).toContain('Unknown argument: --toolset');
+    const unknownPos = handleBuilderCliArgs(['unexpected']);
+    expect(unknownPos).toMatchObject({ exit: true, exitCode: 1 });
+    expect(unknownPos.stderr).toContain('Unknown argument: unexpected');
+
+    // Unknown toolset names exit 1 with diagnostic
+    const badName = handleBuilderCliArgs(['--toolsets', 'queries']);
+    expect(badName).toMatchObject({ exit: true, exitCode: 1 });
+    expect(badName.stderr).toContain('Invalid --toolsets value "queries"');
+    expect(badName.stderr).toContain('core');
+    const badMixed = handleBuilderCliArgs(['--toolsets=query,bogus']);
+    expect(badMixed).toMatchObject({ exit: true, exitCode: 1 });
+    expect(badMixed.stderr).toContain('Invalid --toolsets value "query,bogus"');
+    const badDashVal = handleBuilderCliArgs(['--toolsets=-v']);
+    expect(badDashVal).toMatchObject({ exit: true, exitCode: 1 });
+    expect(badDashVal.stderr).toContain('Invalid --toolsets value "-v"');
+
+    // Comma-only values exit 1 instead of bypassing core default
+    const commaEq = handleBuilderCliArgs(['--toolsets=,']);
+    expect(commaEq).toMatchObject({ exit: true, exitCode: 1 });
+    expect(commaEq.stderr).toContain('Invalid --toolsets value');
+    const commaSpaced = handleBuilderCliArgs(['--toolsets', ' , , ']);
+    expect(commaSpaced).toMatchObject({ exit: true, exitCode: 1 });
+    expect(commaSpaced.stderr).toContain('Invalid --toolsets value');
+
+    expect(validateBuilderToolsets('core,query')).toEqual({ valid: true, normalized: 'core,query' });
+    expect(validateBuilderToolsets(',,,')).toEqual({ valid: false, invalid: [] });
+    expect(validateBuilderToolsets('queries')).toEqual({ valid: false, invalid: ['queries'] });
 
     const entry = join(__dirname, 'index.ts');
     const verRun = spawnSync('bun', [entry, '--version'], { encoding: 'utf-8', timeout: 10_000 });
@@ -157,6 +259,26 @@ describe('MCP server ergonomics (BB-313)', () => {
     expect(helpRun.stdout).toContain('--toolsets <list>');
     expect(helpRun.stdout).toContain('default: core');
     expect(helpRun.stdout).toContain('"all"');
+
+    const badFlagRun = spawnSync('bun', [entry, '--toolset', 'all'], { encoding: 'utf-8', timeout: 10_000 });
+    expect(badFlagRun.status).toBe(1);
+    expect(badFlagRun.stderr).toContain('Unknown argument: --toolset');
+
+    const badToolsetRun = spawnSync('bun', [entry, '--toolsets', 'queries'], { encoding: 'utf-8', timeout: 10_000 });
+    expect(badToolsetRun.status).toBe(1);
+    expect(badToolsetRun.stderr).toContain('Invalid --toolsets value "queries"');
+
+    const commaRun = spawnSync('bun', [entry, '--toolsets=,'], { encoding: 'utf-8', timeout: 10_000 });
+    expect(commaRun.status).toBe(1);
+    expect(commaRun.stderr).toContain('Invalid --toolsets value');
+
+    const badEnvRun = spawnSync('bun', [entry], {
+      encoding: 'utf-8',
+      timeout: 10_000,
+      env: { ...process.env, BITBADGES_MCP_TOOLSETS: 'queries' }
+    });
+    expect(badEnvRun.status).toBe(1);
+    expect(badEnvRun.stderr).toContain('Invalid BITBADGES_MCP_TOOLSETS value "queries"');
   });
 
   it('validate_address returns isError: false for invalid addresses', async () => {
@@ -242,10 +364,17 @@ describe('MCP server ergonomics (BB-313)', () => {
     try {
       delete process.env.BITBADGES_MCP_TOOLSETS;
 
-      // Default resolution: unset CLI flag + unset env var -> 'core'
+      // Default resolution: unset CLI flag + unset/empty/comma-only env var -> 'core'
       expect(DEFAULT_BUILDER_TOOLSETS).toBe('core');
       expect(resolveBuilderToolsets(undefined, undefined)).toBe('core');
       expect(resolveBuilderToolsets(undefined, '')).toBe('core');
+      expect(resolveBuilderToolsets(undefined, '   ')).toBe('core');
+      expect(resolveBuilderToolsets(undefined, ',')).toBe('core');
+      expect(resolveBuilderToolsets(undefined, ',,,')).toBe('core');
+      expect(resolveBuilderToolsets(undefined, ' , , ')).toBe('core');
+      expect(resolveBuilderToolsets(',', ',,,')).toBe('core');
+      expect(resolveBuilderToolsets(',', 'query')).toBe('query');
+      expect(listTools(resolveBuilderToolsets(undefined, ',,,')).length).toBe(CORE_TOOL_NAMES.size);
       expect(resolveBuilderToolsets(undefined, 'all')).toBe('all');
       expect(resolveBuilderToolsets(undefined, '*')).toBe('*');
       expect(resolveBuilderToolsets('all', 'core')).toBe('all');
@@ -260,8 +389,29 @@ describe('MCP server ergonomics (BB-313)', () => {
       await client.connect(cTransport);
       try {
         const listed = (await client.listTools()).tools;
+        const listedNames = new Set(listed.map((t) => t.name));
         expect(listed.length).toBe(CORE_TOOL_NAMES.size);
         expect(listed.map((t) => t.name).sort()).toEqual([...CORE_TOOL_NAMES].sort());
+
+        // Regression: initialize.instructions on default `core` server must only steer to tools in tools/list
+        const coreInstructions = client.getInstructions() ?? '';
+        expect(coreInstructions).toContain('compile_spec');
+        for (const absent of [
+          'list_skills',
+          'get_skill_instructions',
+          'build_payment_request_v2',
+          'reset_session',
+          'get_transaction'
+        ]) {
+          expect(coreInstructions).not.toContain(absent);
+        }
+        const mentionedInInstructions = (coreInstructions.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? []).filter(
+          (n) => n in toolRegistry
+        );
+        expect(mentionedInInstructions.length).toBeGreaterThan(0);
+        for (const name of mentionedInInstructions) {
+          expect(listedNames.has(name)).toBe(true);
+        }
 
         // Non-core registered tools remain callable via callTool even when filtered out of tools/list
         expect(CORE_TOOL_NAMES.has('get_current_timestamp')).toBe(false);
@@ -272,7 +422,7 @@ describe('MCP server ergonomics (BB-313)', () => {
         await defaultServer.close();
       }
 
-      // Opting into `--toolsets all` exposes the entire registry
+      // Opting into `--toolsets all` exposes the entire registry and full instructions
       const allHandled = handleBuilderCliArgs(['--toolsets', 'all']);
       const allServer = createServer({ toolsets: resolveBuilderToolsets(allHandled.toolsets) });
       const allClient = new Client({ name: 'all-opt-in-test', version: '1.0.0' });
@@ -282,6 +432,11 @@ describe('MCP server ergonomics (BB-313)', () => {
       try {
         const allListed = (await allClient.listTools()).tools;
         expect(allListed.length).toBe(Object.keys(toolRegistry).length);
+        const allInstructions = allClient.getInstructions() ?? '';
+        expect(allInstructions).toContain('list_skills');
+        expect(allInstructions).toContain('get_skill_instructions');
+        expect(allInstructions).toContain('reset_session');
+        expect(allInstructions).toContain('get_transaction');
       } finally {
         await allClient.close();
         await allServer.close();
