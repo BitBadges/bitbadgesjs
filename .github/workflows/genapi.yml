@@ -30,12 +30,19 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 18
+          node-version: '22'
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: '1.4.5'
+
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v4
+        with:
+          path: ~/.bun/install/cache
+          key: sdk-genapi-${{ runner.os }}-bun-1.4.5-${{ hashFiles('packages/bitbadgesjs-sdk/bun.lock') }}
+          restore-keys: sdk-genapi-${{ runner.os }}-bun-1.4.5-
 
       - name: Install dependencies
         run: |
