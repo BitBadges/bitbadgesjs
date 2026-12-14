@@ -350,6 +350,7 @@ import {
  * See official documentation for more details and examples. Must pass in a valid API key.
  *
  * convertFunction is used to convert any responses returned by the API to your desired NumberType.
+ * Defaults to BigIntify when omitted.
  * ```typescript
  * import { BigIntify, Stringify, Numberify, BitBadgesAPI } from "bitbadges";
  * const BitBadgesApi = new BitBadgesAPI({ convertFunction: BigIntify, apiKey: '...' });
@@ -362,7 +363,7 @@ import {
  *
  * @see [BitBadges API Documentation](https://docs.bitbadges.io/for-developers/bitbadges-api/api)
  */
-export class BitBadgesAPI<T extends NumberType> extends BaseBitBadgesApi<T> {
+export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesApi<T> {
   /**
    * Dedupe set for legacy /skip/* deprecation warnings. Each old method
    * warns at most once per process so dev tooling doesn't flood logs.
@@ -370,7 +371,7 @@ export class BitBadgesAPI<T extends NumberType> extends BaseBitBadgesApi<T> {
    */
   private static readonly warnedLegacySkipMethods = new Set<string>();
 
-  constructor(apiDetails: iBitBadgesApi<T>) {
+  constructor(apiDetails: iBitBadgesApi<T> = {}) {
     super(apiDetails);
   }
 
@@ -2906,8 +2907,8 @@ export class BitBadgesAPI<T extends NumberType> extends BaseBitBadgesApi<T> {
   }
 }
 
-export class BitBadgesAdminAPI<T extends NumberType> extends BitBadgesAPI<T> {
-  constructor(apiDetails: iBitBadgesApi<T>) {
+export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesAPI<T> {
+  constructor(apiDetails: iBitBadgesApi<T> = {}) {
     super(apiDetails);
   }
 

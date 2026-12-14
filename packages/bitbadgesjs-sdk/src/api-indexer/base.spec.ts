@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { BigIntify, Numberify, Stringify } from '@/common/string-numbers.js';
+import { BitBadgesAPI, BitBadgesAdminAPI } from './BitBadgesApi.js';
 import { BaseBitBadgesApi } from './base.js';
 
 const KEY = 'test-secret-key-123';
@@ -233,6 +235,136 @@ describe('BaseBitBadgesApi.assertPositiveCollectionId precision (SDK-M1)', () =>
   it('rejects zero, negative, non-integer, hex, and scientific notation collectionIds', () => {
     for (const bad of ['0', '-1', '-9007199254740993', '', '1e5', '0x10', '12abc', '1.5']) {
       expect(() => api.assertPositiveCollectionId(bad)).toThrow();
+    }
+  });
+});
+
+describe('BitBadgesAPI default convertFunction (BB-472)', () => {
+  const MOCK_COLLECTION_RESPONSE = {
+    collection: {
+      _docId: '18',
+      collectionId: '18',
+      createdBy: 'bb1creator',
+      manager: 'bb1creator',
+      createdBlock: '9007199254740995',
+      createdTimestamp: '1756500000000',
+      validTokenIds: [{ start: '1', end: '18446744073709551615' }],
+      standards: ['NFTs'],
+      customData: '',
+      isArchived: false,
+      mintEscrowAddress: 'bb1creator',
+      collectionMetadata: { uri: 'ipfs://QmTestCollection', customData: '' },
+      tokenMetadata: [],
+      collectionApprovals: [],
+      collectionPermissions: {
+        canDeleteCollection: [],
+        canArchiveCollection: [],
+        canUpdateStandards: [],
+        canUpdateCustomData: [],
+        canUpdateManager: [],
+        canUpdateCollectionMetadata: [],
+        canUpdateValidTokenIds: [],
+        canUpdateTokenMetadata: [],
+        canUpdateCollectionApprovals: [],
+        canAddMoreAliasPaths: [],
+        canAddMoreCosmosCoinWrapperPaths: []
+      },
+      defaultBalances: {
+        balances: [],
+        outgoingApprovals: [],
+        incomingApprovals: [],
+        autoApproveSelfInitiatedOutgoingTransfers: true,
+        autoApproveSelfInitiatedIncomingTransfers: true,
+        autoApproveAllIncomingTransfers: true,
+        userPermissions: {
+          canUpdateOutgoingApprovals: [],
+          canUpdateIncomingApprovals: [],
+          canUpdateAutoApproveSelfInitiatedOutgoingTransfers: [],
+          canUpdateAutoApproveSelfInitiatedIncomingTransfers: [],
+          canUpdateAutoApproveAllIncomingTransfers: []
+        }
+      },
+      updateHistory: [],
+      cosmosCoinWrapperPaths: [],
+      aliasPaths: [],
+      invariants: {
+        noCustomOwnershipTimes: true,
+        maxSupplyPerId: '0',
+        noForcefulPostMintTransfers: true,
+        disablePoolCreation: true
+      },
+      activity: [],
+      owners: [],
+      challengeTrackers: [],
+      approvalTrackers: [],
+      claims: [],
+      listings: [],
+      views: {}
+    },
+    metadata: {
+      fetchedAt: '1756500000000',
+      fetchedAtBlock: '9007199254740995',
+      name: 'Mock Collection 18',
+      description: 'Mock collection metadata',
+      image: 'ipfs://QmMockImage'
+    }
+  };
+
+  it('defaults convertFunction to BigIntify when omitted so getCollection works out of the box', async () => {
+    const api = new BitBadgesAPI({ apiUrl: 'https://api-testnet.bitbadges.io' });
+    expect(api.ConvertFunction).toBe(BigIntify);
+
+    api.axios.defaults.adapter = async (config) => ({
+      data: MOCK_COLLECTION_RESPONSE,
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config
+    });
+
+    const res = await api.getCollection('18');
+    expect(res.collection.collectionId).toBe('18');
+    expect(res.collection.createdBlock).toBe(9007199254740995n);
+    expect(res.collection.validTokenIds[0].start).toBe(1n);
+    expect(res.collection.validTokenIds[0].end).toBe(18446744073709551615n);
+  });
+
+  it('allows zero-arg construction on BaseBitBadgesApi, BitBadgesAPI, and BitBadgesAdminAPI', () => {
+    expect(new BaseBitBadgesApi().ConvertFunction).toBe(BigIntify);
+    expect(new BitBadgesAPI().ConvertFunction).toBe(BigIntify);
+    expect(new BitBadgesAdminAPI().ConvertFunction).toBe(BigIntify);
+  });
+
+  it('preserves explicit convertFunction behavior for callers that pass one', async () => {
+    const stringApi = new BitBadgesAPI({
+      apiUrl: 'https://api-testnet.bitbadges.io',
+      convertFunction: Stringify
+    });
+    expect(stringApi.ConvertFunction).toBe(Stringify);
+
+    stringApi.axios.defaults.adapter = async (config) => ({
+      data: MOCK_COLLECTION_RESPONSE,
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config
+    });
+
+    const stringRes = await stringApi.getCollection('18');
+    expect(stringRes.collection.createdBlock).toBe('9007199254740995');
+    expect(stringRes.collection.validTokenIds[0].end).toBe('18446744073709551615');
+
+    const numApi = new BitBadgesAPI({
+      apiUrl: 'https://api-testnet.bitbadges.io',
+      convertFunction: Numberify
+    });
+    expect(numApi.ConvertFunction).toBe(Numberify);
+  });
+
+  it('throws eagerly with a clear error naming convertFunction when given a non-function value', () => {
+    for (const bad of [null, 'BigIntify', 123, {}]) {
+      expect(() => new BitBadgesAPI({ apiUrl: 'https://api-testnet.bitbadges.io', convertFunction: bad as any })).toThrow(TypeError);
+      expect(() => new BitBadgesAPI({ apiUrl: 'https://api-testnet.bitbadges.io', convertFunction: bad as any })).toThrow(/convertFunction/);
     }
   });
 });
