@@ -1,6 +1,7 @@
 import type { CustomType } from '@/common/base.js';
 import { CustomTypeClass } from '@/common/base.js';
 import { attachScopedApiKey, redactErrorHeaders } from '@/common/axiosApiKey.js';
+import { BigIntify } from '@/common/string-numbers.js';
 import type { NumberType } from '@/common/string-numbers.js';
 import type { CollectionId } from '@/interfaces/types/core.js';
 
@@ -75,10 +76,14 @@ function parseRetryAfter(headers: any): number | undefined {
 /**
  * @category Interfaces
  */
-export interface iBitBadgesApi<T extends NumberType> {
+export interface iBitBadgesApi<T extends NumberType = bigint> {
   apiUrl?: string;
   apiKey?: string;
-  convertFunction: (num: NumberType) => T;
+  /**
+   * Converter for numeric fields returned by the API (e.g. `BigIntify`, `Stringify`, `Numberify`).
+   * Defaults to `BigIntify` when omitted.
+   */
+  convertFunction?: (num: NumberType) => T;
   appendedHeaders?: Record<string, string>;
 }
 
@@ -112,7 +117,7 @@ export function summarizeApiError(error: any): { status?: number; method?: strin
  *
  * @category API
  */
-export class BaseBitBadgesApi<T extends NumberType> {
+export class BaseBitBadgesApi<T extends NumberType = bigint> {
   axios: ReturnType<typeof axios.create>;
   BACKEND_URL: string;
   ConvertFunction: (num: NumberType) => T;
@@ -120,21 +125,28 @@ export class BaseBitBadgesApi<T extends NumberType> {
   accessToken = '';
   appendedHeaders: Record<string, string> = {};
 
-  constructor(apiDetails: iBitBadgesApi<T>) {
+  constructor(apiDetails: iBitBadgesApi<T> = {}) {
+    const details = apiDetails ?? ({} as iBitBadgesApi<T>);
+    if (details.convertFunction !== undefined && typeof details.convertFunction !== 'function') {
+      throw new TypeError(
+        'BitBadgesAPI convertFunction must be a function (e.g. BigIntify, Stringify, or Numberify), or omitted to default to BigIntify.'
+      );
+    }
+
     // Use optional chaining to avoid ReferenceError in browsers without process shim
     const envApiKey = typeof process !== 'undefined' ? process.env?.BITBADGES_API_KEY : undefined;
     const envApiUrl = typeof process !== 'undefined' ? process.env?.BITBADGES_API_URL : undefined;
 
-    this.BACKEND_URL = apiDetails.apiUrl || envApiUrl || 'https://api.bitbadges.io';
-    this.ConvertFunction = apiDetails.convertFunction;
-    this.apiKey = apiDetails.apiKey || envApiKey;
-    this.appendedHeaders = apiDetails.appendedHeaders || {};
+    this.BACKEND_URL = details.apiUrl || envApiUrl || 'https://api.bitbadges.io';
+    this.ConvertFunction = (details.convertFunction ?? BigIntify) as (num: NumberType) => T;
+    this.apiKey = details.apiKey || envApiKey;
+    this.appendedHeaders = details.appendedHeaders || {};
     this.axios = axios.create({
       withCredentials: true,
       headers: {
         'Content-type': 'application/json',
         'x-api-key': this.apiKey,
-        ...apiDetails.appendedHeaders
+        ...details.appendedHeaders
       }
     });
     attachScopedApiKey(this.axios, {
