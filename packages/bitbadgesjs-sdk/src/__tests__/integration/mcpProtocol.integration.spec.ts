@@ -245,7 +245,7 @@ describe('MCP Protocol Integration Suite (InMemoryTransport)', () => {
             coinTransfers: [
               {
                 to: CREATOR_BB,
-                coins: [{ denom: 'ubadge', amount: '1000000000' }]
+                coins: [{ denom: 'abadge', amount: '1000000000000000000' }]
               }
             ]
           }
@@ -370,15 +370,24 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
       const buildPrompt = await client.getPrompt({ name: 'build', arguments: { goal: 'create a vault' } });
       expect(buildPrompt.messages.length).toBeGreaterThan(0);
 
-      // Verify 9-decimal ubadge baseline through real stdio tool call
+      // Verify 18-decimal abadge default + legacy 9-decimal ubadge read compatibility through real stdio tool calls
       const badgeInfo = await client.callTool({
         name: 'lookup_token_info',
         arguments: { query: 'BADGE' }
       });
       expect(badgeInfo.isError).toBeFalsy();
       const rawText = (badgeInfo.content as Array<{ text: string }>)[0]?.text ?? '';
-      expect(rawText).toContain('ubadge');
-      expect(rawText).toContain('9');
+      expect(rawText).toContain('abadge');
+      expect(rawText).toContain('18');
+
+      const legacyBadgeInfo = await client.callTool({
+        name: 'lookup_token_info',
+        arguments: { query: 'ubadge' }
+      });
+      expect(legacyBadgeInfo.isError).toBeFalsy();
+      const legacyText = (legacyBadgeInfo.content as Array<{ text: string }>)[0]?.text ?? '';
+      expect(legacyText).toContain('ubadge');
+      expect(legacyText).toContain('9');
 
       // Schema rejection over real stdio
       const bad = await client.callTool({

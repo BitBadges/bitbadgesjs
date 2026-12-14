@@ -332,7 +332,7 @@ describe('BitBadgesAPI & node-rest-api Mock-HTTP Contract Suite', () => {
 
         if (parsed.pathname === generateEndpointBalances(TEST_ADDR) && req.method === 'GET') {
           return sendJson(200, {
-            balances: [{ denom: 'ubadge', amount: '1000000000' }],
+            balances: [{ denom: 'abadge', amount: '1000000000000000000' }],
             pagination: { next_key: '', total: 1 }
           });
         }
@@ -353,7 +353,7 @@ describe('BitBadgesAPI & node-rest-api Mock-HTTP Contract Suite', () => {
                 final_tally_result: { yes: '100', abstain: '0', no: '0', no_with_veto: '0' },
                 submit_time: '2026-01-01T00:00:00Z',
                 deposit_end_time: '2026-01-02T00:00:00Z',
-                total_deposit: [{ denom: 'ubadge', amount: '1000000000' }],
+                total_deposit: [{ denom: 'abadge', amount: '1000000000000000000' }],
                 voting_start_time: '2026-01-02T00:00:00Z',
                 voting_end_time: '2026-01-09T00:00:00Z'
               }
@@ -364,7 +364,7 @@ describe('BitBadgesAPI & node-rest-api Mock-HTTP Contract Suite', () => {
 
         if (parsed.pathname === generateEndpointProposalTally('7') && req.method === 'GET') {
           return sendJson(200, {
-            tally: { yes: '5000000000', abstain: '0', no: '0', no_with_veto: '0' }
+            tally: { yes: '5000000000000000000', abstain: '0', no: '0', no_with_veto: '0' }
           });
         }
 
@@ -388,7 +388,7 @@ describe('BitBadgesAPI & node-rest-api Mock-HTTP Contract Suite', () => {
 
         if (parsed.pathname === generateEndpointGetValidators() && req.method === 'GET') {
           return sendJson(200, {
-            validators: [{ operator_address: 'bbvaloper1test', status: 'BOND_STATUS_BONDED', tokens: '1000000000000' }],
+            validators: [{ operator_address: 'bbvaloper1test', status: 'BOND_STATUS_BONDED', tokens: '1000000000000000000000' }],
             pagination: { next_key: '', total: 1 }
           });
         }
@@ -397,8 +397,8 @@ describe('BitBadgesAPI & node-rest-api Mock-HTTP Contract Suite', () => {
           return sendJson(200, {
             delegation_responses: [
               {
-                balance: { denom: 'ubadge', amount: '5000000000' },
-                delegation: { delegator_address: TEST_ADDR, validator_address: 'bbvaloper1test', shares: '5000000000.0' }
+                balance: { denom: 'abadge', amount: '5000000000000000000' },
+                delegation: { delegator_address: TEST_ADDR, validator_address: 'bbvaloper1test', shares: '5000000000000000000.0' }
               }
             ],
             pagination: { next_key: '', total: 1 }
@@ -414,8 +414,8 @@ describe('BitBadgesAPI & node-rest-api Mock-HTTP Contract Suite', () => {
 
         if (parsed.pathname === generateEndpointDistributionRewardsByAddress(TEST_ADDR) && req.method === 'GET') {
           return sendJson(200, {
-            rewards: [{ validator_address: 'bbvaloper1test', reward: [{ denom: 'ubadge', amount: '123456789' }] }],
-            total: [{ denom: 'ubadge', amount: '123456789' }]
+            rewards: [{ validator_address: 'bbvaloper1test', reward: [{ denom: 'abadge', amount: '123456789000000000' }] }],
+            total: [{ denom: 'abadge', amount: '123456789000000000' }]
           });
         }
 
@@ -614,9 +614,9 @@ describe('BitBadgesAPI & node-rest-api Mock-HTTP Contract Suite', () => {
       expect(acctRes.data.account.base_account.account_number).toBe(HUGE_ACCOUNT_NUM);
       expect(acctRes.data.account.base_account.sequence).toBe(HUGE_SEQUENCE);
 
-      // Balances (9-decimal ubadge)
+      // Balances (18-decimal abadge)
       const balRes = await client.get(generateEndpointBalances(TEST_ADDR));
-      expect(balRes.data.balances[0]).toEqual({ denom: 'ubadge', amount: '1000000000' });
+      expect(balRes.data.balances[0]).toEqual({ denom: 'abadge', amount: '1000000000000000000' });
 
       // Broadcast POST body builder
       const rawTx = new TxRaw({
@@ -639,7 +639,7 @@ describe('BitBadgesAPI & node-rest-api Mock-HTTP Contract Suite', () => {
       const propsRes = await client.get(generateEndpointProposals());
       expect(propsRes.data.proposals[0].status).toBe(ProposalStatus.Voting);
       const tallyRes = await client.get(generateEndpointProposalTally('7'));
-      expect(tallyRes.data.tally.yes).toBe('5000000000');
+      expect(tallyRes.data.tally.yes).toBe('5000000000000000000');
 
       // IBC
       const ibcRes = await client.get(generateEndpointIBCChannels());
@@ -649,11 +649,11 @@ describe('BitBadgesAPI & node-rest-api Mock-HTTP Contract Suite', () => {
       const valsRes = await client.get(generateEndpointGetValidators());
       expect(valsRes.data.validators[0].operator_address).toBe('bbvaloper1test');
       const delsRes = await client.get(generateEndpointGetDelegations(TEST_ADDR));
-      expect(delsRes.data.delegation_responses[0].balance.denom).toBe('ubadge');
+      expect(delsRes.data.delegation_responses[0].balance.denom).toBe('abadge');
       const undelsRes = await client.get(generateEndpointGetUndelegations(TEST_ADDR));
       expect(undelsRes.data.unbonding_responses).toEqual([]);
       const rewardsRes = await client.get(generateEndpointDistributionRewardsByAddress(TEST_ADDR));
-      expect(rewardsRes.data.total[0].amount).toBe('123456789');
+      expect(rewardsRes.data.total[0].amount).toBe('123456789000000000');
 
       // Verify every single LCD path was hit accurately
       const hitPaths = requests.map((r) => `${r.method} ${r.pathname}`);

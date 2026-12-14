@@ -96,7 +96,7 @@ describe('Experimental Local-Only Code Mode — DTS, API Search, Sandboxed VM Ex
           kind: 'subscription',
           creator: '${ALICE_ETH}',
           name: 'CodeMode Sub',
-          minting: { durationMs: 2592000000, price: { amount: '5000000', denom: 'ubadge' } },
+          minting: { durationMs: 2592000000, price: { amount: '5000000000000000', denom: 'abadge' } },
           transferPolicy: { mode: 'non_transferable' },
           mutability: 'frozen'
         });

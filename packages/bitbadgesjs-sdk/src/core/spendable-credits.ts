@@ -25,6 +25,8 @@ function canonical(value: any): any {
 const same = (a: any, b: any) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 const approvalTerms = ({ uri, customData, version, details, fromList, toList, initiatedByList, ...terms }: any) => terms;
 
+const COIN_AMOUNT_LIMIT = 1n << 255n;
+
 export function inspectSpendableCredit(collection: any) {
   const config = JSON.parse(collection.customData ?? '{}').spendableCredit;
   if (config?.version !== 1 || !collection.standards?.includes('Spendable Credit') || collection.isArchived)
@@ -42,10 +44,12 @@ export function inspectSpendableCredit(collection: any) {
     const creditsPerPack = String(balances?.startBalances?.[0]?.amount ?? '');
     const purchaseType = balances?.allowAmountScaling ? ('scaled' as const) : ('fixed' as const);
     const maxPacks = purchaseType === 'fixed' ? '1' : String(balances?.maxScalingMultiplier ?? '');
-    const ceiling =
-      /^[1-9][0-9]*$/.test(pricePerPack) && /^[1-9][0-9]*$/.test(creditsPerPack)
-        ? BigInt(MAX_UINT64) / (BigInt(pricePerPack) > BigInt(creditsPerPack) ? BigInt(pricePerPack) : BigInt(creditsPerPack))
-        : 0n;
+    const ceiling = (() => {
+      if (!/^[1-9][0-9]*$/.test(pricePerPack) || !/^[1-9][0-9]*$/.test(creditsPerPack)) return 0n;
+      const creditsCeiling = BigInt(MAX_UINT64) / BigInt(creditsPerPack);
+      const paymentCeiling = (COIN_AMOUNT_LIMIT - 1n) / BigInt(pricePerPack);
+      return creditsCeiling < paymentCeiling ? creditsCeiling : paymentCeiling;
+    })();
     return {
       approvalId: approval.approvalId as string,
       mint: approval,
@@ -139,7 +143,7 @@ export function quoteSpendableCreditPurchase(collection: any, packs: string, app
   if (!/^[1-9][0-9]*$/.test(packs)) throw new Error('Packs must be a positive whole number.');
   const paymentAmount = BigInt(packs) * BigInt(option.pricePerPack);
   const creditsAmount = BigInt(packs) * BigInt(option.creditsPerPack);
-  if (paymentAmount > BigInt(MAX_UINT64)) throw new Error('Payment total exceeds uint64 range.');
+  if (paymentAmount >= COIN_AMOUNT_LIMIT) throw new Error('Payment total exceeds supported coin range.');
   if (creditsAmount > BigInt(MAX_UINT64)) throw new Error('Credit total exceeds uint64 range.');
   if (BigInt(packs) > BigInt(option.maxPacks)) throw new Error('Purchase exceeds maximum packs.');
   return {

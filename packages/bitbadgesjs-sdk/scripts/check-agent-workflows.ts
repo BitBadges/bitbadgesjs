@@ -185,9 +185,9 @@ try {
         { collectionId, creator, amount: '9007199.254740993', approvalId: 'alternate-deposit' },
         ['smart-tokens', 'deposit', collectionId, '--creator', creator, '--amount', '9007199.254740993', '--approval-id', 'alternate-deposit']
       );
-      assert.equal(exact.value.transfers[0].balances[0].amount, '9007199254740993');
+      assert.equal(exact.value.transfers[0].balances[0].amount, '9007199254740993000000000');
       assert.equal(exact.value.transfers[0].prioritizedApprovals[0].version, '7');
-      for (const amount of ['0', '-1', '1e3', '1.0000000001']) {
+      for (const amount of ['0', '-1', '1e3', '1.0000000000000000001']) {
         const invalid = await executeInstalledCli([
           'smart-tokens',
           'deposit',

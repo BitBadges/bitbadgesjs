@@ -49,7 +49,7 @@ describe('SDK-M1 — precompile data-converter decimal & uint64 precision', () =
           swapFee: '0.0000001',
           exitFee: '0.123456789012345678'
         },
-        poolAssets: [{ token: { denom: 'ubadge', amount: '1000000000' }, weight: '100' }]
+        poolAssets: [{ token: { denom: 'abadge', amount: '1000000000000000000' }, weight: '100' }]
       } as any);
 
       expect(converted.pool_params).toEqual({
@@ -80,19 +80,19 @@ describe('SDK-M1 — precompile data-converter decimal & uint64 precision', () =
 
       const swap = convertMsgSwapExactAmountIn({
         routes: [
-          { poolId: '1', tokenOutDenom: 'ubadge' },
+          { poolId: '1', tokenOutDenom: 'abadge' },
           { poolId: OVER_SAFE, tokenOutDenom: 'ibc/abc' }
         ],
         tokenIn: { denom: 'uatom', amount: '1000' },
         tokenOutMinAmount: '1'
       } as any);
       expect(swap.routes).toEqual([
-        { pool_id: 1, token_out_denom: 'ubadge' },
+        { pool_id: 1, token_out_denom: 'abadge' },
         { pool_id: OVER_SAFE, token_out_denom: 'ibc/abc' }
       ]);
 
       const swapIbc = convertMsgSwapExactAmountInWithIBCTransfer({
-        routes: [{ poolId: U64_MAX, tokenOutDenom: 'ubadge' }],
+        routes: [{ poolId: U64_MAX, tokenOutDenom: 'abadge' }],
         tokenIn: { denom: 'uatom', amount: '1000' },
         tokenOutMinAmount: '1'
       } as any);
@@ -108,8 +108,8 @@ describe('SDK-M1 — precompile data-converter decimal & uint64 precision', () =
       ).toThrow(/unsigned integer/i);
       expect(() =>
         convertMsgSwapExactAmountIn({
-          routes: [{ poolId: '-1', tokenOutDenom: 'ubadge' }],
-          tokenIn: { denom: 'ubadge', amount: '1' },
+          routes: [{ poolId: '-1', tokenOutDenom: 'abadge' }],
+          tokenIn: { denom: 'abadge', amount: '1' },
           tokenOutMinAmount: '1'
         } as any)
       ).toThrow(/unsigned integer/i);
