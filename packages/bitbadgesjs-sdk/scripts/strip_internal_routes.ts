@@ -10,7 +10,7 @@
  *   bun ./scripts/strip_internal_routes.ts ./openapitypes/combined.yaml [...]
  */
 import { readFileSync, writeFileSync } from 'fs';
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 
 import { formatOperationRef, stripInternalOperations } from './lib/internalRoutes';
 
