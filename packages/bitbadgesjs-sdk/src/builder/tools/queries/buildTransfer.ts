@@ -192,6 +192,7 @@ export async function handleBuildTransfer(input: BuildTransferInput): Promise<Bu
     }
 
     const approvalId = (matchedApproval.approvalId as string) || '';
+    const approvalVersion = matchedApproval.version != null ? String(matchedApproval.version) : '0';
     const criteria = (matchedApproval.approvalCriteria as Record<string, unknown>) || {};
     const warnings: string[] = [];
     const steps: string[] = [];
@@ -202,28 +203,62 @@ export async function handleBuildTransfer(input: BuildTransferInput): Promise<Bu
       transferFrom = 'Mint';
     }
 
-    // Build prioritizedApprovals
-    const prioritizedApprovals: Array<{ approvalId: string; approvalLevel: string; approverAddress: string }> = [{
+    // Build prioritizedApprovals (always include version to satisfy chain Uint decoding)
+    const prioritizedApprovals: Array<{ approvalId: string; approvalLevel: string; approverAddress: string; version: string }> = [{
       approvalId,
       approvalLevel: 'collection',
-      approverAddress: ''
+      approverAddress: '',
+      version: approvalVersion
     }];
 
     steps.push(`Using approval "${approvalId}" (${intent})`);
     steps.push(`prioritizedApprovals set to target this specific approval`);
 
+    // Detect approvals with predeterminedBalances so the chain calculates balances on-chain
+    // when explicit tokenIds were not supplied.
+    const predetermined = criteria.predeterminedBalances as Record<string, unknown> | null | undefined;
+    const hasPredeterminedBalances = Boolean(
+      predetermined &&
+      ((Array.isArray(predetermined.manualBalances) && predetermined.manualBalances.length > 0) ||
+        (predetermined.incrementedBalances &&
+          typeof predetermined.incrementedBalances === 'object' &&
+          Array.isArray((predetermined.incrementedBalances as Record<string, unknown>).startBalances) &&
+          ((predetermined.incrementedBalances as Record<string, unknown>).startBalances as unknown[]).length > 0))
+    );
+
+    const usePrecalculation = hasPredeterminedBalances && !input.tokenIds;
+
     // Build the transfer object
     const transfer: Record<string, unknown> = {
       from: transferFrom,
       toAddresses: [toAddress],
-      balances: [{
-        amount,
-        tokenIds,
-        ownershipTimes: FOREVER
-      }],
+      balances: usePrecalculation
+        ? []
+        : [{
+            amount,
+            tokenIds,
+            ownershipTimes: FOREVER
+          }],
+      ...(usePrecalculation
+        ? {
+            precalculateBalancesFromApproval: {
+              approvalId,
+              approvalLevel: 'collection',
+              approverAddress: '',
+              version: approvalVersion,
+              ...(input.amount && input.amount !== '1'
+                ? { precalculationOptions: { scalingMultiplier: input.amount } }
+                : {})
+            }
+          }
+        : {}),
       prioritizedApprovals,
       onlyCheckPrioritizedApprovals: false
     };
+
+    if (usePrecalculation) {
+      steps.push(`Using precalculateBalancesFromApproval for predeterminedBalances approval "${approvalId}"`);
+    }
 
     // Handle coinTransfers if payment required
     if (Array.isArray(criteria.coinTransfers) && criteria.coinTransfers.length > 0) {

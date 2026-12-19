@@ -15,7 +15,7 @@
  *   - Validation errors (zod parse failures) are caught and returned as
  *     {success: false, error}.
  */
-import { handleAddTransfer } from './addTransfer.js';
+import { addTransferTool, handleAddTransfer } from './addTransfer.js';
 import { getOrCreateSession, resetAllSessions } from '../../session/sessionState.js';
 
 const MAX = '18446744073709551615';
@@ -189,9 +189,83 @@ describe('handleAddTransfer', () => {
       const pa = getOrCreateSession().messages[1].value.transfers[0].prioritizedApprovals;
       expect(pa[0]).toEqual({ approvalId: 'x', approvalLevel: 'outgoing', approverAddress: 'bb1abc', version: '3' });
     });
+
+    it('accepts precalculateBalancesFromApproval with omitted balances and defaults approval metadata', () => {
+      const res = handleAddTransfer({
+        transfers: [{
+          from: 'Mint',
+          toAddresses: ['bb1alice'],
+          precalculateBalancesFromApproval: { approvalId: 'seq-mint' },
+          prioritizedApprovals: [{ approvalId: 'seq-mint' }]
+        }] as any
+      });
+      expect(res.success).toBe(true);
+      const transfer = getOrCreateSession().messages[1].value.transfers[0];
+      expect(transfer.balances).toEqual([]);
+      expect(transfer.precalculateBalancesFromApproval).toEqual({
+        approvalId: 'seq-mint',
+        approvalLevel: 'collection',
+        approverAddress: '',
+        version: '0'
+      });
+    });
+
+    it('accepts precalculateBalancesFromApproval with balances: [] and precalculationOptions', () => {
+      const res = handleAddTransfer({
+        transfers: [{
+          from: 'Mint',
+          toAddresses: ['bb1alice'],
+          balances: [],
+          precalculateBalancesFromApproval: {
+            approvalId: 'seq-mint',
+            approvalLevel: 'outgoing',
+            approverAddress: '0x1111111111111111111111111111111111111111',
+            version: '2',
+            precalculationOptions: {
+              scalingMultiplier: '3',
+              overrideTimestamp: '1700000000000',
+              tokenIdsOverride: [{ start: '5', end: '7' }]
+            }
+          }
+        }] as any
+      });
+      expect(res.success).toBe(true);
+      const transfer = getOrCreateSession().messages[1].value.transfers[0];
+      expect(transfer.balances).toEqual([]);
+      expect(transfer.precalculateBalancesFromApproval).toEqual({
+        approvalId: 'seq-mint',
+        approvalLevel: 'outgoing',
+        approverAddress: expect.stringMatching(/^bb1/),
+        version: '2',
+        precalculationOptions: {
+          scalingMultiplier: '3',
+          overrideTimestamp: '1700000000000',
+          tokenIdsOverride: [{ start: '5', end: '7' }]
+        }
+      });
+    });
+
+    it('exposes precalculateBalancesFromApproval in addTransferTool.inputSchema without requiring balances', () => {
+      const itemSchema = addTransferTool.inputSchema.properties.transfers.items;
+      expect(itemSchema.required).toEqual(['from', 'toAddresses']);
+      expect(itemSchema.required).not.toContain('balances');
+      expect(itemSchema.properties.precalculateBalancesFromApproval).toBeDefined();
+      expect(itemSchema.properties.precalculateBalancesFromApproval.required).toEqual(['approvalId']);
+    });
   });
 
   describe('validation errors', () => {
+    it('rejects a transfer with empty balances and no precalculateBalancesFromApproval', () => {
+      const res = handleAddTransfer({
+        transfers: [{
+          from: 'Mint',
+          toAddresses: ['bb1alice'],
+          balances: []
+        }] as any
+      });
+      expect(res.success).toBe(false);
+      expect(res.error).toMatch(/precalculateBalancesFromApproval/);
+    });
     it('rejects a call with zero transfers', () => {
       const res = handleAddTransfer({ transfers: [] });
       expect(res.success).toBe(false);

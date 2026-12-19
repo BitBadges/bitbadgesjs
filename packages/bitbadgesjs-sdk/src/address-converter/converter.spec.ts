@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { bech32 } from 'bech32';
-import { convertToBitBadgesAddress, cosmosAddressFromPublicKey, isAddressValid } from './converter.js';
+import { convertToBitBadgesAddress, convertToCosmosAddress, cosmosAddressFromPublicKey, isAddressValid } from './converter.js';
 import { SupportedChain } from '../common/types.js';
 
 /**
@@ -50,5 +50,15 @@ describe('bbvaloper address validation', () => {
       expect(convertToBitBadgesAddress(addr)).toBe('');
     }
     expect(isAddressValid(validValoper, SupportedChain.ETH)).toBe(false);
+  });
+});
+
+describe('convertToCosmosAddress deprecated alias', () => {
+  it('aliases convertToBitBadgesAddress for EVM and bb1 addresses', () => {
+    const evmAddr = '0x1111111111111111111111111111111111111111';
+    expect(convertToCosmosAddress).toBe(convertToBitBadgesAddress);
+    expect(convertToCosmosAddress(evmAddr)).toBe(convertToBitBadgesAddress(evmAddr));
+    expect(convertToCosmosAddress(PINNED_BB_ADDRESS)).toBe(PINNED_BB_ADDRESS);
+    expect(convertToCosmosAddress('invalid')).toBe('');
   });
 });

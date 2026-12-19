@@ -39,15 +39,73 @@ beforeEach(() => {
   getCollectionsMock.mockResolvedValue({ success: true, data: { collections: [liveCollection] } });
 });
 
-test('build_transfer defaults to every valid token ID from validTokenIds', async () => {
+test('build_transfer defaults to every valid token ID from validTokenIds and includes prioritizedApprovals version', async () => {
   const result: any = await handleBuildTransfer({
     collectionId: '1',
     fromAddress: 'Mint',
     toAddress: 'bb1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zql3w7'
   } as any);
   expect(result.success).toBe(true);
-  const balances = result.transaction.messages[0].value.transfers[0].balances;
-  expect(balances[0].tokenIds).toEqual([{ start: '1', end: '20' }]);
+  const transfer = result.transaction.messages[0].value.transfers[0];
+  expect(transfer.balances[0].tokenIds).toEqual([{ start: '1', end: '20' }]);
+  expect(transfer.prioritizedApprovals).toEqual([
+    { approvalId: 'public-mint', approvalLevel: 'collection', approverAddress: '', version: '0' }
+  ]);
+  expect(transfer.precalculateBalancesFromApproval).toBeUndefined();
+});
+
+test('build_transfer uses precalculateBalancesFromApproval when matched approval defines predeterminedBalances', async () => {
+  getCollectionsMock.mockResolvedValueOnce({
+    success: true,
+    data: {
+      collections: [
+        {
+          ...liveCollection,
+          collectionApprovals: [
+            {
+              approvalId: 'seq-mint',
+              version: '4',
+              fromListId: 'Mint',
+              toListId: 'All',
+              initiatedByListId: 'All',
+              transferTimes: FOREVER,
+              tokenIds: [{ start: '1', end: '20' }],
+              ownershipTimes: FOREVER,
+              approvalCriteria: {
+                predeterminedBalances: {
+                  incrementedBalances: {
+                    startBalances: [{ amount: '1', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: FOREVER }],
+                    incrementTokenIdsBy: '1',
+                    incrementOwnershipTimesBy: '0'
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  });
+
+  const result: any = await handleBuildTransfer({
+    collectionId: '1',
+    fromAddress: 'Mint',
+    toAddress: 'bb1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zql3w7',
+    amount: '2'
+  } as any);
+  expect(result.success).toBe(true);
+  const transfer = result.transaction.messages[0].value.transfers[0];
+  expect(transfer.balances).toEqual([]);
+  expect(transfer.prioritizedApprovals).toEqual([
+    { approvalId: 'seq-mint', approvalLevel: 'collection', approverAddress: '', version: '4' }
+  ]);
+  expect(transfer.precalculateBalancesFromApproval).toEqual({
+    approvalId: 'seq-mint',
+    approvalLevel: 'collection',
+    approverAddress: '',
+    version: '4',
+    precalculationOptions: { scalingMultiplier: '2' }
+  });
 });
 
 test('analyze_collection reads collectionMetadata and validTokenIds', async () => {

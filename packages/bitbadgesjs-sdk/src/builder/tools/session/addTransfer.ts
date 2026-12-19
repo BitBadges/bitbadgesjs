@@ -26,10 +26,27 @@ const BalanceSchema = z.object({
     .describe('Ownership time ranges. Default: forever.')
 });
 
+const PrecalculationOptionsSchema = z.object({
+  overrideTimestamp: z.string().optional().describe('Optional UNIX ms timestamp override for precalculation.'),
+  tokenIdsOverride: z.array(UintRangeSchema).optional().describe('Optional token ID ranges overriding predetermined token IDs.'),
+  scalingMultiplier: z.string().optional().describe('Optional multiplier when allowAmountScaling is enabled on the approval.')
+});
+
+const PrecalculateBalancesFromApprovalSchema = z.object({
+  approvalId: z.string().describe('The approvalId with predeterminedBalances to precalculate balances from.'),
+  approverAddress: z.string().optional().default('').describe('Approver address (empty string "" for collection-level approvals).'),
+  approvalLevel: z.string().optional().describe('Approval level: "collection" (default), "incoming", or "outgoing".'),
+  version: z.string().optional().describe('Approval version. Default "0" (a just-created collection).'),
+  precalculationOptions: PrecalculationOptionsSchema.optional().describe('Optional precalculation overrides (e.g., scalingMultiplier).')
+});
+
 const TransferSchema = z.object({
   from: z.string().describe('Sender address (bb1... or 0x...). Use "Mint" to mint new tokens.'),
   toAddresses: z.array(z.string()).describe('Recipient addresses (bb1... or 0x...).'),
-  balances: z.array(BalanceSchema).describe('What to transfer: amount × tokenIds × ownershipTimes.'),
+  balances: z.array(BalanceSchema).optional().default([])
+    .describe('What to transfer: amount × tokenIds × ownershipTimes. Required unless precalculateBalancesFromApproval is set (when set, balances may be omitted or []).'),
+  precalculateBalancesFromApproval: PrecalculateBalancesFromApprovalSchema.optional()
+    .describe('Delegate balance computation to an approval with predeterminedBalances. When set, balances may be omitted or [].'),
   prioritizedApprovals: z.array(z.object({
     approvalId: z.string().describe('The approvalId from the collection that authorizes this transfer.'),
     approverAddress: z.string().optional().default('').describe('Address of the approver. Usually empty string for collection-level approvals.'),
@@ -38,7 +55,10 @@ const TransferSchema = z.object({
   })).optional().default([]).describe('Which approval(s) to use. Required for minting — reference the mint approval by ID.'),
   merkleProofs: z.array(z.any()).optional().default([]),
   memo: z.string().optional().default('')
-});
+}).refine(
+  (t) => t.balances.length > 0 || Boolean(t.precalculateBalancesFromApproval),
+  { message: 'Each transfer must provide either non-empty balances or precalculateBalancesFromApproval.' }
+);
 
 export const addTransferSchema = z.object({
   sessionId: z.string().optional().describe('Session ID. Omit for default session.'),
@@ -65,7 +85,7 @@ export const addTransferTool = {
             toAddresses: { type: 'array', items: { type: 'string' }, description: 'Recipient addresses (bb1... or 0x...).' },
             balances: {
               type: 'array',
-              description: 'What to transfer: amount × tokenIds × ownershipTimes.',
+              description: 'What to transfer: amount × tokenIds × ownershipTimes. Required unless precalculateBalancesFromApproval is set (may be omitted or [] when precalculating).',
               items: {
                 type: 'object',
                 properties: {
@@ -75,6 +95,25 @@ export const addTransferTool = {
                 },
                 required: ['amount', 'tokenIds']
               }
+            },
+            precalculateBalancesFromApproval: {
+              type: 'object',
+              description: 'Compute balances on-chain from an approval with predeterminedBalances. When provided, balances may be omitted or [].',
+              properties: {
+                approvalId: { type: 'string' },
+                approverAddress: { type: 'string', description: 'Default "" for collection-level approvals.' },
+                approvalLevel: { type: 'string', description: 'Default "collection".' },
+                version: { type: 'string', description: 'Default "0".' },
+                precalculationOptions: {
+                  type: 'object',
+                  properties: {
+                    overrideTimestamp: { type: 'string' },
+                    tokenIdsOverride: { type: 'array', items: { type: 'object', properties: { start: { type: 'string' }, end: { type: 'string' } }, required: ['start', 'end'] } },
+                    scalingMultiplier: { type: 'string' }
+                  }
+                }
+              },
+              required: ['approvalId']
             },
             prioritizedApprovals: {
               type: 'array',
@@ -92,7 +131,7 @@ export const addTransferTool = {
             },
             memo: { type: 'string' }
           },
-          required: ['from', 'toAddresses', 'balances']
+          required: ['from', 'toAddresses']
         }
       }
     },
@@ -105,23 +144,40 @@ export function handleAddTransfer(input: Record<string, any>): Record<string, an
     const parsed = addTransferSchema.parse(input);
 
     const transferValue = {
-      transfers: parsed.transfers.map((t) => ({
-        from: t.from === 'Mint' ? 'Mint' : ensureBb1(t.from),
-        toAddresses: t.toAddresses.map((a: string) => ensureBb1(a)),
-        balances: t.balances,
-        // The chain decodes `version` as a required Uint and `approvalLevel`
-        // as the approval scope; the JSON-arg chain-binary path
-        // (`bb deploy --with-keyring`) rejects the transfer with
-        // "version is uninitialized" when they are omitted.
-        prioritizedApprovals: (t.prioritizedApprovals || []).map((p: Record<string, any>) => ({
-          approvalId: p.approvalId,
-          approvalLevel: p.approvalLevel || 'collection',
-          approverAddress: p.approverAddress ?? '',
-          version: p.version ?? '0'
-        })),
-        merkleProofs: t.merkleProofs || [],
-        memo: t.memo || ''
-      }))
+      transfers: parsed.transfers.map((t) => {
+        const precalc = t.precalculateBalancesFromApproval
+          ? {
+              approvalId: t.precalculateBalancesFromApproval.approvalId,
+              approvalLevel: t.precalculateBalancesFromApproval.approvalLevel || 'collection',
+              approverAddress: t.precalculateBalancesFromApproval.approverAddress
+                ? ensureBb1(t.precalculateBalancesFromApproval.approverAddress)
+                : '',
+              version: t.precalculateBalancesFromApproval.version ?? '0',
+              ...(t.precalculateBalancesFromApproval.precalculationOptions
+                ? { precalculationOptions: t.precalculateBalancesFromApproval.precalculationOptions }
+                : {})
+            }
+          : undefined;
+
+        return {
+          from: t.from === 'Mint' ? 'Mint' : ensureBb1(t.from),
+          toAddresses: t.toAddresses.map((a: string) => ensureBb1(a)),
+          balances: t.balances,
+          ...(precalc ? { precalculateBalancesFromApproval: precalc } : {}),
+          // The chain decodes `version` as a required Uint and `approvalLevel`
+          // as the approval scope; the JSON-arg chain-binary path
+          // (`bb deploy --with-keyring`) rejects the transfer with
+          // "version is uninitialized" when they are omitted.
+          prioritizedApprovals: (t.prioritizedApprovals || []).map((p: Record<string, any>) => ({
+            approvalId: p.approvalId,
+            approvalLevel: p.approvalLevel || 'collection',
+            approverAddress: p.approverAddress ?? '',
+            version: p.version ?? '0'
+          })),
+          merkleProofs: t.merkleProofs || [],
+          memo: t.memo || ''
+        };
+      })
     };
 
     const { index } = addTransfer(parsed.sessionId, transferValue);
