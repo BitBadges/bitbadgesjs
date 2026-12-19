@@ -20,6 +20,7 @@ describe('isLocalApiUrl', () => {
 
   it('does not treat hosted BitBadges as local', () => {
     expect(isLocalApiUrl('https://api.bitbadges.io')).toBe(false);
+    expect(isLocalApiUrl('https://api-testnet.bitbadges.io')).toBe(false);
     expect(isLocalApiUrl('https://api.bitbadges.io/testnet')).toBe(false);
     expect(isLocalApiUrl(undefined)).toBe(false);
     expect(isLocalApiUrl('')).toBe(false);

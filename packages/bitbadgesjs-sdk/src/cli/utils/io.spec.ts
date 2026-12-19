@@ -113,7 +113,7 @@ describe('getApiUrl', () => {
     const prior = process.env.BITBADGES_TESTNET_OFFLINE;
     process.env.BITBADGES_TESTNET_OFFLINE = 'false';
     try {
-      expect(getApiUrl({ testnet: true })).toBe('https://api.testnet.bitbadges.io');
+      expect(getApiUrl({ testnet: true })).toBe('https://api-testnet.bitbadges.io');
     } finally {
       if (prior === undefined) delete process.env.BITBADGES_TESTNET_OFFLINE;
       else process.env.BITBADGES_TESTNET_OFFLINE = prior;

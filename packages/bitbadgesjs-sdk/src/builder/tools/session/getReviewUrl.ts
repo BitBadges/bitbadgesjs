@@ -98,11 +98,24 @@ function normalizeAndValidateFrontendBase(rawUrl: string, allowAnyHttpsOrigin: b
   return `${parsed.origin}${trimmedPath}`;
 }
 
+function isTestnetApiUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'api-testnet.bitbadges.io' || host === 'api.testnet.bitbadges.io' || host === 'testnet-api.bitbadges.io') {
+      return true;
+    }
+    return parsed.pathname === '/testnet' || parsed.pathname.startsWith('/testnet/');
+  } catch {
+    return url.includes('/testnet');
+  }
+}
+
 /** BITBADGES_FRONTEND_URL, else infer testnet from the API URL, else mainnet. */
 export function resolveFrontendBase(explicit?: string): string {
   if (explicit) return normalizeAndValidateFrontendBase(explicit, false);
   if (process.env.BITBADGES_FRONTEND_URL) return normalizeAndValidateFrontendBase(process.env.BITBADGES_FRONTEND_URL, true);
-  return getApiUrl().includes('/testnet') ? 'https://testnet.bitbadges.io' : 'https://bitbadges.io';
+  return isTestnetApiUrl(getApiUrl()) ? 'https://testnet.bitbadges.io' : 'https://bitbadges.io';
 }
 
 export async function handleGetReviewUrl(input: GetReviewUrlInput): Promise<GetReviewUrlResult> {

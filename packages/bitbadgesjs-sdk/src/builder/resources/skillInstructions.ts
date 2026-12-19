@@ -1332,7 +1332,7 @@ The actual token expiration is set per-mint via the MsgTransferTokens \`ownershi
 - mustOwnAmounts: { start: 0, end: 0 } = must NOT own (exclusion)
 - Tiered access: different token IDs = different access levels
 - Time-bounded access: combine ownershipTimes with subscription tokens
-- Server-side verification: BitBadgesApi.verifyOwnership() or Blockin sign-in`,
+- Server-side verification: BitBadgesAPI.verifyOwnershipRequirements() or Blockin sign-in`,
     instructions: `## BB-402 Token-Gated Access Protocol
 
 BB-402 is a protocol for token-gated access to APIs and digital resources. It uses HTTP 402 Payment Required responses to signal that badge ownership is needed.
@@ -1382,7 +1382,7 @@ Require badges from multiple collections using $and/$or logic.
 1. **Create the gate badge collection**: Use NFT, fungible, or subscription patterns
 2. **Configure ownership requirements**: Define what badges grant what access
 3. **Server integration**: Use BitBadges API to verify ownership:
-   - \`BitBadgesApi.verifyOwnership()\` for programmatic checks
+   - \`api.verifyOwnershipRequirements()\` (via \`BitBadgesAPI\`) for programmatic checks
    - Blockin sign-in for session-based authentication
 4. **Client integration**: Handle 402 responses, present proof of ownership
 

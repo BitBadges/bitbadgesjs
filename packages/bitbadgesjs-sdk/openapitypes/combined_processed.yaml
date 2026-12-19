@@ -39,8 +39,8 @@ info:
     1. Set up an approved password sign in in your account settings tab on https://bitbadges.io with desired scopes (e.g. `completeClaims`)
     2. Sign in using:
     ```typescript
-    const { message } = await BitBadgesApi.getSignInChallenge(...);
-    const verificationRes = await BitBadgesApi.verifySignIn({
+    const { message } = await api.getSignInChallenge(...);
+    const verificationRes = await api.verifySignIn({
         message,
         signature: '', //Empty string
         password: '...'
@@ -193,7 +193,7 @@ info:
 servers:
   - url: https://api.bitbadges.io/api/v0
     description: Production API Server
-  - url: https://api.bitbadges.io/testnet/api/v0
+  - url: https://api-testnet.bitbadges.io/api/v0
     description: Testnet API Server
 security:
   - apiKey: []
@@ -228,7 +228,7 @@ paths:
         Retrieves an account by address or username.
 
         ```tsx
-        const res = await BitBadgesApi.getAccount({ address: '...', username: '...' });
+        const res = await api.getAccount({ address: '...', username: '...' });
         console.log(res);
         ```
 
@@ -301,7 +301,7 @@ paths:
         Retrieves accounts and accompanying details. This route is all-inclusive and uses a view-based approach to fetch specific data about the account. See more in the tutorial below.
 
         ```tsx
-        const accountsRes = await BitBadgesApi.getAccounts({
+        const accountsRes = await api.getAccounts({
           accountsToFetch: [
             {
               //example
@@ -385,7 +385,7 @@ paths:
         Gets a specific collection.
 
         ```tsx
-        await BitBadgesApi.getCollection("123", { ... });
+        await api.getCollection("123", { ... });
         ```
 
         SDK Links:
@@ -432,7 +432,7 @@ paths:
         Gets current metadata for a specific token in a collection.
 
         ```tsx
-        await BitBadgesApi.getTokenMetadata("123", "1");
+        await api.getTokenMetadata("123", "1");
         ```
 
         SDK Links:
@@ -481,7 +481,7 @@ paths:
         Retrieves collections and associated details. This route is all-inclusive and uses a view-based approach to fetch specific data about collections, including metadata, balances, owners, and more.
 
         ```tsx
-        const res = await BitBadgesApi.getCollections({
+        const res = await api.getCollections({
           collectionsToFetch: [
             {
               collectionId: 1n,
@@ -557,7 +557,7 @@ paths:
         For more advanced queries returning the whole balance document, please use the GET `/collection/{collectionId}/balance/{address}` endpoint (also accepts POST as an alias).
 
         ```tsx
-        const res = await BitBadgesApi.getBalanceByAddressSpecificToken(collectionId, address, tokenId);
+        const res = await api.getBalanceByAddressSpecificToken(collectionId, address, tokenId);
         console.log(res);
         ```
 
@@ -622,7 +622,7 @@ paths:
         **Note:** This endpoint fetches balances from the BitBadges standard only. If you need core x/bank or IBC balances (including BitBadges tokens wrapped to x/bank format), please use the [blockchain API](https://lcd.bitbadges.io/#/).
 
         ```tsx
-        const res = await BitBadgesApi.getBalanceByAddress(collectionId, address, { ...options });
+        const res = await api.getBalanceByAddress(collectionId, address, { ...options });
         console.log(res);
         ```
 
@@ -695,7 +695,7 @@ paths:
         Gets a claim by specific ID.
 
         ```tsx
-        await BitBadgesApi.getClaim("claim123", { ... });
+        await api.getClaim("claim123", { ... });
         ```
 
         SDK Links:
@@ -758,7 +758,7 @@ paths:
         Gets a developer app by specific ID.
 
         ```tsx
-        await BitBadgesApi.getDeveloperApp("clientId123", { ... });
+        await api.getDeveloperApp("clientId123", { ... });
         ```
 
         SDK Links:
@@ -799,7 +799,7 @@ paths:
         Creates a new OAuth app.
 
         ```tsx
-        await BitBadgesApi.createDeveloperApp(...);
+        await api.createDeveloperApp(...);
         ```
 
         SDK Links:
@@ -845,7 +845,7 @@ paths:
         Updates an existing OAuth app.
 
         ```tsx
-        await BitBadgesApi.updateDeveloperApp(...);
+        await api.updateDeveloperApp(...);
         ```
 
         SDK Links:
@@ -891,7 +891,7 @@ paths:
         Deletes an existing OAuth app.
 
         ```tsx
-        await BitBadgesApi.deleteDeveloperApp(...);
+        await api.deleteDeveloperApp(...);
         ```
 
         SDK Links:
@@ -938,7 +938,7 @@ paths:
         Gets a plugin by specific ID.
 
         ```tsx
-        await BitBadgesApi.getPlugin("plugin123", { ... });
+        await api.getPlugin("plugin123", { ... });
         ```
 
         SDK Links:
@@ -979,7 +979,7 @@ paths:
         Gets a utility page by specific ID.
 
         ```tsx
-        await BitBadgesApi.getUtilityPage("utilityPage123", { ... });
+        await api.getUtilityPage("utilityPage123", { ... });
         ```
 
         SDK Links:
@@ -1020,7 +1020,7 @@ paths:
         Gets a dynamic data store by specific ID.
 
         ```tsx
-        await BitBadgesApi.getDynamicDataStore("dynamicStore123", { ... });
+        await api.getDynamicDataStore("dynamicStore123", { ... });
         ```
 
         SDK Links:
@@ -1067,7 +1067,7 @@ paths:
         Gets a value from a dynamic data store by specific ID and key.
 
         ```tsx
-        await BitBadgesApi.getDynamicDataStoreValue("dynamicStore123", { key: "key123", ... });
+        await api.getDynamicDataStoreValue("dynamicStore123", { key: "key123", ... });
         ```
 
         SDK Links:
@@ -1129,7 +1129,7 @@ paths:
         Gets a paginated list of values from a dynamic data store by specific ID.
 
         ```tsx
-        await BitBadgesApi.getDynamicDataStoreValuesPaginated("dynamicStore123", { ... });
+        await api.getDynamicDataStoreValuesPaginated("dynamicStore123", { ... });
         ```
 
         SDK Links:
@@ -1191,7 +1191,7 @@ paths:
         Creates a new dynamic data store.
 
         ```tsx
-        await BitBadgesApi.createDynamicDataStore(...);
+        await api.createDynamicDataStore(...);
         ```
 
         SDK Links:
@@ -1237,7 +1237,7 @@ paths:
         Updates a dynamic data store.
 
         ```tsx
-        await BitBadgesApi.updateDynamicDataStore(...);
+        await api.updateDynamicDataStore(...);
         ```
 
         SDK Links:
@@ -1283,7 +1283,7 @@ paths:
         Deletes a dynamic data store.
 
         ```tsx
-        await BitBadgesApi.deleteDynamicDataStore(...);
+        await api.deleteDynamicDataStore(...);
         ```
 
         SDK Links:
@@ -1327,7 +1327,7 @@ paths:
       description: |
         Gets the current status details about the blockchain / indexer (gas, block height, etc).
         ```tsx
-        const res = await BitBadgesApi.getStatus();
+        const res = await api.getStatus();
         ```
 
         SDK Links:
@@ -1384,7 +1384,7 @@ paths:
         Returns a list of addresses and their corresponding balances for the specified token ID.
 
         ```tsx
-        const res = await BitBadgesApi.getOwners(
+        const res = await api.getOwners(
           collectionId,
           tokenId,
           {
@@ -1454,7 +1454,7 @@ paths:
         Retrieves the activity in a paginated format for a specific token in a collection.
 
         ```tsx
-        const res = await BitBadgesApi.getTokenActivity(
+        const res = await api.getTokenActivity(
           collectionId,
           tokenId,
           {
@@ -1543,12 +1543,12 @@ paths:
         ```
 
         ```tsx
-        const res = await BitBadgesApi.completeClaim(claimId, address, { _expectedVersion: 1, ...body });
+        const res = await api.completeClaim(claimId, address, { _expectedVersion: 1, ...body });
         console.log(res.claimAttemptId);
 
         //Sleep 2 seconds
 
-        const res = await BitBadgesApi.getClaimAttemptStatus(res.claimAttemptId);
+        const res = await api.getClaimAttemptStatus(res.claimAttemptId);
         console.log(res) // { success: true }
         ```
 
@@ -1619,7 +1619,7 @@ paths:
         response for the final result.
 
         ```tsx
-        const res = await BitBadgesApi.simulateClaim(claimId, address, { ...body });
+        const res = await api.simulateClaim(claimId, address, { ...body });
         ```
 
         _expectedVersion is required and must match the version of the claim. If you want to override this check,
@@ -1700,7 +1700,7 @@ paths:
         This is used to bridge the gap between the off-chain claim and on-chain approval / transfer.
 
         ```tsx
-        const res = await BitBadgesApi.getReservedCodes(claimId, address);
+        const res = await api.getReservedCodes(claimId, address);
         ```
 
         Documentation References / Tutorials:
@@ -1765,7 +1765,7 @@ paths:
         Retrieves the status of a claim attempt by the ID received when submitting.
 
         ```tsx
-        const res = await BitBadgesApi.getClaimAttemptStatus(claimAttemptId);
+        const res = await api.getClaimAttemptStatus(claimAttemptId);
         ```
 
         Documentation References / Tutorials:
@@ -1815,7 +1815,7 @@ paths:
         via the BitBadges blockchain node.
 
         ```tsx
-        const res = await BitBadgesApi.broadcastTx(...);
+        const res = await api.broadcastTx(...);
         ```
 
         Documentation References / Tutorials:
@@ -1864,7 +1864,7 @@ paths:
         via the BitBadges blockchain node.
 
         ```tsx
-        const res = await BitBadgesApi.simulateTx(...);
+        const res = await api.simulateTx(...);
         ```
 
         Documentation References / Tutorials:
@@ -1958,7 +1958,7 @@ paths:
         This can be called by the user or the authorized application.
 
         ```tsx
-        await BitBadgesApi.revokeOauthAuthorization({ token });
+        await api.revokeOauthAuthorization({ token });
         ```
 
 
@@ -2001,7 +2001,7 @@ paths:
         Rotates a Sign In with BitBadges request. This is typically used to rotate a QR code to a new value.
 
         ```tsx
-        const res = await BitBadgesApi.rotateSIWBBRequest(...);
+        const res = await api.rotateSIWBBRequest(...);
         ```
 
         Documentation References / Tutorials:
@@ -2053,7 +2053,7 @@ paths:
         Deletes an authentication code from the user's account.
 
         ```tsx
-        const res = await BitBadgesApi.deleteSIWBBRequest(...);
+        const res = await api.deleteSIWBBRequest(...);
         ```
 
         Documentation References / Tutorials:
@@ -2106,7 +2106,7 @@ paths:
         Note: This is typically not recommended to be called directly. Instead, direct the user to use the frontend authorization flow.
 
         ```tsx
-        const res = await BitBadgesApi.createSIWBBRequest(...);
+        const res = await api.createSIWBBRequest(...);
         ```
 
         Documentation References / Tutorials:
@@ -2163,7 +2163,7 @@ paths:
         the code for the access token / confirmations.
 
         ```tsx
-        const res = await BitBadgesApi.getSIWBBRequestsForDeveloperApp(...);
+        const res = await api.getSIWBBRequestsForDeveloperApp(...);
         ```
 
         Documentation References / Tutorials:
@@ -2221,7 +2221,7 @@ paths:
         Gets the refresh status for a collection. Used to track if any errors occur during a refresh, or if it is in the queue or not.
 
         ```tsx
-        const res = await BitBadgesApi.getRefreshStatus(...);
+        const res = await api.getRefreshStatus(...);
         ```
 
         SDK Links:
@@ -2259,7 +2259,7 @@ paths:
         Search through the signed in user's claims they have created / are managing.
 
         ```tsx
-        const res = await BitBadgesApi.searchClaims(...);
+        const res = await api.searchClaims(...);
         ```
 
         Documentation References / Tutorials:
@@ -2322,7 +2322,7 @@ paths:
         To fetch private parameters and state, you must be the manager of the claim, signed in, and request it.
 
         ```tsx
-        const res = await BitBadgesApi.getClaims({
+        const res = await api.getClaims({
           claimsToFetch: [
             {
               claimId: '123',
@@ -2383,7 +2383,7 @@ paths:
         - Linked to on-chain approvals (user or collection level) - This is advanced. If you need this, please reach out to us. Updates are fine, but creation uses an advanced processs that is undocumented currently.
 
         ```tsx
-        const res = await BitBadgesApi.createClaims(...);
+        const res = await api.createClaims(...);
         ```
 
         Documentation References / Tutorials:
@@ -2444,7 +2444,7 @@ paths:
         - Linked to on-chain approvals (user or collection level) - Specify the valid collectionId. Note: This is advanced. Please reach out if you need this.
 
         ```tsx
-        const res = await BitBadgesApi.updateClaims(...);
+        const res = await api.updateClaims(...);
         ```
 
         Documentation References / Tutorials:
@@ -2500,7 +2500,7 @@ paths:
         to be done through the site, not the API, because they require special configuration.
 
         ```tsx
-        const res = await BitBadgesApi.deleteClaims(...);
+        const res = await api.deleteClaims(...);
         ```
 
         Documentation References / Tutorials:
@@ -2603,7 +2603,7 @@ paths:
         can also request failed attempts and view the errors.
 
         ```tsx
-        const res = await BitBadgesApi.getClaimAttempts(claimId, {
+        const res = await api.getClaimAttempts(claimId, {
           address: "",
           bookmark: "",
           includeErrors: true
@@ -2691,7 +2691,7 @@ paths:
         if you are authenticated and meet the claim's gated content requirements.
 
         ```typescript
-        const res = await BitBadgesApi.getGatedContentForClaim(claimId);
+        const res = await api.getGatedContentForClaim(claimId);
         ```
 
         SDK Links:
@@ -2740,7 +2740,7 @@ paths:
         For more information on this route, see the Dynamic Stores > Manage tab in the developer portal.
 
         ```tsx
-        await BitBadgesApi.performStoreAction(...);
+        await api.performStoreAction(...);
         ```
 
         Documentation References / Tutorials:
@@ -2793,7 +2793,7 @@ paths:
         For more information on this route, see the Dynamic Stores > Manage tab in the developer portal.
 
         ```tsx
-        await BitBadgesApi.performBatchStoreAction(...);
+        await api.performBatchStoreAction(...);
         ```
 
         Documentation References / Tutorials:
@@ -2844,7 +2844,7 @@ paths:
         Fetches dynamic stores by ID(s).
 
         ```tsx
-        await BitBadgesApi.getDynamicDataStores(...);
+        await api.getDynamicDataStores(...);
         ```
 
         Documentation References / Tutorials:
@@ -2895,7 +2895,7 @@ paths:
         Searches for dynamic stores based on the provided criteria. Currently, this only gets the signed in user's dynamic stores.
 
         ```tsx
-        await BitBadgesApi.searchDynamicDataStores(...);
+        await api.searchDynamicDataStores(...);
         ```
 
         Documentation References / Tutorials:
@@ -2946,7 +2946,7 @@ paths:
         Fetches activity history for dynamic stores.
 
         ```tsx
-        await BitBadgesApi.getDynamicDataActivity(...);
+        await api.getDynamicDataActivity(...);
         ```
 
         Documentation References / Tutorials:
@@ -3009,7 +3009,7 @@ paths:
         Fetches plugins based on the provided criteria.
 
         ```tsx
-        await BitBadgesApi.getPlugins(...);
+        await api.getPlugins(...);
         ```
 
         SDK Links:
@@ -3057,7 +3057,7 @@ paths:
         Searches for plugins based on the provided criteria.
 
         ```tsx
-        await BitBadgesApi.searchPlugins(...);
+        await api.searchPlugins(...);
         ```
 
         SDK Links:
@@ -3128,7 +3128,7 @@ paths:
         Requires authentication for private listings.
 
         ```tsx
-        await BitBadgesApi.getUtilityPages(...);
+        await api.getUtilityPages(...);
         ```
 
         SDK Links:
@@ -3176,7 +3176,7 @@ paths:
         this only gets the signed in user's utility pages.
 
         ```tsx
-          await BitBadgesApi.searchUtilityPages(...);
+          await api.searchUtilityPages(...);
         ```
 
         SDK Links:
@@ -3224,7 +3224,7 @@ paths:
         Creates a new utility page. This is also available in the developer portal.
 
         ```tsx
-        await BitBadgesApi.createUtilityPage(...);
+        await api.createUtilityPage(...);
         ```
 
         SDK Links:
@@ -3270,7 +3270,7 @@ paths:
         Updates an existing utility page. This is also available in the developer portal.
 
         ```tsx
-        await BitBadgesApi.updateUtilityPage(...);
+        await api.updateUtilityPage(...);
         ```
 
         SDK Links:
@@ -3316,7 +3316,7 @@ paths:
         Deletes a utility page. This is also available in the developer portal.
 
         ```tsx
-        await BitBadgesApi.deleteUtilityPage(...);
+        await api.deleteUtilityPage(...);
         ```
 
         SDK Links:
@@ -3361,7 +3361,7 @@ paths:
         Checks if a user is currently signed in and returns their authentication status.
 
         ```tsx
-        const res = await BitBadgesApi.checkIfSignedIn(...);
+        const res = await api.checkIfSignedIn(...);
         console.log(res.signedIn);
         ```
 
@@ -3401,7 +3401,7 @@ paths:
         Gets Sign-In with BitBadges (SIWBB) requests for a user.
 
         ```tsx
-        await BitBadgesApi.getSiwbbRequestsForUser({ address: "bb1..." });
+        await api.getSiwbbRequestsForUser({ address: "bb1..." });
         ```
 
         SDK Links:
@@ -3458,7 +3458,7 @@ paths:
         Gets transfer activity for a specific user.
 
         ```tsx
-        await BitBadgesApi.getTransferActivityForUser({ address: "bb1..." });
+        await api.getTransferActivityForUser({ address: "bb1..." });
         ```
 
         SDK Links:
@@ -3513,7 +3513,7 @@ paths:
         tokens to retrieve. Default is 'collected'.
 
         ```tsx
-        await BitBadgesApi.getTokensViewForUser(address, { viewType: "collected" });
+        await api.getTokensViewForUser(address, { viewType: "collected" });
         ```
 
         SDK Links:
@@ -3600,7 +3600,7 @@ paths:
         manager of the claim and you should be able to see the activity.
 
         ```tsx
-        await BitBadgesApi.getClaimActivityForUser(address, { ... });
+        await api.getClaimActivityForUser(address, { ... });
         ```
 
         SDK Links:
@@ -3671,7 +3671,7 @@ paths:
         Gets points activity for a specific user.
 
         ```tsx
-        await BitBadgesApi.getPointsActivityForUser({ address: "bb1..." });
+        await api.getPointsActivityForUser({ address: "bb1..." });
         ```
 
         SDK Links:
@@ -3725,7 +3725,7 @@ paths:
         Gets owners for a specific collection.
 
         ```tsx
-        await BitBadgesApi.getCollectionOwners("123");
+        await api.getCollectionOwners("123");
         ```
 
         SDK Links:
@@ -3779,7 +3779,7 @@ paths:
         Gets transfer activity for a specific collection.
 
         ```tsx
-        await BitBadgesApi.getCollectionTransferActivity("123", { ... });
+        await api.getCollectionTransferActivity("123", { ... });
         ```
 
         SDK Links:
@@ -3839,7 +3839,7 @@ paths:
         Gets challenge trackers for a specific collection.
 
         ```tsx
-        await BitBadgesApi.getCollectionChallengeTrackers("123", { ... });
+        await api.getCollectionChallengeTrackers("123", { ... });
         ```
 
         SDK Links:
@@ -3893,7 +3893,7 @@ paths:
         Gets amount trackers for a specific collection.
 
         ```tsx
-        await BitBadgesApi.getCollectionAmountTrackers("123", { ... });
+        await api.getCollectionAmountTrackers("123", { ... });
         ```
 
         SDK Links:
@@ -3947,7 +3947,7 @@ paths:
         Gets an amount tracker by ID for a collection.
 
         ```tsx
-        await BitBadgesApi.getCollectionAmountTrackerById({ ... });
+        await api.getCollectionAmountTrackerById({ ... });
         ```
 
         SDK Links:
@@ -4026,7 +4026,7 @@ paths:
         Gets a challenge tracker by ID for a collection.
 
         ```tsx
-        await BitBadgesApi.getCollectionChallengeTrackerById({ ... });
+        await api.getCollectionChallengeTrackerById({ ... });
         ```
 
         SDK Links:
@@ -4094,7 +4094,7 @@ paths:
         Gets listings for a specific collection.
 
         ```tsx
-        await BitBadgesApi.getCollectionListings("123", { ... });
+        await api.getCollectionListings("123", { ... });
         ```
 
         SDK Links:
@@ -4154,7 +4154,7 @@ paths:
         Gets claims for a specific collection.
 
         ```tsx
-        await BitBadgesApi.getCollectionClaims("123", { ... });
+        await api.getCollectionClaims("123", { ... });
         ```
 
         SDK Links:
@@ -4965,7 +4965,7 @@ paths:
         Retrieves swap activities with pagination. Returns the latest swap activities sorted by block height descending.
 
         ```tsx
-        const res = await BitBadgesApi.getSwapActivities({ bookmark: '', limit: 25 });
+        const res = await api.getSwapActivities({ bookmark: '', limit: 25 });
         ```
 
         SDK Links:
@@ -5017,7 +5017,7 @@ paths:
         Retrieves an on-chain dynamic store by its ID. On-chain dynamic stores are key-value stores stored on the blockchain.
 
         ```tsx
-        const res = await BitBadgesApi.getOnChainDynamicStore(storeId);
+        const res = await api.getOnChainDynamicStore(storeId);
         ```
 
         SDK Links:
@@ -5061,7 +5061,7 @@ paths:
         Retrieves all on-chain dynamic stores created by a specific address.
 
         ```tsx
-        const res = await BitBadgesApi.getOnChainDynamicStoresByCreator(address);
+        const res = await api.getOnChainDynamicStoresByCreator(address);
         ```
 
         SDK Links:
@@ -5105,7 +5105,7 @@ paths:
         Retrieves the value for a specific address in an on-chain dynamic store. Returns the store's default value if no specific value is set for the address.
 
         ```tsx
-        const res = await BitBadgesApi.getOnChainDynamicStoreValue(storeId, address);
+        const res = await api.getOnChainDynamicStoreValue(storeId, address);
         ```
 
         SDK Links:
@@ -5155,7 +5155,7 @@ paths:
         Retrieves a paginated list of all values in an on-chain dynamic store.
 
         ```tsx
-        const res = await BitBadgesApi.getOnChainDynamicStoreValuesPaginated(storeId, {
+        const res = await api.getOnChainDynamicStoreValuesPaginated(storeId, {
           bookmark: '',
           limit: 25
         });

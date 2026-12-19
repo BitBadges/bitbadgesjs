@@ -50,7 +50,7 @@ export function resolveBaseUrl(options?: {
   if (options?.testnet) {
     // Fail fast if testnet is currently disabled. Override via env var.
     assertNetworkAvailable('testnet');
-    return 'https://api.testnet.bitbadges.io/api/v0';
+    return 'https://api-testnet.bitbadges.io/api/v0';
   }
   if (process.env.BITBADGES_API_URL) return process.env.BITBADGES_API_URL;
   const configUrl = getConfigBaseUrl();

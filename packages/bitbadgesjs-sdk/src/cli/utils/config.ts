@@ -102,7 +102,7 @@ export function getConfigBaseUrl(): string | undefined {
   if (config.network) assertNetworkAvailable(config.network);
   switch (config.network) {
     case 'testnet':
-      return 'https://api.testnet.bitbadges.io/api/v0';
+      return 'https://api-testnet.bitbadges.io/api/v0';
     case 'local':
       return 'http://localhost:3001/api/v0';
     case 'mainnet':

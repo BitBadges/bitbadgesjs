@@ -49,15 +49,21 @@ describe('handleGetReviewUrl', () => {
   });
 
   it('accepts an explicit transaction, routes updates to /update/local-builder/:id, and honors env overrides', async () => {
-    process.env.BITBADGES_API_URL = 'https://api.bitbadges.io/testnet';
+    process.env.BITBADGES_API_URL = 'https://api-testnet.bitbadges.io';
     process.env.BITBADGES_FRONTEND_URL = 'https://testnet.bitbadges.io/';
     const transaction = { messages: [{ typeUrl: '/tokenization.MsgUpdateCollection', value: { collectionId: '42' } }] };
     const res = await handleGetReviewUrl({ transaction });
-    expect(calls[0].url).toBe('https://api.bitbadges.io/testnet/api/v0/builder/preview');
+    expect(calls[0].url).toBe('https://api-testnet.bitbadges.io/api/v0/builder/preview');
     expect(res.reviewUrl).toBe('https://testnet.bitbadges.io/update/local-builder/42?code=prv_a1b2c3d4');
   });
 
-  it('infers the testnet frontend from a testnet API URL when no frontend override is set', async () => {
+  it('infers the testnet frontend from api-testnet.bitbadges.io when no frontend override is set', async () => {
+    process.env.BITBADGES_API_URL = 'https://api-testnet.bitbadges.io';
+    const res = await handleGetReviewUrl({ transaction: { messages: [{ typeUrl: '/tokenization.MsgCreateCollection', value: {} }] } });
+    expect(res.reviewUrl).toBe('https://testnet.bitbadges.io/mint/local-builder?code=prv_a1b2c3d4');
+  });
+
+  it('infers the testnet frontend from legacy /testnet API URLs when no frontend override is set', async () => {
     process.env.BITBADGES_API_URL = 'https://api.bitbadges.io/testnet';
     const res = await handleGetReviewUrl({ transaction: { messages: [{ typeUrl: '/tokenization.MsgCreateCollection', value: {} }] } });
     expect(res.reviewUrl).toBe('https://testnet.bitbadges.io/mint/local-builder?code=prv_a1b2c3d4');

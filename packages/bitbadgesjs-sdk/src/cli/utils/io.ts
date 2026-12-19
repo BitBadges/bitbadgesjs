@@ -92,7 +92,7 @@ export function resolveNetwork(options: NetworkOptions): NetworkName {
  *      Setting this lets you point the CLI at a private proxy / staging
  *      indexer without having to invent a new `--network` value.
  *   3. `--network local` → `http://localhost:3001`
- *   4. `--network testnet` → `https://api.testnet.bitbadges.io`
+ *   4. `--network testnet` → `https://api-testnet.bitbadges.io`
  *   5. Config file (`~/.bitbadges/config.json` `url` field).
  *   6. Default production URL `https://api.bitbadges.io`.
  *
@@ -116,7 +116,7 @@ export function getApiUrl(options: NetworkOptions): string {
     return 'http://localhost:3001';
   }
   if (network === 'testnet') {
-    return 'https://api.testnet.bitbadges.io';
+    return 'https://api-testnet.bitbadges.io';
   }
   const configUrl = getConfigBaseUrl();
   if (configUrl) {
