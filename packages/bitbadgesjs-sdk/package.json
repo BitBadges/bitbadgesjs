@@ -26,62 +26,147 @@
   ],
   "main": "dist/cjs/index.js",
   "module": "dist/esm/index.js",
+  "types": "dist/cjs/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/esm/index.js",
-      "require": "./dist/cjs/index.js"
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
     },
     "./builder": {
-      "import": "./dist/esm/builder/index.js",
-      "require": "./dist/cjs/builder/index.js"
+      "import": {
+        "types": "./dist/esm/builder/index.d.ts",
+        "default": "./dist/esm/builder/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/index.d.ts",
+        "default": "./dist/cjs/builder/index.js"
+      }
     },
     "./builder/registry": {
-      "import": "./dist/esm/builder/tools/registry.js",
-      "require": "./dist/cjs/builder/tools/registry.js"
+      "import": {
+        "types": "./dist/esm/builder/tools/registry.d.ts",
+        "default": "./dist/esm/builder/tools/registry.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/tools/registry.d.ts",
+        "default": "./dist/cjs/builder/tools/registry.js"
+      }
     },
     "./builder/tools": {
-      "import": "./dist/esm/builder/tools/index.js",
-      "require": "./dist/cjs/builder/tools/index.js"
+      "import": {
+        "types": "./dist/esm/builder/tools/index.d.ts",
+        "default": "./dist/esm/builder/tools/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/tools/index.d.ts",
+        "default": "./dist/cjs/builder/tools/index.js"
+      }
     },
     "./builder/resources": {
-      "import": "./dist/esm/builder/resources/index.js",
-      "require": "./dist/cjs/builder/resources/index.js"
+      "import": {
+        "types": "./dist/esm/builder/resources/index.d.ts",
+        "default": "./dist/esm/builder/resources/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/resources/index.d.ts",
+        "default": "./dist/cjs/builder/resources/index.js"
+      }
     },
     "./builder/skills": {
-      "import": "./dist/esm/builder/resources/skillInstructions.js",
-      "require": "./dist/cjs/builder/resources/skillInstructions.js"
+      "import": {
+        "types": "./dist/esm/builder/resources/skillInstructions.d.ts",
+        "default": "./dist/esm/builder/resources/skillInstructions.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/resources/skillInstructions.d.ts",
+        "default": "./dist/cjs/builder/resources/skillInstructions.js"
+      }
     },
     "./builder/session": {
-      "import": "./dist/esm/builder/session/sessionState.js",
-      "require": "./dist/cjs/builder/session/sessionState.js"
+      "import": {
+        "types": "./dist/esm/builder/session/sessionState.d.ts",
+        "default": "./dist/esm/builder/session/sessionState.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/session/sessionState.d.ts",
+        "default": "./dist/cjs/builder/session/sessionState.js"
+      }
     },
     "./builder/agent": {
-      "import": "./dist/esm/builder/agent/index.js",
-      "require": "./dist/cjs/builder/agent/index.js"
+      "import": {
+        "types": "./dist/esm/builder/agent/index.d.ts",
+        "default": "./dist/esm/builder/agent/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/agent/index.d.ts",
+        "default": "./dist/cjs/builder/agent/index.js"
+      }
     },
     "./builder/internals": {
-      "import": "./dist/esm/builder/agent/internals.js",
-      "require": "./dist/cjs/builder/agent/internals.js"
+      "import": {
+        "types": "./dist/esm/builder/agent/internals.d.ts",
+        "default": "./dist/esm/builder/agent/internals.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/agent/internals.d.ts",
+        "default": "./dist/cjs/builder/agent/internals.js"
+      }
     },
     "./builder/tracing": {
-      "import": "./dist/esm/builder/tracing/index.js",
-      "require": "./dist/cjs/builder/tracing/index.js"
+      "import": {
+        "types": "./dist/esm/builder/tracing/index.d.ts",
+        "default": "./dist/esm/builder/tracing/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/tracing/index.d.ts",
+        "default": "./dist/cjs/builder/tracing/index.js"
+      }
     },
     "./builder/spec": {
-      "import": "./dist/esm/builder/spec/index.js",
-      "require": "./dist/cjs/builder/spec/index.js"
+      "import": {
+        "types": "./dist/esm/builder/spec/index.d.ts",
+        "default": "./dist/esm/builder/spec/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/spec/index.d.ts",
+        "default": "./dist/cjs/builder/spec/index.js"
+      }
     },
     "./builder/codemode": {
-      "import": "./dist/esm/builder/codemode/index.js",
-      "require": "./dist/cjs/builder/codemode/index.js"
+      "import": {
+        "types": "./dist/esm/builder/codemode/index.d.ts",
+        "default": "./dist/esm/builder/codemode/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/codemode/index.d.ts",
+        "default": "./dist/cjs/builder/codemode/index.js"
+      }
     },
     "./builder/evals": {
-      "import": "./dist/esm/builder/evals/index.js",
-      "require": "./dist/cjs/builder/evals/index.js"
+      "import": {
+        "types": "./dist/esm/builder/evals/index.d.ts",
+        "default": "./dist/esm/builder/evals/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/evals/index.d.ts",
+        "default": "./dist/cjs/builder/evals/index.js"
+      }
     },
     "./builder/adapters": {
-      "import": "./dist/esm/builder/adapters/index.js",
-      "require": "./dist/cjs/builder/adapters/index.js"
+      "import": {
+        "types": "./dist/esm/builder/adapters/index.d.ts",
+        "default": "./dist/esm/builder/adapters/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/builder/adapters/index.d.ts",
+        "default": "./dist/cjs/builder/adapters/index.js"
+      }
     }
   },
   "bin": {

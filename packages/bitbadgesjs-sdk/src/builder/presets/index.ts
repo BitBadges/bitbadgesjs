@@ -12,6 +12,7 @@
  *     parity with what the agent would produce.
  */
 
+import { z } from 'zod';
 import type { Preset, PresetDescriptor, RenderedApproval } from './types.js';
 import { CREDIT_TOKEN_PRESETS } from './credit-token.js';
 import { ADDRESS_LIST_PRESETS } from './address-list.js';
@@ -121,48 +122,36 @@ export function deepMergeOverrides(
 }
 
 /**
- * Convert a zod schema into a minimal JSON-schema-ish object the agent
- * can render in tool descriptions. We don't need full JSON Schema
- * fidelity — just enough to surface field names, types, and whether
- * fields are required. Falls back to `{type:"object"}` on unsupported
- * schema shapes.
+ * Convert a Zod v4 schema into a JSON Schema object for tool discovery
+ * (`listPresets` / `list_presets` MCP tool). Uses `io: 'input'` so
+ * defaulted fields stay optional for callers, and `unrepresentable: 'any'`
+ * so refinements/custom validators never throw. Strips `$schema` and
+ * guarantees `properties` and `required` on object schemas.
  */
-function zodToShape(schema: unknown): Record<string, unknown> {
-  try {
-    // Zod v3 carries a `_def` with `typeName` we can discriminate on.
-    const def = (schema as any)?._def;
-    if (!def) return { type: 'object' };
-    if (def.typeName === 'ZodObject') {
-      const shape = def.shape();
-      const properties: Record<string, unknown> = {};
-      const required: string[] = [];
-      for (const [key, inner] of Object.entries(shape)) {
-        const innerDef = (inner as any)?._def;
-        const innerType = simpleZodType(innerDef);
-        const desc = typeof innerDef?.description === 'string' ? innerDef.description : undefined;
-        properties[key] = desc ? { type: innerType, description: desc } : { type: innerType };
-        // ZodOptional wraps with typeName === 'ZodOptional'
-        if (innerDef?.typeName !== 'ZodOptional' && innerDef?.typeName !== 'ZodDefault') {
-          required.push(key);
-        }
-      }
-      return { type: 'object', properties, required };
-    }
-  } catch {
-    // fall through
+export function zodToShape(schema: unknown): Record<string, unknown> {
+  if (!schema || typeof schema !== 'object' || !('_zod' in schema)) {
+    return { type: 'object', properties: {}, required: [] };
   }
-  return { type: 'object' };
-}
-
-function simpleZodType(def: any): string {
-  const t = def?.typeName;
-  if (t === 'ZodString') return 'string';
-  if (t === 'ZodNumber') return 'number';
-  if (t === 'ZodBoolean') return 'boolean';
-  if (t === 'ZodArray') return 'array';
-  if (t === 'ZodObject') return 'object';
-  if (t === 'ZodOptional' || t === 'ZodDefault') return simpleZodType(def.innerType?._def);
-  return 'string'; // sensible default for union/enum/etc.
+  try {
+    const raw = z.toJSONSchema(schema as z.ZodType, {
+      io: 'input',
+      unrepresentable: 'any'
+    }) as Record<string, unknown>;
+    const { $schema: _meta, ...shape } = raw;
+    if (shape.type === 'object') {
+      return {
+        ...shape,
+        properties:
+          shape.properties && typeof shape.properties === 'object'
+            ? (shape.properties as Record<string, unknown>)
+            : {},
+        required: Array.isArray(shape.required) ? shape.required : []
+      };
+    }
+    return shape;
+  } catch {
+    return { type: 'object', properties: {}, required: [] };
+  }
 }
 
 export type { Preset, PresetDescriptor, RenderedApproval } from './types.js';

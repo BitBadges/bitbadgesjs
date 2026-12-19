@@ -1,3 +1,5 @@
 {
-  "extends": "./tsconfig-esm.build.json"
+  "extends": "./tsconfig-esm.build.json",
+  "exclude": ["node_modules", "dist", "docs", "./dist", "scripts", "examples/spendable-credit-provider"],
+  "include": ["src", "**/*.test.ts", "**/*.spec.ts"]
 }
