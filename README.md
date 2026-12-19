@@ -55,15 +55,15 @@ const balances = await api.getBalanceByAddress('1', 'bb1...');
 ## Documentation
 
 - **Full SDK Documentation**: [docs.bitbadges.io](https://docs.bitbadges.io)
-- **API Reference**: [full-documentation.md](full-documentation.md)
+- **SDK Package Reference**: [packages/bitbadgesjs-sdk/README.md](packages/bitbadgesjs-sdk/README.md)
+- **API Reference**: [docs.bitbadges.io/for-developers/bitbadges-api/api](https://docs.bitbadges.io/for-developers/bitbadges-api/api)
+- **AI Agent Guide**: [packages/bitbadgesjs-sdk/AI_AGENT_GUIDE.md](packages/bitbadgesjs-sdk/AI_AGENT_GUIDE.md)
 - **Broadcasting Transactions**: [Create and Broadcast Txs](https://docs.bitbadges.io/for-developers/bitbadges-blockchain/create-and-broadcast-txs)
 
-## Reference Implementations
+## Reference Implementations & Examples
 
-These repositories use the SDK and serve as reference implementations:
-
-- [BitBadges Frontend](https://github.com/BitBadges/bitbadges-frontend) — Official web application
-- [BitBadges Indexer / API](https://github.com/BitBadges/bitbadges-indexer) — Indexer and API service
+- [BitBadges Blockchain (`bitbadgeschain`)](https://github.com/BitBadges/bitbadgeschain) — Cosmos SDK chain and protocol implementation
+- [Builder Agent Examples](packages/bitbadgesjs-sdk/examples/builder-agent) — Programmatic AI builder examples using the SDK
 
 ## Core Concepts
 
@@ -112,6 +112,17 @@ const response = await fetch(
 
 For most use cases, consider using the helper broadcast tool at [bitbadges.io/dev/broadcast](https://bitbadges.io/dev/broadcast).
 
+## Local Development
+
+The SDK package lives under `packages/bitbadgesjs-sdk/`:
+
+```bash
+cd packages/bitbadgesjs-sdk
+bun install --frozen-lockfile
+bun run test
+bun run build
+```
+
 ## Links
 
 - **Documentation**: [docs.bitbadges.io](https://docs.bitbadges.io)
@@ -125,4 +136,4 @@ For questions or support: **trevor@bitbadges.io**
 
 ## License
 
-MIT License - see LICENSE file for details.
+MIT License - see [LICENSE](LICENSE) for details.

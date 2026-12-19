@@ -12,7 +12,7 @@ Short maintainer map for day-to-day repo work.
 ## Repository Layout
 
 - packages/bitbadgesjs-sdk/ only package; run install/build/test there
-- .github/workflows/: test.yml, CodeQL, OpenAPI gen, docs notify
+- .github/workflows/: test.yml, codeql-analysis.yml, genapi.yml, publish.yml, agent-evals.yml, agent-lifecycle.yml
 
 - no root package.json; do not invent root workspace scripts
 
@@ -29,10 +29,12 @@ Run from packages/bitbadgesjs-sdk. Prefer Bun (CI: oven-sh/setup-bun + frozen-lo
 - bun install --frozen-lockfile
 - bun run build | clean | prepare
 - bun run test | test:ci | test:unit | test:integration | format
+- bun test scripts/related-repo.test.ts
+- bun run test:agent-contracts | test:agent-workflows
 - bun run gen:customtypes | generate-api-routes
-- bitbadges-builder ; bb --help
+- After build: `node dist/cjs/cli/index.js --help` and `node dist/cjs/builder/index.js` (note: global `bb` on `$PATH` may resolve `bitbadgeschaind`)
 
-CI Run Tests: Node 18 + Bun, then bun install and bun run test in packages/bitbadgesjs-sdk.
+CI Run Tests: Node 22 + Bun 1.4.5, then `bun install --frozen-lockfile`, `bun test scripts/related-repo.test.ts`, `bun run test`, `bun run build`, `bun run test:agent-contracts`, and `bun run test:agent-workflows` in `packages/bitbadgesjs-sdk`.
 
 ## Architecture Notes
 
@@ -62,4 +64,4 @@ parent's replacement sync before retiring the old public notifier.
 Local generators locate private checkouts in the monorepo or the older sibling
 layout. Set `INDEXER_DIR` / `DOCS_DIR` for another location; skill generation also
 accepts `DOCS_OUTPUT_DIR`. Missing checkouts fail before generation starts.
-Run script tooling with Bun, including `bun scripts/gen-skill-docs.ts`.
+Run script tooling with Bun, including `DOCS_OUTPUT_DIR=/tmp/skills bun scripts/gen-skill-docs.ts --check` (or set `DOCS_DIR` to target `<docs>/agents/skills`).

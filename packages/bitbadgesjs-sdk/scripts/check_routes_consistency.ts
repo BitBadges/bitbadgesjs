@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { BitBadgesApiRoutes } from '../src/api-indexer/requests/routes';
 import {
   arePathsEquivalent,
@@ -7,10 +8,11 @@ import {
   type ExpressRoute as Route,
   type OpenAPIRoute
 } from './lib/routeAnalysis';
+import { resolveRelatedRepo } from './related-repo';
 
 // Main execution
-const indexerPath = process.argv[2] || './indexer.ts';
-const yamlPath = process.argv[3] || '../openapitypes-helpers/routes.yaml';
+const indexerPath = process.argv[2] || join(resolveRelatedRepo('indexer', process.env.INDEXER_DIR), 'src/indexer.ts');
+const yamlPath = process.argv[3] || './openapitypes-helpers/routes.yaml';
 
 const expressRoutes = parseExpressRoutes(indexerPath);
 const openAPIRoutes = parseOpenAPIRoutes(yamlPath);
