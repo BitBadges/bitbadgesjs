@@ -15,7 +15,7 @@ export const generatePermissionsSchema = z.object({
     'token-locked',
     'custom'
   ]).describe('Permission preset to use'),
-  customPermissions: z.record(z.enum([
+  customPermissions: z.record(z.string(), z.enum([
     'allowed',
     'forbidden',
     'neutral'

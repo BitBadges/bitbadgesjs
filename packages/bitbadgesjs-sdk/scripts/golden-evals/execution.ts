@@ -24,7 +24,7 @@ const scenarioSchema = z
           .object({
             id: z.string(),
             actor: z.string().optional(),
-            message: z.object({ typeUrl: z.string(), value: z.record(z.unknown()) }).optional(),
+            message: z.object({ typeUrl: z.string(), value: z.record(z.string(), z.unknown()) }).optional(),
             expect: z.object({ success: z.boolean() }).passthrough().optional(),
             assertions: z.array(z.object({ kind: z.string() }).passthrough()).min(1)
           })
@@ -99,7 +99,7 @@ export function lifecycleExecutor(executable: string, scenarioDirectory: string)
       const create = scenario.steps.find((step: any) => step.id === 'create');
       if (!create?.message) throw new Error('Trusted scenario has no create step');
       const message = z
-        .object({ typeUrl: z.string(), value: z.record(z.unknown()) })
+        .object({ typeUrl: z.string(), value: z.record(z.string(), z.unknown()) })
         .strict()
         .parse(JSON.parse(JSON.stringify(artifact)));
       const actor = scenario.actors.find((entry: any) => entry.name === create.actor)?.address;

@@ -232,7 +232,7 @@ export const toolRegistry: Record<string, ToolEntry> = {
       description: 'Experimental: execute supplied assertions in isolated local module state. Not product certification. Never signs or broadcasts. Required external coverage remains unverified. Read get_lifecycle_capabilities and lifecycle_schema first.',
       inputSchema: { type: 'object', properties: { scenario: { type: 'object' }, requiredCoverage: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['scenario'] }
     },
-    (args) => runLifecycle(z.object({ scenario: z.record(z.unknown()), requiredCoverage: z.array(z.string().max(100)).max(30).optional() }).strict().parse(args)),
+    (args) => runLifecycle(z.object({ scenario: z.record(z.string(), z.unknown()), requiredCoverage: z.array(z.string().max(100)).max(30).optional() }).strict().parse(args)),
     undefined,
     undefined,
     false
@@ -262,11 +262,11 @@ export const toolRegistry: Record<string, ToolEntry> = {
     false
   ),
   verify_intent: entry({ name: 'verify_intent', description: 'Compare exact user requirements against an explicit artifact. Returns satisfied, violated or unverified per requirement. Static evidence never establishes lifecycle or external-service success.', inputSchema: { type: 'object', properties: { artifact: { type: 'object' }, intent: { type: 'object', description: 'Version1 requirements and unresolvedDecisions. See installed task bundles.' } }, required: ['artifact', 'intent'] } },
-    (args) => { const input = z.object({ artifact: z.record(z.unknown()), intent: z.unknown() }).strict().parse(args); return verifyIntent(input.artifact, input.intent); }),
+    (args) => { const input = z.object({ artifact: z.record(z.string(), z.unknown()), intent: z.unknown() }).strict().parse(args); return verifyIntent(input.artifact, input.intent); }),
   validate_intent: entry({ name: 'validate_intent', description: 'Validate an intent sidecar, reject contradictory constraints, and list decisions requiring clarification.', inputSchema: { type: 'object', properties: { intent: { type: 'object' } }, required: ['intent'] } },
     (args) => { const { intent } = z.object({ intent: z.unknown() }).strict().parse(args); const parsed = parseIntent(intent); return { intent: parsed, intentId: artifactIdentity(parsed), clarificationRequired: parsed.requirements.length === 0 || parsed.unresolvedDecisions.length > 0 || parsed.requirements.some(r => r.value === null || r.kind === 'unsupported') }; }),
   verify_repairs: entry({ name: 'verify_repairs', description: 'Check at most three candidate repairs against unchanged original intent. Preserve every attempted evidence revision. Unsupported requirements stop repair; never signs or submits.', inputSchema: { type: 'object', properties: { intent: { type: 'object' }, original: { type: 'object' }, candidates: { type: 'array', maxItems: 3, items: { type: 'object' } } }, required: ['intent', 'original', 'candidates'] } },
-    (args) => repairArtifact(z.object({ intent: z.record(z.unknown()), original: z.record(z.unknown()), candidates: z.array(z.record(z.unknown())).max(3) }).strict().parse(args))),
+    (args) => repairArtifact(z.object({ intent: z.record(z.string(), z.unknown()), original: z.record(z.string(), z.unknown()), candidates: z.array(z.record(z.string(), z.unknown())).max(3) }).strict().parse(args))),
   ...standardBuilderTools,
   ...createStandardActionTools(executeInstalledCli, () => getCapabilityCatalog().catalogHash),
   list_signing_requests: {

@@ -24,7 +24,7 @@ export const configSchema = z
     maxCostUsd: z.number().finite().nonnegative(),
     inputUsdPerMillion: z.number().finite().nonnegative(),
     outputUsdPerMillion: z.number().finite().nonnegative(),
-    environment: z.record(z.string()).default({})
+    environment: z.record(z.string(), z.string()).default({})
   })
   .strict()
   .refine(

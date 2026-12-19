@@ -10,15 +10,15 @@ export const setDefaultBalancesSchema = z.object({
       tokenIds: z.array(z.object({ start: z.string(), end: z.string() })),
       ownershipTimes: z.array(z.object({ start: z.string(), end: z.string() })).optional()
     })).optional().default([]).describe('Default token balances for new users. Almost always empty [].'),
-    outgoingApprovals: z.array(z.record(z.any())).optional().default([]).describe('Default outgoing approvals. Almost always empty [].'),
-    incomingApprovals: z.array(z.record(z.any())).optional().default([]).describe('Default incoming approvals. Almost always empty [].'),
+    outgoingApprovals: z.array(z.record(z.string(), z.any())).optional().default([]).describe('Default outgoing approvals. Almost always empty [].'),
+    incomingApprovals: z.array(z.record(z.string(), z.any())).optional().default([]).describe('Default incoming approvals. Almost always empty [].'),
     autoApproveAllIncomingTransfers: z.boolean().optional().default(true)
       .describe('CRITICAL: Must be true for any collection with mint approvals. Without this, recipients cannot receive tokens. #1 deployment bug.'),
     autoApproveSelfInitiatedOutgoingTransfers: z.boolean().optional().default(true)
       .describe('Allow users to send tokens they initiate. Almost always true.'),
     autoApproveSelfInitiatedIncomingTransfers: z.boolean().optional().default(true)
       .describe('Allow users to receive tokens they initiate. Almost always true.'),
-    userPermissions: z.record(z.any()).optional().default({}).describe('Default user-level permissions. Almost always empty {}.')
+    userPermissions: z.record(z.string(), z.any()).optional().default({}).describe('Default user-level permissions. Almost always empty {}.')
   }).describe('In almost all cases: empty balances, empty approvals, all auto-approve flags true. Rarely needs customization.')
 });
 

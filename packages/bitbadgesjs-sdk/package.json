@@ -177,7 +177,7 @@
     "@types/node": "^16.18.126",
     "@typescript-eslint/eslint-plugin": "^8.58.0",
     "@typescript-eslint/parser": "^8.58.0",
-    "ai": "^4.3.0",
+    "ai": "^5.0.52",
     "babel-jest": "^29.7.0",
     "cross-env": "^10.1.0",
     "eslint": "^8.57.1",
@@ -220,11 +220,11 @@
     "sha3": "^2.1.4",
     "typia": "^8.0.2",
     "web3-validator": "^2.0.6",
-    "zod": "^3.22.0"
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@anthropic-ai/sdk": ">=0.80.0 <1.0.0",
-    "ai": ">=4.0.0 <6.0.0",
+    "ai": ">=5.0.52 <6.0.0",
     "openai": ">=4.0.0 <6.0.0"
   },
   "peerDependenciesMeta": {

@@ -9,7 +9,7 @@ import { saveSigningRequest, setSigningRequestUrl, finishSigningRequest } from '
 import { BBErrorCode } from './envelope.js';
 
 export const browserReviewInputSchema = z.object({
-  artifact: z.object({ messages: z.array(z.object({ typeUrl: z.string().min(1), value: z.record(z.unknown()) }).strict()).min(1).max(100) }).strict(),
+  artifact: z.object({ messages: z.array(z.object({ typeUrl: z.string().min(1), value: z.record(z.string(), z.unknown()) }).strict()).min(1).max(100) }).strict(),
   expectedAddress: z.string(), network: z.enum(['mainnet', 'testnet', 'local']), signOnly: z.boolean().optional(),
   timeoutSeconds: z.number().int().min(60).max(1800).optional(), review: browserReviewSchema.optional()
 }).strict();

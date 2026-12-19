@@ -58,7 +58,7 @@ export const setPermissionsSchema = z.object({
   creatorAddress: z.string().optional(),
   preset: z.enum(['fully-immutable', 'manager-controlled', 'locked-approvals']).optional()
     .describe('Use a preset instead of specifying individual permissions. "locked-approvals" (recommended default): supply and approvals frozen, metadata editable. "fully-immutable": everything frozen. "manager-controlled": everything allowed except delete.'),
-  permissions: z.record(z.array(z.object({
+  permissions: z.record(z.string(), z.array(z.object({
     permanentlyPermittedTimes: z.array(z.object({ start: z.string(), end: z.string() })).optional().default([]),
     permanentlyForbiddenTimes: z.array(z.object({ start: z.string(), end: z.string() })).optional().default([]),
     tokenIds: z.array(z.object({ start: z.string(), end: z.string() })).optional(),
