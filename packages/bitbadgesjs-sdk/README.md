@@ -206,8 +206,8 @@ const response = await api.getCollections({
   ]
 });
 
-const collection = response.collections[0]?.collection;
-console.log('Name:', collection?.collectionMetadataTimeline?.[0]?.collectionMetadata?.name);
+const collection = response.collections[0];
+console.log('Name:', collection?.getCollectionMetadata()?.name);
 ```
 
 ### 3. Check a User's Balance
@@ -219,7 +219,7 @@ const balance = await api.getBalanceByAddress(
   {}
 );
 
-console.log('Token IDs:', balance.balances.map(b => b.badgeIds));
+console.log('Token IDs:', balance.balances.map(b => b.tokenIds));
 console.log('Amounts:', balance.balances.map(b => b.amount));
 ```
 
@@ -304,7 +304,7 @@ import { Balance, UintRange } from 'bitbadges';
 // Create instances with classes
 const balance = new Balance({
   amount: 100n,
-  badgeIds: [{ start: 1n, end: 10n }],
+  tokenIds: [{ start: 1n, end: 10n }],
   ownershipTimes: [{ start: 1n, end: 1000n }]
 });
 
@@ -399,22 +399,23 @@ import { MsgTransferTokens, MsgCreateCollection } from 'bitbadges';
 
 | BitBadges Chain | SDK Version | Status |
 |-----------------|-------------|--------|
-| v25             | 0.30.x      | Current |
-| v24             | 0.29.x      | Supported |
-| v23             | 0.28.x      | Supported |
-| v22             | 0.27.x      | Supported |
-| v21             | 0.26.x      | Supported |
-| v20             | 0.25.x      | Supported |
-| v19             | 0.24.x      | Supported |
-| v18             | 0.23.x      | Supported |
-| v16             | 0.21.x      | Supported |
-| v14-15          | 0.20.x      | Supported |
-| v13             | 0.19.x      | Supported |
-| v12             | 0.18.x      | Supported |
+| v35+            | 0.45.x      | Current |
+| v25             | 0.30.x      | Legacy |
+| v24             | 0.29.x      | Legacy |
+| v23             | 0.28.x      | Legacy |
+| v22             | 0.27.x      | Legacy |
+| v21             | 0.26.x      | Legacy |
+| v20             | 0.25.x      | Legacy |
+| v19             | 0.24.x      | Legacy |
+| v18             | 0.23.x      | Legacy |
+| v16             | 0.21.x      | Legacy |
+| v14-15          | 0.20.x      | Legacy |
+| v13             | 0.19.x      | Legacy |
+| v12             | 0.18.x      | Legacy |
 
 ```bash
-# Install specific version for your chain
-npm install bitbadges@^0.30.0
+# Install the latest SDK release
+npm install bitbadges@^0.45.0
 ```
 
 ## Troubleshooting
@@ -445,10 +446,10 @@ This shouldn't occur - the SDK checks for `process` existence. If it does, ensur
 - **GitHub**: https://github.com/bitbadges/bitbadgesjs
 - **Broadcast Helper**: https://bitbadges.io/dev/broadcast
 
-### Reference Implementations
+### Reference Implementations & Examples
 
-- [BitBadges Frontend](https://github.com/BitBadges/bitbadges-frontend) - Next.js web app
-- [BitBadges Indexer](https://github.com/BitBadges/bitbadges-indexer) - Express.js API
+- [BitBadges Blockchain (`bitbadgeschain`)](https://github.com/BitBadges/bitbadgeschain) - Cosmos SDK chain and protocol implementation
+- [Builder Agent Examples](https://github.com/BitBadges/bitbadgesjs/tree/main/packages/bitbadgesjs-sdk/examples/builder-agent) - Programmatic AI builder examples
 
 ## License
 

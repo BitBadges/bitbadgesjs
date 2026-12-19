@@ -225,7 +225,7 @@
   "scripts": {
     "alias": "tsc-alias -p tsconfig.build.json && tsc-alias -p tsconfig-esm.build.json",
     "build": "bun run gen:customtypes && bun scripts/generate-builder-schemas.ts --check && rm -rf dist && tsc --build tsconfig.build.json && tsc --build tsconfig-esm.build.json && bun run alias && bun run fixup && bun scripts/check-package-imports.ts && bun run dep-check",
-    "routes-check": "ts-node ./scripts/check_routes_consistency.ts ../../../bitbadges-indexer/src/indexer.ts  ./openapitypes-helpers/routes.yaml",
+    "routes-check": "bun ./scripts/check_routes_consistency.ts",
     "clean": "tsc --build tsconfig.build.json --clean  && shx rm -rf coverage *.log junit.xml dist && jest --clearCache",
     "fixup": "./scripts/fixup.sh",
     "test": "jest --setupFiles ./jest.setup.js --testPathIgnorePatterns='/dist/' --testPathIgnorePatterns='src/cli/integration/'",
@@ -243,7 +243,7 @@
     "test:ci": "jest --coverage --ci --reporters='jest-junit'",
     "coverage": "jest --coverage",
     "dev": "ts-node-dev -r tsconfig-paths/register src/index.ts",
-    "start": "node dist/index.js",
+    "start": "node dist/cjs/index.js",
     "format": "prettier --write './**/*.{js,jsx,ts,tsx,css,md,json}' --config ./.prettierrc",
     "format-ci": "prettier --write './**/*.{js,jsx,ts,tsx,css,md,json}' --config ./.prettierrc-ci.json",
     "prepare": "ts-patch install && typia patch",
