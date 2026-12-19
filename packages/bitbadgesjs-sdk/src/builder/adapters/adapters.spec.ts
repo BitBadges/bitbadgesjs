@@ -114,6 +114,14 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
       expect(utilities.compile_spec).toBeUndefined();
       expect(utilities.set_standards).toBeUndefined();
       expect(utilities.run_bitbadges_script).toBeUndefined();
+
+      const core = createBitBadgesAiSdkTools({ mode: 'remote', toolsets: 'core' });
+      expect(Object.keys(core).length).toBeGreaterThanOrEqual(14);
+      expect(Object.keys(core).length).toBeLessThanOrEqual(16);
+      expect(core.compile_spec).toBeDefined();
+      expect(core.review_collection).toBeDefined();
+      expect(core.get_review_url).toBeDefined();
+      expect(core.set_standards).toBeUndefined();
     });
   });
 

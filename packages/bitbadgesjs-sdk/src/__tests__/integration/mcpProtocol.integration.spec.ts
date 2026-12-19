@@ -16,6 +16,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer, getWorkflowPrompts, LOCAL_ONLY_MCP_TOOLS } from '@/builder/server.js';
+import { CORE_TOOL_NAMES, toolRegistry } from '@/builder/tools/registry.js';
 import { encodeMsgFromJson } from '@/transactions/messages/fromJson.js';
 
 const SDK_ROOT = path.resolve(__dirname, '../../..');
@@ -345,10 +346,17 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
     const command = useDist ? 'node' : 'bun';
     const args = useDist ? [DIST_BUILDER_ENTRY] : [SRC_BUILDER_ENTRY];
 
+    const cleanEnv: Record<string, string> = Object.fromEntries(
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string' && entry[0] !== 'BITBADGES_MCP_TOOLSETS'
+      )
+    );
+
     const transport = new StdioClientTransport({
       command,
       args,
       cwd: SDK_ROOT,
+      env: cleanEnv,
       stderr: 'pipe'
     });
     const client = new Client({ name: 'mcp-stdio-integration-test', version: '1.0.0' });
@@ -357,8 +365,29 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
     try {
       expect(client.getServerVersion()?.name).toBe('bitbadges-builder');
 
+      // Default bitbadges-builder launch exposes the lean `core` toolset (not all 170+ tools)
       const { tools } = await client.listTools();
-      expect(tools.length).toBeGreaterThan(30);
+      const listedNames = new Set(tools.map((t) => t.name));
+      expect(tools.length).toBe(CORE_TOOL_NAMES.size);
+      expect(tools.map((t) => t.name).sort()).toEqual([...CORE_TOOL_NAMES].sort());
+
+      // initialize.instructions on default core stdio launch only steers to tools present in tools/list
+      const defaultInstructions = client.getInstructions() ?? '';
+      expect(defaultInstructions).toContain('compile_spec');
+      for (const absent of [
+        'list_skills',
+        'get_skill_instructions',
+        'build_payment_request_v2',
+        'reset_session',
+        'get_transaction'
+      ]) {
+        expect(defaultInstructions).not.toContain(absent);
+      }
+      for (const name of (defaultInstructions.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? []).filter(
+        (n) => n in toolRegistry
+      )) {
+        expect(listedNames.has(name)).toBe(true);
+      }
 
       const { resources } = await client.listResources();
       expect(resources.length).toBeGreaterThan(5);
@@ -370,7 +399,7 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
       const buildPrompt = await client.getPrompt({ name: 'build', arguments: { goal: 'create a vault' } });
       expect(buildPrompt.messages.length).toBeGreaterThan(0);
 
-      // Verify 9-decimal ubadge baseline through real stdio tool call
+      // Non-core registered tools remain directly callable via callTool over real stdio
       const badgeInfo = await client.callTool({
         name: 'lookup_token_info',
         arguments: { query: 'BADGE' }
@@ -388,6 +417,45 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
       expect(bad.isError).toBe(true);
     } finally {
       await client.close();
+    }
+
+    // Opting in via `--toolsets all` over real stdio exposes the entire registry
+    const allTransport = new StdioClientTransport({
+      command,
+      args: [...args, '--toolsets', 'all'],
+      cwd: SDK_ROOT,
+      env: cleanEnv,
+      stderr: 'pipe'
+    });
+    const allClient = new Client({ name: 'mcp-stdio-all-test', version: '1.0.0' });
+    await allClient.connect(allTransport);
+    try {
+      const { tools: allTools } = await allClient.listTools();
+      expect(allTools.length).toBe(Object.keys(toolRegistry).length);
+      const allInstructions = allClient.getInstructions() ?? '';
+      expect(allInstructions).toContain('list_skills');
+      expect(allInstructions).toContain('get_skill_instructions');
+      expect(allInstructions).toContain('reset_session');
+    } finally {
+      await allClient.close();
+    }
+
+    // Comma-only BITBADGES_MCP_TOOLSETS falls back to lean `core` default rather than exposing all tools
+    const commaEnvTransport = new StdioClientTransport({
+      command,
+      args,
+      cwd: SDK_ROOT,
+      env: { ...cleanEnv, BITBADGES_MCP_TOOLSETS: ' , , ' },
+      stderr: 'pipe'
+    });
+    const commaEnvClient = new Client({ name: 'mcp-stdio-comma-env-test', version: '1.0.0' });
+    await commaEnvClient.connect(commaEnvTransport);
+    try {
+      const { tools: commaTools } = await commaEnvClient.listTools();
+      expect(commaTools.length).toBe(CORE_TOOL_NAMES.size);
+      expect(commaTools.map((t) => t.name).sort()).toEqual([...CORE_TOOL_NAMES].sort());
+    } finally {
+      await commaEnvClient.close();
     }
   }, 30_000);
 });

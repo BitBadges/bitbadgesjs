@@ -147,31 +147,162 @@ export interface CreateServerOptions {
  * Create and configure the BitBadges Builder MCP stdio server.
  */
 
+function formatInlineList(items: readonly string[]): string {
+  if (items.length === 0) return '';
+  if (items.length === 1) return items[0];
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+}
+
 /**
  * Steering injected into the model's context by MCP clients on `initialize`.
  *
- * Without this a cold agent sees 53 tool names and 11 resource URIs and has to
- * infer the build order, that sessions are stateful, and that it must never
- * sign. All of that guidance existed only in the programmatic agent's system
- * prompt, which the MCP surface never reads. Keep it short: it is prepended to
- * every conversation, and the depth lives in `bitbadges://master-prompt`.
+ * Scoped dynamically to the active `mode` and `toolsets` so cold agents are
+ * only steered toward tools that are actually exposed in `tools/list`.
+ * Keep it short: it is prepended to every conversation, and the depth lives
+ * in `bitbadges://master-prompt`.
  */
-export function getServerInstructions(mode: 'local' | 'remote' = 'local'): string {
-  const remotePrefix =
-    mode === 'remote'
-      ? 'REMOTE HTTP MODE: Local filesystem, local keyring/burner signing, local bb CLI subprocesses, local browser-bridge daemons, local Go lifecycle binaries, and local Code Mode are unavailable. Use compile_spec, review_collection, simulate_transaction_diff, and get_review_url for browser wallet handoff.\n\n'
-      : '';
-  return `${remotePrefix}BitBadges MCP adapter. The bb CLI is the primary entry point, including Cosmos chain commands. This server provides unsigned construction, inspection and query tools; it does not sign or broadcast and never needs private keys.
+export function getServerInstructions(
+  mode: 'local' | 'remote' = 'local',
+  toolsets?: string | readonly string[]
+): string {
+  const activeTools = new Set<string>(
+    listTools(toolsets)
+      .filter((t) => mode === 'local' || isToolRemoteSafe(t.name))
+      .map((t) => t.name)
+  );
+  const has = (name: string): boolean => activeTools.has(name);
 
-Start with list_skills, then get_skill_instructions with {"skillId":"<id>"}. CLI equivalents are bb dev skills and bb dev skills <id>. Load only the instructions needed for the task. Prefer shipped high-level builders: build_payment_request_v2 supports frozen invoice obligations and repeatable payment links. Other CLI presets are discoverable with bb build --help; do not assume every CLI action has an MCP equivalent.
+  const sections: string[] = [];
 
-For advanced session-based construction, read bitbadges://master-prompt. Use a distinct sessionId for each independent build, pass creatorAddress explicitly, and apply mutations in dependency order. Calls without a sessionId share a default session; reset_session before reusing it. Do not reset another build's session.
+  if (mode === 'remote') {
+    const remoteHighlights = [
+      'compile_spec',
+      'review_collection',
+      'simulate_transaction_diff',
+      'get_review_url'
+    ].filter(has);
+    const remoteGuidance =
+      remoteHighlights.length > 0
+        ? has('get_review_url')
+          ? ` Use ${formatInlineList(remoteHighlights)} for browser wallet handoff.`
+          : ` Active stateless tools include ${formatInlineList(remoteHighlights)}.`
+        : '';
+    sections.push(
+      `REMOTE HTTP MODE: Local filesystem, local keyring/burner signing, local bb CLI subprocesses, local browser-bridge daemons, local Go lifecycle binaries, and local Code Mode are unavailable.${remoteGuidance}`
+    );
+  }
 
-After construction, use validate_transaction, review_collection and simulate_transaction for the exact proposal and signer. Correct errors and assess warnings. If simulation is unavailable or unsupported, report that instead of claiming success. Export with get_transaction; get_review_url creates a user review handoff, not a confirmed payment. CLI users can continue with bb check, bb simulate and bb deploy --browser with the expected signer. Browser wallet signing requires the user's wallet; agent-owned wallets are a separate authorized CLI signing path.
+  sections.push(
+    'BitBadges MCP adapter. The bb CLI is the primary entry point, including Cosmos chain commands. This server provides unsigned construction, inspection and query tools; it does not sign or broadcast and never needs private keys.'
+  );
 
-Inspect isError and structured results. Proposed, signed, submitted, confirmed and indexed are different states. A returned hash is not confirmation, and unknown outcomes must be reconciled before retries.
+  const hasSkillDiscovery = has('list_skills') && has('get_skill_instructions');
+  const workflowParts: string[] = [];
 
-Follow each tool's schema exactly. Integer amounts, IDs and timestamp bounds generally use decimal strings; schema literals such as PaymentRequestV2 version: 2 are numeric. Direct invoice payments do not provide cancellation, refunds, escrow or prorations. Never imply that descriptive metadata or skill prose enforces a guardrail.`;
+  if (hasSkillDiscovery) {
+    workflowParts.push(
+      'Start with list_skills, then get_skill_instructions with {"skillId":"<id>"}. CLI equivalents are bb dev skills and bb dev skills <id>. Load only the instructions needed for the task.'
+    );
+  }
+
+  if (has('compile_spec')) {
+    const specClauses = [
+      `${hasSkillDiscovery ? 'Use' : 'Start with'} compile_spec (BitBadgesSpec v1) to build collections and policies`
+    ];
+    if (has('diff_compile_spec')) {
+      specClauses.push('diff_compile_spec to compute minimal updates to existing collections');
+    }
+    if (has('decompile_collection')) {
+      specClauses.push('decompile_collection to inspect existing collections as BitBadgesSpec v1');
+    }
+    workflowParts.push(`${formatInlineList(specClauses)}.`);
+  } else if (has('decompile_collection')) {
+    workflowParts.push('Decompile existing collections into BitBadgesSpec v1 with decompile_collection.');
+  }
+
+  if (!hasSkillDiscovery) {
+    const docDiscoveryTools = ['get_standards', 'fetch_docs', 'search_knowledge_base'].filter(has);
+    if (docDiscoveryTools.length > 0) {
+      workflowParts.push(
+        `Use ${formatInlineList(docDiscoveryTools)} for standards and protocol reference, or read MCP resources such as bitbadges://master-prompt.`
+      );
+    }
+  }
+
+  if (has('build_payment_request_v2')) {
+    workflowParts.push(
+      'Prefer shipped high-level builders: build_payment_request_v2 supports frozen invoice obligations and repeatable payment links.'
+    );
+  }
+
+  const queryAndInspectTools = [
+    'query_collection',
+    'query_balance',
+    'search',
+    'explain_collection',
+    'convert_address'
+  ].filter(has);
+  if (queryAndInspectTools.length > 0 && !(hasSkillDiscovery && has('reset_session'))) {
+    workflowParts.push(`For live state inspection and utilities, use ${formatInlineList(queryAndInspectTools)}.`);
+  }
+
+  workflowParts.push(
+    'Other CLI presets are discoverable with bb build --help; do not assume every CLI action has an MCP equivalent.'
+  );
+  sections.push(workflowParts.join(' '));
+
+  if (has('reset_session') && has('get_transaction')) {
+    sections.push(
+      "For advanced session-based construction, read bitbadges://master-prompt. Use a distinct sessionId for each independent build, pass creatorAddress explicitly, and apply mutations in dependency order. Calls without a sessionId share a default session; reset_session before reusing it. Do not reset another build's session."
+    );
+  }
+
+  const reviewAndHandoffParts: string[] = [];
+  const verifyTools = [
+    'validate_transaction',
+    'review_collection',
+    'simulate_transaction',
+    'simulate_transaction_diff'
+  ].filter(has);
+  if (verifyTools.length > 0) {
+    const simNote =
+      has('simulate_transaction') || has('simulate_transaction_diff')
+        ? ' If simulation is unavailable or unsupported, report that instead of claiming success.'
+        : '';
+    reviewAndHandoffParts.push(
+      `After construction, use ${formatInlineList(verifyTools)} for the exact proposal and signer. Correct errors and assess warnings.${simNote}`
+    );
+  }
+
+  if (has('get_transaction') && has('get_review_url')) {
+    reviewAndHandoffParts.push(
+      'Export with get_transaction; get_review_url creates a user review handoff, not a confirmed payment.'
+    );
+  } else if (has('get_transaction')) {
+    reviewAndHandoffParts.push('Export with get_transaction.');
+  } else if (has('get_review_url')) {
+    reviewAndHandoffParts.push('get_review_url creates a user review handoff, not a confirmed payment.');
+  } else if (has('request_browser_review')) {
+    reviewAndHandoffParts.push(
+      'request_browser_review creates a pending browser signing request, not a confirmed payment.'
+    );
+  }
+
+  reviewAndHandoffParts.push(
+    "CLI users can continue with bb check, bb simulate and bb deploy --browser with the expected signer. Browser wallet signing requires the user's wallet; agent-owned wallets are a separate authorized CLI signing path."
+  );
+  sections.push(reviewAndHandoffParts.join(' '));
+
+  sections.push(
+    'Inspect isError and structured results. Proposed, signed, submitted, confirmed and indexed are different states. A returned hash is not confirmation, and unknown outcomes must be reconciled before retries.'
+  );
+
+  sections.push(
+    "Follow each tool's schema exactly. Integer amounts, IDs and timestamp bounds generally use decimal strings; schema literals such as PaymentRequestV2 version: 2 are numeric. Direct invoice payments do not provide cancellation, refunds, escrow or prorations. Never imply that descriptive metadata or skill prose enforces a guardrail."
+  );
+
+  return sections.join('\n\n');
 }
 
 export function createServer(options: CreateServerOptions = {}): Server {
@@ -187,7 +318,7 @@ export function createServer(options: CreateServerOptions = {}): Server {
         resources: {},
         prompts: {}
       },
-      instructions: getServerInstructions(mode)
+      instructions: getServerInstructions(mode, options.toolsets)
     }
   );
 
