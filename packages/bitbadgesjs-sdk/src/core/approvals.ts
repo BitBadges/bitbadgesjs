@@ -16,7 +16,8 @@ import {
   ConvertOptions,
   CustomTypeClass,
   convertClassPropertiesAndMaintainNumberTypes,
-  deepCopyPrimitives
+  deepCopyPrimitives,
+  getConverterFunction
 } from '@/common/base.js';
 import type {
   iAddressChecks,
@@ -471,11 +472,11 @@ export class PredeterminedBalances<T extends NumberType> extends BaseNumberTypeC
   incrementedBalances: IncrementedBalances<T>;
   orderCalculationMethod: PredeterminedOrderCalculationMethod;
 
-  constructor(msg: iPredeterminedBalances<T>) {
+  constructor(msg?: Partial<iPredeterminedBalances<T>> | null) {
     super();
-    this.manualBalances = msg.manualBalances.map((x) => new ManualBalances(x));
-    this.incrementedBalances = new IncrementedBalances(msg.incrementedBalances);
-    this.orderCalculationMethod = new PredeterminedOrderCalculationMethod(msg.orderCalculationMethod);
+    this.manualBalances = (msg?.manualBalances ?? []).map((x) => new ManualBalances(x));
+    this.incrementedBalances = new IncrementedBalances(msg?.incrementedBalances);
+    this.orderCalculationMethod = new PredeterminedOrderCalculationMethod(msg?.orderCalculationMethod);
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): PredeterminedBalances<U> {
@@ -552,9 +553,9 @@ export class ManualBalances<T extends NumberType> extends BaseNumberTypeClass<Ma
   /** The list of balances for each transfer. Order number corresponds to the index of the balance in the array. */
   balances: BalanceArray<T>;
 
-  constructor(msg: iManualBalances<T>) {
+  constructor(msg?: Partial<iManualBalances<T>> | null) {
     super();
-    this.balances = BalanceArray.From(msg.balances);
+    this.balances = BalanceArray.From(msg?.balances ?? []);
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ManualBalances<U> {
@@ -605,11 +606,13 @@ export class RecurringOwnershipTimes<T extends NumberType>
   intervalLength: T;
   chargePeriodLength: T;
 
-  constructor(msg: iRecurringOwnershipTimes<T>) {
+  constructor(msg?: Partial<iRecurringOwnershipTimes<T>> | null) {
     super();
-    this.startTime = msg.startTime;
-    this.intervalLength = msg.intervalLength;
-    this.chargePeriodLength = msg.chargePeriodLength;
+    const sample = msg?.startTime ?? msg?.intervalLength ?? msg?.chargePeriodLength;
+    const zero = (sample !== undefined ? getConverterFunction(sample)(0) : '0') as T;
+    this.startTime = msg?.startTime ?? zero;
+    this.intervalLength = msg?.intervalLength ?? zero;
+    this.chargePeriodLength = msg?.chargePeriodLength ?? zero;
   }
 
   getNumberFieldNames(): string[] {
@@ -669,17 +672,37 @@ export class IncrementedBalances<T extends NumberType> extends BaseNumberTypeCla
   allowAmountScaling: boolean;
   maxScalingMultiplier: T;
 
-  constructor(msg: iIncrementedBalances<T>) {
+  constructor(
+    msg?:
+      | (Omit<Partial<iIncrementedBalances<T>>, 'recurringOwnershipTimes'> & {
+          recurringOwnershipTimes?: Partial<iRecurringOwnershipTimes<T>> | null;
+        })
+      | null
+  ) {
     super();
-    this.startBalances = BalanceArray.From(msg.startBalances);
-    this.incrementTokenIdsBy = msg.incrementTokenIdsBy;
-    this.incrementOwnershipTimesBy = msg.incrementOwnershipTimesBy;
-    this.durationFromTimestamp = msg.durationFromTimestamp;
-    this.allowOverrideTimestamp = msg.allowOverrideTimestamp;
-    this.recurringOwnershipTimes = new RecurringOwnershipTimes(msg.recurringOwnershipTimes);
-    this.allowOverrideWithAnyValidToken = msg.allowOverrideWithAnyValidToken;
-    this.allowAmountScaling = msg.allowAmountScaling;
-    this.maxScalingMultiplier = msg.maxScalingMultiplier;
+    const sample =
+      msg?.incrementTokenIdsBy ??
+      msg?.incrementOwnershipTimesBy ??
+      msg?.durationFromTimestamp ??
+      msg?.maxScalingMultiplier ??
+      msg?.recurringOwnershipTimes?.startTime ??
+      msg?.recurringOwnershipTimes?.intervalLength ??
+      msg?.recurringOwnershipTimes?.chargePeriodLength ??
+      msg?.startBalances?.[0]?.amount;
+    const zero = (sample !== undefined ? getConverterFunction(sample)(0) : '0') as T;
+    this.startBalances = BalanceArray.From(msg?.startBalances ?? []);
+    this.incrementTokenIdsBy = msg?.incrementTokenIdsBy ?? zero;
+    this.incrementOwnershipTimesBy = msg?.incrementOwnershipTimesBy ?? zero;
+    this.durationFromTimestamp = msg?.durationFromTimestamp ?? zero;
+    this.allowOverrideTimestamp = msg?.allowOverrideTimestamp ?? false;
+    this.recurringOwnershipTimes = new RecurringOwnershipTimes({
+      startTime: msg?.recurringOwnershipTimes?.startTime ?? zero,
+      intervalLength: msg?.recurringOwnershipTimes?.intervalLength ?? zero,
+      chargePeriodLength: msg?.recurringOwnershipTimes?.chargePeriodLength ?? zero
+    });
+    this.allowOverrideWithAnyValidToken = msg?.allowOverrideWithAnyValidToken ?? false;
+    this.allowAmountScaling = msg?.allowAmountScaling ?? false;
+    this.maxScalingMultiplier = msg?.maxScalingMultiplier ?? zero;
   }
 
   getNumberFieldNames(): string[] {
@@ -757,14 +780,14 @@ export class PredeterminedOrderCalculationMethod
   useMerkleChallengeLeafIndex: boolean;
   challengeTrackerId: string;
 
-  constructor(msg: iPredeterminedOrderCalculationMethod) {
+  constructor(msg?: Partial<iPredeterminedOrderCalculationMethod> | null) {
     super();
-    this.useOverallNumTransfers = msg.useOverallNumTransfers;
-    this.usePerToAddressNumTransfers = msg.usePerToAddressNumTransfers;
-    this.usePerFromAddressNumTransfers = msg.usePerFromAddressNumTransfers;
-    this.usePerInitiatedByAddressNumTransfers = msg.usePerInitiatedByAddressNumTransfers;
-    this.useMerkleChallengeLeafIndex = msg.useMerkleChallengeLeafIndex;
-    this.challengeTrackerId = msg.challengeTrackerId;
+    this.useOverallNumTransfers = msg?.useOverallNumTransfers ?? false;
+    this.usePerToAddressNumTransfers = msg?.usePerToAddressNumTransfers ?? false;
+    this.usePerFromAddressNumTransfers = msg?.usePerFromAddressNumTransfers ?? false;
+    this.usePerInitiatedByAddressNumTransfers = msg?.usePerInitiatedByAddressNumTransfers ?? false;
+    this.useMerkleChallengeLeafIndex = msg?.useMerkleChallengeLeafIndex ?? false;
+    this.challengeTrackerId = msg?.challengeTrackerId ?? '';
   }
 
   toProto(): prototokenization.PredeterminedOrderCalculationMethod {
@@ -809,14 +832,29 @@ export class ApprovalAmounts<T extends NumberType> extends BaseNumberTypeClass<A
   amountTrackerId: string;
   resetTimeIntervals: ResetTimeIntervals<T>;
 
-  constructor(msg: iApprovalAmounts<T>) {
+  constructor(
+    msg: Omit<iApprovalAmounts<T>, 'resetTimeIntervals'> & {
+      resetTimeIntervals?: Partial<iResetTimeIntervals<T>> | null;
+    }
+  ) {
     super();
+    const sample =
+      msg.overallApprovalAmount ??
+      msg.perToAddressApprovalAmount ??
+      msg.perFromAddressApprovalAmount ??
+      msg.perInitiatedByAddressApprovalAmount ??
+      msg.resetTimeIntervals?.startTime ??
+      msg.resetTimeIntervals?.intervalLength;
+    const zero = (sample !== undefined ? getConverterFunction(sample)(0) : '0') as T;
     this.overallApprovalAmount = msg.overallApprovalAmount;
     this.perToAddressApprovalAmount = msg.perToAddressApprovalAmount;
     this.perFromAddressApprovalAmount = msg.perFromAddressApprovalAmount;
     this.perInitiatedByAddressApprovalAmount = msg.perInitiatedByAddressApprovalAmount;
     this.amountTrackerId = msg.amountTrackerId;
-    this.resetTimeIntervals = new ResetTimeIntervals(msg.resetTimeIntervals);
+    this.resetTimeIntervals = new ResetTimeIntervals({
+      startTime: msg.resetTimeIntervals?.startTime ?? zero,
+      intervalLength: msg.resetTimeIntervals?.intervalLength ?? zero
+    });
   }
 
   getNumberFieldNames(): string[] {
@@ -879,10 +917,12 @@ export class ResetTimeIntervals<T extends NumberType> extends BaseNumberTypeClas
   startTime: T;
   intervalLength: T;
 
-  constructor(msg: iResetTimeIntervals<T>) {
+  constructor(msg?: Partial<iResetTimeIntervals<T>> | null) {
     super();
-    this.startTime = msg.startTime;
-    this.intervalLength = msg.intervalLength;
+    const sample = msg?.startTime ?? msg?.intervalLength;
+    const zero = (sample !== undefined ? getConverterFunction(sample)(0) : '0') as T;
+    this.startTime = msg?.startTime ?? zero;
+    this.intervalLength = msg?.intervalLength ?? zero;
   }
 
   getNumberFieldNames(): string[] {
@@ -940,14 +980,29 @@ export class MaxNumTransfers<T extends NumberType> extends BaseNumberTypeClass<M
   amountTrackerId: string;
   resetTimeIntervals: ResetTimeIntervals<T>;
 
-  constructor(msg: iMaxNumTransfers<T>) {
+  constructor(
+    msg: Omit<iMaxNumTransfers<T>, 'resetTimeIntervals'> & {
+      resetTimeIntervals?: Partial<iResetTimeIntervals<T>> | null;
+    }
+  ) {
     super();
+    const sample =
+      msg.overallMaxNumTransfers ??
+      msg.perToAddressMaxNumTransfers ??
+      msg.perFromAddressMaxNumTransfers ??
+      msg.perInitiatedByAddressMaxNumTransfers ??
+      msg.resetTimeIntervals?.startTime ??
+      msg.resetTimeIntervals?.intervalLength;
+    const zero = (sample !== undefined ? getConverterFunction(sample)(0) : '0') as T;
     this.overallMaxNumTransfers = msg.overallMaxNumTransfers;
     this.perToAddressMaxNumTransfers = msg.perToAddressMaxNumTransfers;
     this.perFromAddressMaxNumTransfers = msg.perFromAddressMaxNumTransfers;
     this.perInitiatedByAddressMaxNumTransfers = msg.perInitiatedByAddressMaxNumTransfers;
     this.amountTrackerId = msg.amountTrackerId;
-    this.resetTimeIntervals = new ResetTimeIntervals(msg.resetTimeIntervals);
+    this.resetTimeIntervals = new ResetTimeIntervals({
+      startTime: msg.resetTimeIntervals?.startTime ?? zero,
+      intervalLength: msg.resetTimeIntervals?.intervalLength ?? zero
+    });
   }
 
   getNumberFieldNames(): string[] {

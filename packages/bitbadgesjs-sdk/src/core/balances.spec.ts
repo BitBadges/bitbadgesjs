@@ -1,4 +1,5 @@
 import {
+  Balance,
   BalanceArray,
   areBalancesEqual,
   addBalances,
@@ -295,5 +296,75 @@ describe('BalancesWithTimesFuzz', () => {
         []
       )
     ).toThrow(/Negative inputs/);
+  });
+});
+
+describe('BalanceArray constructor hydration', () => {
+  const plainStringBalance = {
+    amount: '5',
+    tokenIds: [{ start: '1', end: '10' }],
+    ownershipTimes: [{ start: '1000', end: '2000' }]
+  };
+
+  const secondPlainStringBalance = {
+    amount: '3',
+    tokenIds: [{ start: '11', end: '20' }],
+    ownershipTimes: [{ start: '1000', end: '2000' }]
+  };
+
+  it('hydrates plain JSON balance objects passed as an array to new BalanceArray([plainObj])', () => {
+    const arr = new BalanceArray([plainStringBalance]);
+
+    expect(arr).toHaveLength(1);
+    expect(arr[0]).toBeInstanceOf(Balance);
+    expect(arr.getBalanceForIdAndTime('5', '1500')).toBe('5');
+    expect(arr.getBalanceForIdAndTime('99', '1500')).toBe('0');
+
+    const converted = arr.convert(BigInt);
+    expect(converted).toBeInstanceOf(BalanceArray);
+    expect(converted).toHaveLength(1);
+    expect(converted[0]).toBeInstanceOf(Balance);
+    expect(converted[0].amount).toBe(5n);
+    expect(converted.getBalanceForIdAndTime(5n, 1500n)).toBe(5n);
+  });
+
+  it('hydrates variadic plain objects, preserves existing Balance instances, and handles empty arrays', () => {
+    const existing = new Balance(plainStringBalance);
+    const mixed = new BalanceArray([existing, secondPlainStringBalance]);
+    expect(mixed).toHaveLength(2);
+    expect(mixed[0]).toBe(existing);
+    expect(mixed[1]).toBeInstanceOf(Balance);
+    expect(mixed.getBalanceForIdAndTime('15', '1500')).toBe('3');
+    expect(mixed.convert(BigInt).getBalanceForIdAndTime(15n, 1500n)).toBe(3n);
+
+    const variadic = new BalanceArray(plainStringBalance, secondPlainStringBalance);
+    expect(variadic).toHaveLength(2);
+    expect(variadic[0]).toBeInstanceOf(Balance);
+    expect(variadic[1]).toBeInstanceOf(Balance);
+    expect(variadic.getBalanceForIdAndTime('1', '1000')).toBe('5');
+    expect(variadic.getBalanceForIdAndTime('20', '2000')).toBe('3');
+
+    const empty = new BalanceArray([]);
+    expect(empty).toHaveLength(0);
+
+    expect(BalanceArray.From(undefined)).toHaveLength(0);
+    expect(BalanceArray.From(null)).toHaveLength(0);
+  });
+
+  it('preserves native Array species behavior for map, filter, slice, and concat', () => {
+    const arr = new BalanceArray([plainStringBalance, secondPlainStringBalance]);
+
+    const amounts = arr.map((b) => b.amount);
+    expect(Array.from(amounts)).toEqual(['5', '3']);
+
+    const filtered = arr.filter((b) => BigInt(b.amount) > 3n);
+    expect(filtered).toBeInstanceOf(BalanceArray);
+    expect(filtered).toHaveLength(1);
+    expect(filtered.getBalanceForIdAndTime('5', '1500')).toBe('5');
+
+    const sliced = arr.slice(1);
+    expect(sliced).toBeInstanceOf(BalanceArray);
+    expect(sliced).toHaveLength(1);
+    expect(sliced.getBalanceForIdAndTime('15', '1500')).toBe('3');
   });
 });
