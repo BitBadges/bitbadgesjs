@@ -136,6 +136,16 @@ export function convertToBitBadgesAddress(address: string) {
 }
 
 /**
+ * @deprecated Use {@link convertToBitBadgesAddress} instead.
+ *
+ * Backwards-compatibility alias for {@link convertToBitBadgesAddress}.
+ * Converts an address from any supported chain to a bech32 `bb1...` BitBadges address.
+ *
+ * @category Address Utils
+ */
+export const convertToCosmosAddress = convertToBitBadgesAddress;
+
+/**
  * @category Address Utils
  */
 export function getConvertFunctionFromPrefix(prefix: string, withAliasSupport = true) {
