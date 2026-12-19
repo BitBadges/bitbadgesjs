@@ -367,4 +367,148 @@ describe('BitBadgesAPI default convertFunction (BB-472)', () => {
       expect(() => new BitBadgesAPI({ apiUrl: 'https://api-testnet.bitbadges.io', convertFunction: bad as any })).toThrow(/convertFunction/);
     }
   });
+
+  it('hydrates getCollection when approvals omit recurringOwnershipTimes or resetTimeIntervals', async () => {
+    const mockList = {
+      listId: 'All',
+      addresses: [],
+      whitelist: false,
+      uri: '',
+      customData: ''
+    };
+    const collectionWithMissingRecurringTimes = {
+      ...MOCK_COLLECTION_RESPONSE,
+      collection: {
+        ...MOCK_COLLECTION_RESPONSE.collection,
+        collectionId: '1',
+        collectionApprovals: [
+          {
+            toListId: 'All',
+            fromListId: 'Mint',
+            initiatedByListId: 'All',
+            toList: mockList,
+            fromList: { ...mockList, listId: 'Mint', addresses: ['Mint'], whitelist: true },
+            initiatedByList: mockList,
+            transferTimes: [{ start: '1', end: '18446744073709551615' }],
+            tokenIds: [{ start: '1', end: '100' }],
+            ownershipTimes: [{ start: '1', end: '18446744073709551615' }],
+            approvalId: 'legacy-mint-omitted',
+            version: '0',
+            approvalCriteria: {
+              predeterminedBalances: {
+                manualBalances: [],
+                incrementedBalances: {
+                  startBalances: [
+                    {
+                      amount: '1',
+                      tokenIds: [{ start: '1', end: '1' }],
+                      ownershipTimes: [{ start: '1', end: '18446744073709551615' }]
+                    }
+                  ],
+                  incrementTokenIdsBy: '1',
+                  incrementOwnershipTimesBy: '0',
+                  durationFromTimestamp: '0',
+                  allowOverrideTimestamp: false,
+                  allowOverrideWithAnyValidToken: false,
+                  allowAmountScaling: false,
+                  maxScalingMultiplier: '0'
+                  // recurringOwnershipTimes intentionally omitted (as returned by live testnet collection "1")
+                },
+                orderCalculationMethod: {
+                  useOverallNumTransfers: true,
+                  usePerToAddressNumTransfers: false,
+                  usePerFromAddressNumTransfers: false,
+                  usePerInitiatedByAddressNumTransfers: false,
+                  useMerkleChallengeLeafIndex: false,
+                  challengeTrackerId: ''
+                }
+              },
+              approvalAmounts: {
+                overallApprovalAmount: '100',
+                perToAddressApprovalAmount: '1',
+                perFromAddressApprovalAmount: '0',
+                perInitiatedByAddressApprovalAmount: '0',
+                amountTrackerId: 'tracker-1'
+                // resetTimeIntervals intentionally omitted
+              }
+            }
+          },
+          {
+            toListId: 'All',
+            fromListId: 'Mint',
+            initiatedByListId: 'All',
+            toList: mockList,
+            fromList: { ...mockList, listId: 'Mint', addresses: ['Mint'], whitelist: true },
+            initiatedByList: mockList,
+            transferTimes: [{ start: '1', end: '18446744073709551615' }],
+            tokenIds: [{ start: '1', end: '100' }],
+            ownershipTimes: [{ start: '1', end: '18446744073709551615' }],
+            approvalId: 'legacy-mint-null',
+            version: '0',
+            approvalCriteria: {
+              predeterminedBalances: {
+                manualBalances: [],
+                incrementedBalances: {
+                  startBalances: [],
+                  incrementTokenIdsBy: '0',
+                  incrementOwnershipTimesBy: '0',
+                  durationFromTimestamp: '0',
+                  allowOverrideTimestamp: false,
+                  recurringOwnershipTimes: null,
+                  allowOverrideWithAnyValidToken: false,
+                  allowAmountScaling: false,
+                  maxScalingMultiplier: '0'
+                },
+                orderCalculationMethod: {
+                  useOverallNumTransfers: true,
+                  usePerToAddressNumTransfers: false,
+                  usePerFromAddressNumTransfers: false,
+                  usePerInitiatedByAddressNumTransfers: false,
+                  useMerkleChallengeLeafIndex: false,
+                  challengeTrackerId: ''
+                }
+              }
+            }
+          }
+        ]
+      }
+    };
+
+    const bigIntApi = new BitBadgesAPI({ apiUrl: 'https://api-testnet.bitbadges.io' });
+    bigIntApi.axios.defaults.adapter = async (config) => ({
+      data: collectionWithMissingRecurringTimes,
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config
+    });
+
+    const res = await bigIntApi.getCollection('1');
+    expect(res.collection.collectionId).toBe('1');
+    expect(res.collection.collectionApprovals).toHaveLength(2);
+    const firstRot = res.collection.collectionApprovals[0].approvalCriteria?.predeterminedBalances?.incrementedBalances.recurringOwnershipTimes;
+    expect(firstRot?.startTime).toBe(0n);
+    expect(firstRot?.intervalLength).toBe(0n);
+    expect(firstRot?.chargePeriodLength).toBe(0n);
+    const firstReset = res.collection.collectionApprovals[0].approvalCriteria?.approvalAmounts?.resetTimeIntervals;
+    expect(firstReset?.startTime).toBe(0n);
+    expect(firstReset?.intervalLength).toBe(0n);
+    const secondRot = res.collection.collectionApprovals[1].approvalCriteria?.predeterminedBalances?.incrementedBalances.recurringOwnershipTimes;
+    expect(secondRot?.startTime).toBe(0n);
+
+    const stringApi = new BitBadgesAPI({ apiUrl: 'https://api-testnet.bitbadges.io', convertFunction: Stringify });
+    stringApi.axios.defaults.adapter = async (config) => ({
+      data: collectionWithMissingRecurringTimes,
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config
+    });
+
+    const stringRes = await stringApi.getCollection('1');
+    const strRot = stringRes.collection.collectionApprovals[0].approvalCriteria?.predeterminedBalances?.incrementedBalances.recurringOwnershipTimes;
+    expect(strRot?.startTime).toBe('0');
+    expect(strRot?.intervalLength).toBe('0');
+    expect(strRot?.chargePeriodLength).toBe('0');
+  });
 });

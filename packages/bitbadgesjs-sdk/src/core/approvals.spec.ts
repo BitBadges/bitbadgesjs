@@ -1455,3 +1455,110 @@ describe('validateCollectionApprovalsUpdate', () => {
     expect(result).toBeNull();
   });
 });
+
+describe('Defensive hydration for omitted recurringOwnershipTimes / resetTimeIntervals', () => {
+  it('constructs RecurringOwnershipTimes safely when msg is undefined, null, or partial', () => {
+    const fromUndefined = new RecurringOwnershipTimes(undefined);
+    expect(fromUndefined.startTime).toBe('0');
+    expect(fromUndefined.intervalLength).toBe('0');
+    expect(fromUndefined.chargePeriodLength).toBe('0');
+    expect(fromUndefined.convert(BigIntify)).toEqual(
+      new RecurringOwnershipTimes({ startTime: 0n, intervalLength: 0n, chargePeriodLength: 0n })
+    );
+    expect(fromUndefined.toProto().startTime).toBe('0');
+
+    const fromNull = new RecurringOwnershipTimes(null);
+    expect(fromNull.startTime).toBe('0');
+    expect(fromNull.intervalLength).toBe('0');
+    expect(fromNull.chargePeriodLength).toBe('0');
+
+    const fromPartialBigInt = new RecurringOwnershipTimes({ startTime: 100n });
+    expect(fromPartialBigInt.startTime).toBe(100n);
+    expect(fromPartialBigInt.intervalLength).toBe(0n);
+    expect(fromPartialBigInt.chargePeriodLength).toBe(0n);
+  });
+
+  it('constructs IncrementedBalances and PredeterminedBalances when recurringOwnershipTimes is omitted or null', () => {
+    const strInc = new IncrementedBalances({
+      startBalances: [{ amount: '1', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: '1', end: '100' }] }],
+      incrementTokenIdsBy: '1',
+      incrementOwnershipTimesBy: '0',
+      durationFromTimestamp: '0',
+      allowOverrideTimestamp: false,
+      allowOverrideWithAnyValidToken: false,
+      allowAmountScaling: false,
+      maxScalingMultiplier: '0'
+    });
+    expect(strInc.recurringOwnershipTimes).toBeInstanceOf(RecurringOwnershipTimes);
+    expect(strInc.recurringOwnershipTimes.startTime).toBe('0');
+    expect(strInc.recurringOwnershipTimes.intervalLength).toBe('0');
+    expect(strInc.recurringOwnershipTimes.chargePeriodLength).toBe('0');
+
+    const bigConverted = strInc.convert(BigIntify);
+    expect(bigConverted.recurringOwnershipTimes.startTime).toBe(0n);
+    expect(bigConverted.recurringOwnershipTimes.intervalLength).toBe(0n);
+    expect(bigConverted.recurringOwnershipTimes.chargePeriodLength).toBe(0n);
+
+    const bigInc = new IncrementedBalances({
+      startBalances: [{ amount: 1n, tokenIds: [{ start: 1n, end: 1n }], ownershipTimes: [{ start: 1n, end: 100n }] }],
+      incrementTokenIdsBy: 1n,
+      incrementOwnershipTimesBy: 0n,
+      durationFromTimestamp: 0n,
+      allowOverrideTimestamp: false,
+      recurringOwnershipTimes: null,
+      allowOverrideWithAnyValidToken: false,
+      allowAmountScaling: false,
+      maxScalingMultiplier: 0n
+    });
+    expect(bigInc.recurringOwnershipTimes.startTime).toBe(0n);
+    expect(bigInc.recurringOwnershipTimes.intervalLength).toBe(0n);
+    expect(bigInc.recurringOwnershipTimes.chargePeriodLength).toBe(0n);
+
+    const pred = new PredeterminedBalances({
+      manualBalances: undefined,
+      incrementedBalances: {
+        startBalances: [],
+        incrementTokenIdsBy: '0',
+        incrementOwnershipTimesBy: '0',
+        durationFromTimestamp: '0',
+        allowOverrideTimestamp: false,
+        recurringOwnershipTimes: undefined,
+        allowOverrideWithAnyValidToken: false,
+        allowAmountScaling: false,
+        maxScalingMultiplier: '0'
+      } as any,
+      orderCalculationMethod: undefined
+    });
+    expect(pred.manualBalances).toEqual([]);
+    expect(pred.incrementedBalances.recurringOwnershipTimes.startTime).toBe('0');
+    expect(pred.orderCalculationMethod.useOverallNumTransfers).toBe(false);
+  });
+
+  it('constructs ResetTimeIntervals, ApprovalAmounts, and MaxNumTransfers when resetTimeIntervals is omitted', () => {
+    const emptyReset = new ResetTimeIntervals(undefined);
+    expect(emptyReset.startTime).toBe('0');
+    expect(emptyReset.intervalLength).toBe('0');
+
+    const amounts = new ApprovalAmounts({
+      overallApprovalAmount: 10n,
+      perToAddressApprovalAmount: 0n,
+      perFromAddressApprovalAmount: 0n,
+      perInitiatedByAddressApprovalAmount: 0n,
+      amountTrackerId: 'tracker-1',
+      resetTimeIntervals: undefined
+    });
+    expect(amounts.resetTimeIntervals.startTime).toBe(0n);
+    expect(amounts.resetTimeIntervals.intervalLength).toBe(0n);
+
+    const maxTransfers = new MaxNumTransfers({
+      overallMaxNumTransfers: '5',
+      perToAddressMaxNumTransfers: '0',
+      perFromAddressMaxNumTransfers: '0',
+      perInitiatedByAddressMaxNumTransfers: '0',
+      amountTrackerId: 'tracker-2',
+      resetTimeIntervals: null
+    });
+    expect(maxTransfers.resetTimeIntervals.startTime).toBe('0');
+    expect(maxTransfers.resetTimeIntervals.intervalLength).toBe('0');
+  });
+});

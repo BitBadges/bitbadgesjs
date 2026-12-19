@@ -876,9 +876,32 @@ interface BalanceFunctions<T extends NumberType> {
  * @category Balances
  */
 export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceArray<T>, Balance<T>> implements BalanceFunctions<T> {
-  static From<T extends NumberType>(arr: iBalance<T>[] | iBalance<T> | BalanceArray<T>): BalanceArray<T> {
+  constructor();
+  constructor(arrayLength: number);
+  constructor(items: iBalance<T>[] | BalanceArray<T>);
+  constructor(...items: iBalance<T>[]);
+  constructor(...args: Array<number | iBalance<T> | iBalance<T>[] | BalanceArray<T>>) {
+    if (args.length === 1 && typeof args[0] === 'number') {
+      super(args[0]);
+      return;
+    }
+
+    super();
+    const rawItems: iBalance<T>[] =
+      args.length === 1 && Array.isArray(args[0]) ? (args[0] as iBalance<T>[]) : (args as iBalance<T>[]);
+
+    for (const item of rawItems) {
+      if (item !== null && item !== undefined && typeof item === 'object') {
+        super.push(item instanceof Balance ? item : new Balance(item));
+      }
+    }
+  }
+
+  static From<T extends NumberType>(arr: iBalance<T>[] | iBalance<T> | BalanceArray<T> | null | undefined): BalanceArray<T> {
+    if (arr === null || arr === undefined) return new BalanceArray();
     const wrappedArr = Array.isArray(arr) ? arr : [arr];
-    return new BalanceArray(...wrappedArr.map((x) => new Balance(x)));
+    const safeElements = wrappedArr.filter((x): x is iBalance<T> => x !== null && x !== undefined && typeof x === 'object');
+    return new BalanceArray(...safeElements.map((x) => new Balance(x)));
   }
 
   /**
