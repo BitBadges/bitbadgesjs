@@ -121,7 +121,7 @@ export const NETWORK_CONFIGS: Record<NetworkMode, NetworkConfig> = {
     // NOTE: Testnet is temporarily offline as of 2026-04-25 to reduce hosting
     // costs. URL fields are intentionally preserved so the network can be
     // revived by flipping `disabled` back to false. See `assertNetworkAvailable`.
-    apiUrl: 'https://api.bitbadges.io/testnet',
+    apiUrl: 'https://api-testnet.bitbadges.io',
     nodeUrl: 'https://lcd-testnet.bitbadges.io',
     cosmosChainId: 'bitbadges-2',
     evmChainId: 50025,

@@ -353,8 +353,8 @@ import {
  * Defaults to BigIntify when omitted.
  * ```typescript
  * import { BigIntify, Stringify, Numberify, BitBadgesAPI } from "bitbadges";
- * const BitBadgesApi = new BitBadgesAPI({ convertFunction: BigIntify, apiKey: '...' });
- * const collections = await BitBadgesApi.getCollections({ collectionsToFetch: [{ collectionId: '1' }] });
+ * const api = new BitBadgesAPI({ convertFunction: BigIntify, apiKey: '...' });
+ * const collections = await api.getCollections({ collectionsToFetch: [{ collectionId: '1' }] });
  * ```
  *
  * By default, we use the official API URL (https://api.bitbadges.io). You can override this by passing in a custom apiUrl.
@@ -380,11 +380,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/status`
-   * - **SDK Function Call**: `await BitBadgesApi.getStatus();`
+   * - **SDK Function Call**: `await api.getStatus();`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getStatus();
+   * const res = await api.getStatus();
    * console.log(res);
    * ```
    * */
@@ -410,11 +410,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/search/:searchValue`
-   * - **SDK Function Call**: `await BitBadgesApi.getSearchResults(searchValue);`
+   * - **SDK Function Call**: `await api.getSearchResults(searchValue);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getSearchResults('vitalik.eth', {  noCollections: true });
+   * const res = await api.getSearchResults('vitalik.eth', {  noCollections: true });
    * console.log(res);
    * ```
    */
@@ -445,7 +445,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getCollections([{ collectionId, metadataToFetch: { tokenIds: [{ start: 1n, end: 10n }] } }]);
+   * const res = await api.getCollections([{ collectionId, metadataToFetch: { tokenIds: [{ start: 1n, end: 10n }] } }]);
    * const collection = res.collections[0];
    * ```
    */
@@ -458,11 +458,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/:tokenId/owners`
-   * - **SDK Function Call**: `await BitBadgesApi.getOwners(collectionId, tokenId, payload);`
+   * - **SDK Function Call**: `await api.getOwners(collectionId, tokenId, payload);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getOwners(collectionId, tokenId, { bookmark: 'prev' });
+   * const res = await api.getOwners(collectionId, tokenId, { bookmark: 'prev' });
    * console.log(res);
    * ```
    */
@@ -475,11 +475,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/balance/:address` (also accepts `POST` as an alias)
-   * - **SDK Function Call**: `await BitBadgesApi.getBalanceByAddress(collectionId, address);`
+   * - **SDK Function Call**: `await api.getBalanceByAddress(collectionId, address);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getBalanceByAddress(collectionId, address);
+   * const res = await api.getBalanceByAddress(collectionId, address);
    * console.log(res);
    * ```
    */
@@ -497,11 +497,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/:tokenId/balance/:address`
-   * - **SDK Function Call**: `await BitBadgesApi.getBalanceByAddress(collectionId, tokenId, address);`
+   * - **SDK Function Call**: `await api.getBalanceByAddress(collectionId, tokenId, address);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getBalanceByAddress(collectionId, tokenId, address);
+   * const res = await api.getBalanceByAddress(collectionId, tokenId, address);
    * console.log(res);
    * ```
    */
@@ -533,11 +533,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/:tokenId/activity`
-   * - **SDK Function Call**: `await BitBadgesApi.getTokenActivity(collectionId, tokenId, payload);`
+   * - **SDK Function Call**: `await api.getTokenActivity(collectionId, tokenId, payload);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getTokenActivity(collectionId, tokenId, { bookmark: 'prev' });
+   * const res = await api.getTokenActivity(collectionId, tokenId, { bookmark: 'prev' });
    * console.log(res);
    * ```
    */
@@ -556,11 +556,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/collection/:collectionId/refresh`
-   * - **SDK Function Call**: `await BitBadgesApi.refreshMetadata(collectionId, payload);`
+   * - **SDK Function Call**: `await api.refreshMetadata(collectionId, payload);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.refreshMetadata(collectionId);
+   * const res = await api.refreshMetadata(collectionId);
    * console.log(res);
    * ```
    */
@@ -576,12 +576,12 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/claims/complete/:claimId/:address`
-   * - **SDK Function Call**: `await BitBadgesApi.completeClaim(claimId, address, { ...body });`
+   * - **SDK Function Call**: `await api.completeClaim(claimId, address, { ...body });`
    * - **Authentication**: Must be signed in.
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.completeClaim(claimId, address, { ...body });
+   * const res = await api.completeClaim(claimId, address, { ...body });
    * console.log(res);
    * ```
    */
@@ -612,12 +612,12 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/claims/simulate/:claimId/:address`
-   * - **SDK Function Call**: `await BitBadgesApi.simulateClaim(claimId, address, { ...body });`
+   * - **SDK Function Call**: `await api.simulateClaim(claimId, address, { ...body });`
    * - **Authentication**: Must be signed in.
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.simulateClaim(claimId, address, { ...body });
+   * const res = await api.simulateClaim(claimId, address, { ...body });
    * console.log(res);
    * ```
    */
@@ -648,12 +648,12 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/claims/reserved/:claimId/:address`
-   * - **SDK Function Call**: `await BitBadgesApi.getReservedClaimCodes(claimId, address, { ...body });`
+   * - **SDK Function Call**: `await api.getReservedClaimCodes(claimId, address, { ...body });`
    * - **Authentication**: Must be signed in.
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getReservedClaimCodes(claimId, address, { ...body });
+   * const res = await api.getReservedClaimCodes(claimId, address, { ...body });
    * console.log(res);
    * ```
    */
@@ -688,11 +688,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/claims/status/:claimId`
-   * - **SDK Function Call**: `await BitBadgesApi.getClaimAttemptStatus(claimAttemptId);`
+   * - **SDK Function Call**: `await api.getClaimAttemptStatus(claimAttemptId);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getClaimAttemptStatus(claimAttemptId);
+   * const res = await api.getClaimAttemptStatus(claimAttemptId);
    * console.log(res);
    * ```
    */
@@ -718,13 +718,13 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/users`
-   * - **SDK Function Call**: `await BitBadgesApi.getAccounts(payload);`
+   * - **SDK Function Call**: `await api.getAccounts(payload);`
    * - **Tutorial**: See the [Fetching Accounts tutoral](https://docs.bitbadges.io/for-developers/bitbadges-api/tutorials/fetching-accounts) on the official docs.
    * - **Authentication**: Must be signed in, if fetching private information such as private lists or auth codes. If fetching public information only, no sign in required.
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getAccounts([{ address }]);
+   * const res = await api.getAccounts([{ address }]);
    * console.log(res);
    * ```
    *
@@ -741,11 +741,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/user`
-   * - **SDK Function Call**: `await BitBadgesApi.getAccount({ address: '...', username: '...' });`
+   * - **SDK Function Call**: `await api.getAccount({ address: '...', username: '...' });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getAccount({ address: '...', username: '...' });
+   * const res = await api.getAccount({ address: '...', username: '...' });
    * console.log(res);
    * ```
    */
@@ -763,11 +763,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/account/:address/balances`
-   * - **SDK Function Call**: `await BitBadgesApi.getUserBalances(address, { bookmark, limit });`
+   * - **SDK Function Call**: `await api.getUserBalances(address, { bookmark, limit });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getUserBalances("bb1...", { limit: 100 });
+   * const res = await api.getUserBalances("bb1...", { limit: 100 });
    * console.log(res.docs, res.pagination);
    * ```
    */
@@ -795,7 +795,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/auth/status`
-   * - **SDK Function Call**: `await BitBadgesApi.checkIfSignedIn(payload);`
+   * - **SDK Function Call**: `await api.checkIfSignedIn(payload);`
    * - **Tutorial**: See Authentication tutorial on the official docs.
    */
   public async checkIfSignedIn(payload?: iCheckSignInStatusPayload): Promise<CheckSignInStatusSuccessResponse> {
@@ -821,7 +821,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/broadcast`
-   * - **SDK Function Call**: `await BitBadgesApi.broadcastTx(payload);`
+   * - **SDK Function Call**: `await api.broadcastTx(payload);`
    * - **Tutorial**: See Broadcasting Transactions tutorial on the official docs.
    *
    * Also, consider checking out [Broadcast UI](https://bitbadges.io/dev/broadcast), so you can simply copy and paste your transaction to a UI. All signing, API communication, etc is outsourced to the UI.
@@ -846,7 +846,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/simulate`
-   * - **SDK Function Call**: `await BitBadgesApi.simulateTx(payload);`
+   * - **SDK Function Call**: `await api.simulateTx(payload);`
    * - **Tutorial**: See Broadcasting Transactions tutorial on the official docs.
    *
    * This means that it will return the gas used and any errors that occur on a dry run. Should be used before broadcasting a transaction. Does not require signatures.
@@ -871,7 +871,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/siwbbRequest`
-   * - **SDK Function Call**: `await BitBadgesApi.exchangeSIWBBAuthorizationCode(payload);`
+   * - **SDK Function Call**: `await api.exchangeSIWBBAuthorizationCode(payload);`
    */
   public async exchangeSIWBBAuthorizationCode(
     payload?: iExchangeSIWBBAuthorizationCodePayload
@@ -900,7 +900,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/developerApps/siwbbRequests`
-   * - **SDK Function Call**: `await BitBadgesApi.getSIWBBRequestsForDeveloperApp(payload);`
+   * - **SDK Function Call**: `await api.getSIWBBRequestsForDeveloperApp(payload);`
    */
   public async getSIWBBRequestsForDeveloperApp(
     payload: iGetSIWBBRequestsForDeveloperAppPayload
@@ -929,7 +929,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/siwbbRequest`
-   * - **SDK Function Call**: `await BitBadgesApi.createSIWBBRequest(payload);`
+   * - **SDK Function Call**: `await api.createSIWBBRequest(payload);`
    */
   public async createSIWBBRequest(payload?: iCreateSIWBBRequestPayload): Promise<CreateSIWBBRequestSuccessResponse> {
     try {
@@ -954,7 +954,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/siwbbRequest/rotate`
-   * - **SDK Function Call**: `await BitBadgesApi.rotateSIWBBRequest(payload);`
+   * - **SDK Function Call**: `await api.rotateSIWBBRequest(payload);`
    */
   public async rotateSIWBBRequest(payload: iRotateSIWBBRequestPayload): Promise<RotateSIWBBRequestSuccessResponse> {
     try {
@@ -979,7 +979,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `DELETE /api/v0/siwbbRequest`
-   * - **SDK Function Call**: `await BitBadgesApi.deleteSIWBBRequest(payload);`
+   * - **SDK Function Call**: `await api.deleteSIWBBRequest(payload);`
    * - **Authentication**: Must be signed in and the owner of the requesy.
    */
   public async deleteSIWBBRequest(payload?: iDeleteSIWBBRequestPayload): Promise<DeleteSIWBBRequestSuccessResponse> {
@@ -1005,7 +1005,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/refreshStatus`
-   * - **SDK Function Call**: `await BitBadgesApi.getRefreshStatus(payload);`
+   * - **SDK Function Call**: `await api.getRefreshStatus(payload);`
    */
   public async getRefreshStatus(collectionId: CollectionId): Promise<RefreshStatusSuccessResponse<NumberType>> {
     return await BitBadgesCollection.GetRefreshStatus(this, collectionId);
@@ -1016,7 +1016,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/collection/:collectionId/filter`
-   * - **SDK Function Call**: `await BitBadgesApi.FilterTokensInCollection(payload);`
+   * - **SDK Function Call**: `await api.FilterTokensInCollection(payload);`
    */
   public async FilterTokensInCollection(
     collectionId: CollectionId,
@@ -1030,11 +1030,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/claims`
-   * - **SDK Function Call**: `await BitBadgesApi.getClaims(payload);`
+   * - **SDK Function Call**: `await api.getClaims(payload);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getClaims(payload);
+   * const res = await api.getClaims(payload);
    * console.log(res);
    * ```
    */
@@ -1058,7 +1058,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/claims/search`
-   * - **SDK Function Call**: `await BitBadgesApi.searchClaims(payload);`
+   * - **SDK Function Call**: `await api.searchClaims(payload);`
    */
   public async searchClaims(payload: iSearchClaimsPayload): Promise<SearchClaimsSuccessResponse<T>> {
     try {
@@ -1082,7 +1082,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/claims`
-   * - **SDK Function Call**: `await BitBadgesApi.createClaim(payload);`
+   * - **SDK Function Call**: `await api.createClaim(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async createClaims(payload: iCreateClaimPayload): Promise<CreateClaimSuccessResponse> {
@@ -1105,7 +1105,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `DELETE /api/v0/claims`
-   * - **SDK Function Call**: `await BitBadgesApi.deleteClaim(payload);`
+   * - **SDK Function Call**: `await api.deleteClaim(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async deleteClaims(payload: iDeleteClaimPayload): Promise<DeleteClaimSuccessResponse> {
@@ -1130,7 +1130,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `PUT /api/v0/claims`
-   * - **SDK Function Call**: `await BitBadgesApi.updateClaim(payload);`
+   * - **SDK Function Call**: `await api.updateClaim(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async updateClaims(payload: iUpdateClaimPayload): Promise<UpdateClaimSuccessResponse> {
@@ -1153,7 +1153,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/siwbb/token/revoke`
-   * - **SDK Function Call**: `await BitBadgesApi.oauthRevoke(payload);`
+   * - **SDK Function Call**: `await api.oauthRevoke(payload);`
    */
   public async revokeOauthAuthorization(payload: iOauthRevokePayload): Promise<OauthRevokeSuccessResponse> {
     try {
@@ -1175,7 +1175,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/claims/gatedContent/{claimId}`
-   * - **SDK Function Call**: `await BitBadgesApi.getGatedContentForClaim(payload);`
+   * - **SDK Function Call**: `await api.getGatedContentForClaim(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async getGatedContentForClaim(
@@ -1204,7 +1204,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/storeActions/single`
-   * - **SDK Function Call**: `await BitBadgesApi.performStoreAction(payload);`
+   * - **SDK Function Call**: `await api.performStoreAction(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async performStoreAction(payload: iPerformStoreActionSingleWithBodyAuthPayload): Promise<PerformStoreActionSuccessResponse> {
@@ -1231,7 +1231,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/storeActions/batch`
-   * - **SDK Function Call**: `await BitBadgesApi.performBatchStoreAction(payload);`
+   * - **SDK Function Call**: `await api.performBatchStoreAction(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async performBatchStoreAction(payload: iPerformStoreActionBatchWithBodyAuthPayload): Promise<BatchStoreActionSuccessResponse> {
@@ -1261,7 +1261,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/dynamicStores/activity`
-   * - **SDK Function Call**: `await BitBadgesApi.getDynamicDataActivity(payload);`
+   * - **SDK Function Call**: `await api.getDynamicDataActivity(payload);`
    */
   public async getDynamicDataActivity(payload: iGetDynamicDataActivityPayload): Promise<GetDynamicDataActivitySuccessResponse> {
     try {
@@ -1281,7 +1281,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/dynamicStores/fetch`
-   * - **SDK Function Call**: `await BitBadgesApi.getDynamicDataStores(payload);`
+   * - **SDK Function Call**: `await api.getDynamicDataStores(payload);`
    */
   public async getDynamicDataStores<Q extends DynamicDataHandlerType, NumberType>(
     payload: iGetDynamicDataStoresPayload
@@ -1308,7 +1308,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/dynamicStores/search`
-   * - **SDK Function Call**: `await BitBadgesApi.searchDynamicDataStores(payload);`
+   * - **SDK Function Call**: `await api.searchDynamicDataStores(payload);`
    */
   public async searchDynamicDataStores<Q extends DynamicDataHandlerType>(
     payload: iSearchDynamicDataStoresPayload
@@ -1335,7 +1335,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/utilityPages/fetch`
-   * - **SDK Function Call**: `await BitBadgesApi.getUtilityPages(payload);`
+   * - **SDK Function Call**: `await api.getUtilityPages(payload);`
    */
   public async getUtilityPages(payload: iGetUtilityPagesPayload): Promise<GetUtilityPagesSuccessResponse<T>> {
     try {
@@ -1355,7 +1355,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/utilityPages/search`
-   * - **SDK Function Call**: `await BitBadgesApi.searchUtilityPages(payload);`
+   * - **SDK Function Call**: `await api.searchUtilityPages(payload);`
    */
   public async searchUtilityPages(payload: iSearchUtilityPagesPayload): Promise<SearchUtilityPagesSuccessResponse<T>> {
     try {
@@ -1375,7 +1375,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/utilityPages`
-   * - **SDK Function Call**: `await BitBadgesApi.createUtilityPage(payload);`
+   * - **SDK Function Call**: `await api.createUtilityPage(payload);`
    */
   public async createUtilityPage(payload: iCreateUtilityPagePayload<T>): Promise<CreateUtilityPageSuccessResponse<T>> {
     try {
@@ -1395,7 +1395,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `PUT /api/v0/utilityPages`
-   * - **SDK Function Call**: `await BitBadgesApi.updateUtilityPage(payload);`
+   * - **SDK Function Call**: `await api.updateUtilityPage(payload);`
    */
   public async updateUtilityPage(payload: iUpdateUtilityPagePayload<T>): Promise<UpdateUtilityPageSuccessResponse<T>> {
     try {
@@ -1415,7 +1415,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `DELETE /api/v0/utilityPages`
-   * - **SDK Function Call**: `await BitBadgesApi.deleteUtilityPage(payload);`
+   * - **SDK Function Call**: `await api.deleteUtilityPage(payload);`
    */
   public async deleteUtilityPage(payload: iDeleteUtilityPagePayload): Promise<DeleteUtilityPageSuccessResponse> {
     try {
@@ -1434,7 +1434,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/claims/:claimId/attempts`
-   * - **SDK Function Call**: `await BitBadgesApi.getClaimAttempts(claimId, payload);`
+   * - **SDK Function Call**: `await api.getClaimAttempts(claimId, payload);`
    */
   public async getClaimAttempts(claimId: string, payload: iGetClaimAttemptsPayload): Promise<GetClaimAttemptsSuccessResponse<T>> {
     try {
@@ -1459,7 +1459,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/claims/:claimId/attempts?address=`
-   * - **SDK Function Call**: `await BitBadgesApi.checkClaimSuccess(claimId, address);`
+   * - **SDK Function Call**: `await api.checkClaimSuccess(claimId, address);`
    *
    * This used to call `/api/v0/claims/success/:claimId/:address`, which the
    * indexer removed in a deprecation sweep, so every call 404'd. The successful
@@ -1490,11 +1490,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/account/:address/requests/siwbb`
-   * - **SDK Function Call**: `await BitBadgesApi.getSiwbbRequestsForUser(address, {  });`
+   * - **SDK Function Call**: `await api.getSiwbbRequestsForUser(address, {  });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getSiwbbRequestsForUser("bb1...", { });
+   * const res = await api.getSiwbbRequestsForUser("bb1...", { });
    * console.log(res);
    * ```
    * */
@@ -1526,11 +1526,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/account/:address/activity/tokens`
-   * - **SDK Function Call**: `await BitBadgesApi.getTransferActivityForUser(address, { });`
+   * - **SDK Function Call**: `await api.getTransferActivityForUser(address, { });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getTransferActivityForUser("bb1...", { });
+   * const res = await api.getTransferActivityForUser("bb1...", { });
    * console.log(res);
    * ```
    * */
@@ -1563,11 +1563,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/account/:address/tokens`
-   * - **SDK Function Call**: `await BitBadgesApi.getTokensViewForUser(address, { viewType });`
+   * - **SDK Function Call**: `await api.getTokensViewForUser(address, { viewType });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getTokensViewForUser("bb1...", { viewType: "collected" });
+   * const res = await api.getTokensViewForUser("bb1...", { viewType: "collected" });
    * console.log(res);
    * ```
    * */
@@ -1612,11 +1612,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/account/:address/activity/claims`
-   * - **SDK Function Call**: `await BitBadgesApi.getClaimActivityForUser(address, { viewType });`
+   * - **SDK Function Call**: `await api.getClaimActivityForUser(address, { viewType });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getClaimActivityForUser("bb1...", { viewType: "public" });
+   * const res = await api.getClaimActivityForUser("bb1...", { viewType: "public" });
    * console.log(res);
    * ```
    * */
@@ -1646,13 +1646,13 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/account/:address/activity/points`
-   * - **SDK Function Call**: `await BitBadgesApi.getPointsActivityForUser(address, { ... });`
+   * - **SDK Function Call**: `await api.getPointsActivityForUser(address, { ... });`
    *
    * @example
    * ```typescript
    * import type { BitBadgesAPI } from 'bitbadges';
    * declare const BitBadgesApi: BitBadgesAPI<bigint>; // configured client
-   * const res = await BitBadgesApi.getPointsActivityForUser('bb1py4mfpg6uf59qkyzg0nmau322c5873eeysp5ue', { bookmark: '' });
+   * const res = await api.getPointsActivityForUser('bb1py4mfpg6uf59qkyzg0nmau322c5873eeysp5ue', { bookmark: '' });
    * console.log(res);
    * ```
    * */
@@ -1682,11 +1682,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/owners`
-   * - **SDK Function Call**: `await BitBadgesApi.getCollectionOwners(collectionId, { bookmark });`
+   * - **SDK Function Call**: `await api.getCollectionOwners(collectionId, { bookmark });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getCollectionOwners("123", { bookmark: "123" });
+   * const res = await api.getCollectionOwners("123", { bookmark: "123" });
    * console.log(res);
    * ```
    * */
@@ -1715,11 +1715,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId`
-   * - **SDK Function Call**: `await BitBadgesApi.getCollection(collectionId);`
+   * - **SDK Function Call**: `await api.getCollection(collectionId);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getCollection("123");
+   * const res = await api.getCollection("123");
    * console.log(res);
    * ```
    * */
@@ -1741,11 +1741,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/:tokenId/metadata`
-   * - **SDK Function Call**: `await BitBadgesApi.getTokenMetadata(collectionId, tokenId);`
+   * - **SDK Function Call**: `await api.getTokenMetadata(collectionId, tokenId);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getTokenMetadata("123", "456");
+   * const res = await api.getTokenMetadata("123", "456");
    * console.log(res);
    * ```
    * */
@@ -1766,11 +1766,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/activity`
-   * - **SDK Function Call**: `await BitBadgesApi.getCollectionTransferActivity(collectionId, { bookmark });`
+   * - **SDK Function Call**: `await api.getCollectionTransferActivity(collectionId, { bookmark });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getCollectionTransferActivity("123", { bookmark: "123" });
+   * const res = await api.getCollectionTransferActivity("123", { bookmark: "123" });
    * console.log(res);
    * ```
    * */
@@ -1802,11 +1802,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/challengeTrackers`
-   * - **SDK Function Call**: `await BitBadgesApi.getCollectionChallengeTrackers(collectionId, { bookmark });`
+   * - **SDK Function Call**: `await api.getCollectionChallengeTrackers(collectionId, { bookmark });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getCollectionChallengeTrackers("123", { bookmark: "123" });
+   * const res = await api.getCollectionChallengeTrackers("123", { bookmark: "123" });
    * console.log(res);
    * ```
    * */
@@ -1838,11 +1838,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/amountTrackers`
-   * - **SDK Function Call**: `await BitBadgesApi.getCollectionAmountTrackers(collectionId, { bookmark });`
+   * - **SDK Function Call**: `await api.getCollectionAmountTrackers(collectionId, { bookmark });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getCollectionAmountTrackers("123", { bookmark: "123" });
+   * const res = await api.getCollectionAmountTrackers("123", { bookmark: "123" });
    * console.log(res);
    * ```
    * */
@@ -1874,11 +1874,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/listings`
-   * - **SDK Function Call**: `await BitBadgesApi.getCollectionListings(collectionId, { bookmark });`
+   * - **SDK Function Call**: `await api.getCollectionListings(collectionId, { bookmark });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getCollectionListings("123", { bookmark: "123" });
+   * const res = await api.getCollectionListings("123", { bookmark: "123" });
    * console.log(res);
    * ```
    * */
@@ -1910,11 +1910,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/claims`
-   * - **SDK Function Call**: `await BitBadgesApi.getCollectionClaims(collectionId);`
+   * - **SDK Function Call**: `await api.getCollectionClaims(collectionId);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getCollectionClaims("123");
+   * const res = await api.getCollectionClaims("123");
    * console.log(res);
    * ```
    * */
@@ -1935,13 +1935,13 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/claim/:claimId`
-   * - **SDK Function Call**: `await BitBadgesApi.getClaim(claimId, { ... });`
+   * - **SDK Function Call**: `await api.getClaim(claimId, { ... });`
    *
    * @example
    * ```typescript
    * import type { BitBadgesAPI } from 'bitbadges';
    * declare const BitBadgesApi: BitBadgesAPI<bigint>; // configured client
-   * const res = await BitBadgesApi.getClaim('claim_demo_01', {});
+   * const res = await api.getClaim('claim_demo_01', {});
    * console.log(res);
    * ```
    */
@@ -1967,13 +1967,13 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/dynamicStore/:dynamicStoreId`
-   * - **SDK Function Call**: `await BitBadgesApi.getDynamicDataStore(dynamicStoreId, { ... });`
+   * - **SDK Function Call**: `await api.getDynamicDataStore(dynamicStoreId, { ... });`
    *
    * @example
    * ```typescript
    * import type { BitBadgesAPI } from 'bitbadges';
    * declare const BitBadgesApi: BitBadgesAPI<bigint>; // configured client
-   * const res = await BitBadgesApi.getDynamicDataStore('store_demo_01', {});
+   * const res = await api.getDynamicDataStore('store_demo_01', {});
    * console.log(res);
    * ```
    */
@@ -2003,7 +2003,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/dynamicStore/:dynamicStoreId/:key`
-   * - **SDK Function Call**: `await BitBadgesApi.getDynamicDataStoreValue(dynamicStoreId, { ... });`
+   * - **SDK Function Call**: `await api.getDynamicDataStoreValue(dynamicStoreId, { ... });`
    */
   public async getDynamicDataStoreValue(
     dynamicStoreId: string,
@@ -2031,7 +2031,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/dynamicStore/:dynamicStoreId/values`
-   * - **SDK Function Call**: `await BitBadgesApi.getDynamicDataStoreValuesPaginated(dynamicStoreId, { ... });`
+   * - **SDK Function Call**: `await api.getDynamicDataStoreValuesPaginated(dynamicStoreId, { ... });`
    */
   public async getDynamicDataStoreValuesPaginated<Q extends DynamicDataHandlerType>(
     dynamicStoreId: string,
@@ -2061,13 +2061,13 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/plugin/:pluginId`
-   * - **SDK Function Call**: `await BitBadgesApi.getPlugin(pluginId, { ... });`
+   * - **SDK Function Call**: `await api.getPlugin(pluginId, { ... });`
    *
    * @example
    * ```typescript
    * import type { BitBadgesAPI } from 'bitbadges';
    * declare const BitBadgesApi: BitBadgesAPI<bigint>; // configured client
-   * const res = await BitBadgesApi.getPlugin('must-own-badges', {});
+   * const res = await api.getPlugin('must-own-badges', {});
    * console.log(res);
    * ```
    */
@@ -2093,7 +2093,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/utilityPage/:utilityPageId`
-   * - **SDK Function Call**: `await BitBadgesApi.getUtilityPage(utilityPageId, { ... });`
+   * - **SDK Function Call**: `await api.getUtilityPage(utilityPageId, { ... });`
    *
    * @example
    */
@@ -2120,13 +2120,13 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/developerApp/:developerAppId`
-   * - **SDK Function Call**: `await BitBadgesApi.getDeveloperApp(developerAppId, { ... });`
+   * - **SDK Function Call**: `await api.getDeveloperApp(developerAppId, { ... });`
    *
    * @example
    * ```typescript
    * import type { BitBadgesAPI } from 'bitbadges';
    * declare const BitBadgesApi: BitBadgesAPI<bigint>; // configured client
-   * const res = await BitBadgesApi.getDeveloperApp('app_demo_01', {});
+   * const res = await api.getDeveloperApp('app_demo_01', {});
    * console.log(res);
    * ```
    */
@@ -2153,7 +2153,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/plugins/fetch`
-   * - **SDK Function Call**: `await BitBadgesApi.getPlugins(payload);`
+   * - **SDK Function Call**: `await api.getPlugins(payload);`
    */
   public async getPlugins(payload: iGetPluginsPayload): Promise<GetPluginsSuccessResponse<T>> {
     try {
@@ -2175,7 +2175,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/verifyOwnershipRequirements`
-   * - **SDK Function Call**: `await BitBadgesApi.verifyOwnershipRequirements(payload);`
+   * - **SDK Function Call**: `await api.verifyOwnershipRequirements(payload);`
    */
   public async verifyOwnershipRequirements(payload: iGenericVerifyAssetsPayload): Promise<GenericVerifyAssetsSuccessResponse> {
     try {
@@ -2200,7 +2200,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/developerApps`
-   * - **SDK Function Call**: `await BitBadgesApi.createDeveloperApp(payload);`
+   * - **SDK Function Call**: `await api.createDeveloperApp(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async createDeveloperApp(payload: iCreateDeveloperAppPayload): Promise<CreateDeveloperAppSuccessResponse> {
@@ -2226,7 +2226,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `DELETE /api/v0/developerApps`
-   * - **SDK Function Call**: `await BitBadgesApi.deleteDeveloperApp(payload);`
+   * - **SDK Function Call**: `await api.deleteDeveloperApp(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async deleteDeveloperApp(payload: iDeleteDeveloperAppPayload): Promise<DeleteDeveloperAppSuccessResponse> {
@@ -2252,7 +2252,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `PUT /api/v0/developerApps
-   * - **SDK Function Call**: `await BitBadgesApi.updateUserDeveloperApps(payload);`
+   * - **SDK Function Call**: `await api.updateUserDeveloperApps(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async updateDeveloperApp(payload: iUpdateDeveloperAppPayload): Promise<UpdateDeveloperAppSuccessResponse> {
@@ -2278,7 +2278,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/dynamicStores`
-   * - **SDK Function Call**: `await BitBadgesApi.createDynamicDataStore(payload);`
+   * - **SDK Function Call**: `await api.createDynamicDataStore(payload);`
    */
   public async createDynamicDataStore<Q extends DynamicDataHandlerType, NumberType>(
     payload: iCreateDynamicDataStorePayload
@@ -2305,7 +2305,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `PUT /api/v0/dynamicStores`
-   * - **SDK Function Call**: `await BitBadgesApi.updateDynamicDataStore(payload);`
+   * - **SDK Function Call**: `await api.updateDynamicDataStore(payload);`
    */
   public async updateDynamicDataStore<Q extends DynamicDataHandlerType, T extends NumberType>(
     payload: iUpdateDynamicDataStorePayload
@@ -2332,7 +2332,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `DELETE /api/v0/dynamicStores`
-   * - **SDK Function Call**: `await BitBadgesApi.deleteDynamicDataStore(payload);`
+   * - **SDK Function Call**: `await api.deleteDynamicDataStore(payload);`
    */
   public async deleteDynamicDataStore(payload: iDeleteDynamicDataStorePayload): Promise<DeleteDynamicDataStoreSuccessResponse> {
     try {
@@ -2357,7 +2357,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/developerApps`
-   * - **SDK Function Call**: `await BitBadgesApi.getDeveloperApp(payload);`
+   * - **SDK Function Call**: `await api.getDeveloperApp(payload);`
    */
   public async getDeveloperApps(payload: iGetDeveloperAppsPayload): Promise<GetDeveloperAppsSuccessResponse<T>> {
     try {
@@ -2382,7 +2382,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/developerApps/search`
-   * - **SDK Function Call**: `await BitBadgesApi.searchDeveloperApps(payload);`
+   * - **SDK Function Call**: `await api.searchDeveloperApps(payload);`
    */
   public async searchDeveloperApps(payload: iSearchDeveloperAppsPayload): Promise<SearchDeveloperAppsSuccessResponse<T>> {
     try {
@@ -2407,7 +2407,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/{collectionId}/amountTracker`
-   * - **SDK Function Call**: `await BitBadgesApi.getCollectionAmountTrackerById(...);`
+   * - **SDK Function Call**: `await api.getCollectionAmountTrackerById(...);`
    */
   public async getCollectionAmountTrackerById<T extends NumberType>(
     trackerDetails: iAmountTrackerIdDetails<T>
@@ -2430,7 +2430,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/{collectionId}/challengeTracker`
-   * - **SDK Function Call**: `await BitBadgesApi.getCollectionChallengeTrackerById(...);`
+   * - **SDK Function Call**: `await api.getCollectionChallengeTrackerById(...);`
    */
   public async getCollectionChallengeTrackerById<T extends NumberType>(
     trackerDetails: iChallengeTrackerIdDetails<T>
@@ -2453,11 +2453,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/swapActivities`
-   * - **SDK Function Call**: `await BitBadgesApi.getSwapActivities({ bookmark: '', limit: 25 });`
+   * - **SDK Function Call**: `await api.getSwapActivities({ bookmark: '', limit: 25 });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getSwapActivities({ bookmark: '', limit: 25 });
+   * const res = await api.getSwapActivities({ bookmark: '', limit: 25 });
    * console.log(res);
    * ```
    */
@@ -2484,7 +2484,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/swap/assets`
-   * - **SDK Function Call**: `await BitBadgesApi.getSwapAssets({ includeSvm: false, includeCw20: false });`
+   * - **SDK Function Call**: `await api.getSwapAssets({ includeSvm: false, includeCw20: false });`
    * - The indexer merges Skip:Go assets with BB-side CoinsRegistry entries and verified AssetInfoDoc rows for the BitBadges chain. Non-BitBadges chains pass through Skip unmodified.
    * - Each asset carries a `source` (`'skip' | 'coinregistry' | 'verified' | 'native'`) and an optional `isWrapped` flag for verified `badgeslp:/badges:` wrapped denoms.
    */
@@ -2511,7 +2511,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/swap/chains`
-   * - **SDK Function Call**: `await BitBadgesApi.getSwapChains({ includeSvm: false, onlyTestnets: false });`
+   * - **SDK Function Call**: `await api.getSwapChains({ includeSvm: false, onlyTestnets: false });`
    * - Same behavior as the legacy `/skip/chains` endpoint; no merge layer (chains are Skip's domain).
    */
   public async getSwapChains(payload?: iGetSwapChainsPayload): Promise<GetSwapChainsSuccessResponse> {
@@ -2537,7 +2537,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/swap/balances`
-   * - **SDK Function Call**: `await BitBadgesApi.getSwapBalances({ chains: { 'bitbadges-1': ['bb1...'] } });`
+   * - **SDK Function Call**: `await api.getSwapBalances({ chains: { 'bitbadges-1': ['bb1...'] } });`
    * - For BitBadges chains, the indexer merges Skip-returned balances with on-chain bank balances for CoinsRegistry denoms Skip didn't report and computed wrappable amounts for verified `badgeslp:/badges:` denoms. Each balance row may carry `decimals`, `symbol`, and a `source` tag.
    */
   public async getSwapBalances(payload: iGetSwapBalancesPayload): Promise<GetSwapBalancesSuccessResponse> {
@@ -2563,7 +2563,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/swap/estimate`
-   * - **SDK Function Call**: `await BitBadgesApi.estimateSwap({ tokenIn: '1000000ubadge', tokenOutDenom: 'uusdc', chainIdsToAddresses: { 'bitbadges-1': 'bb1...' }, slippageTolerancePercent: 1 });`
+   * - **SDK Function Call**: `await api.estimateSwap({ tokenIn: '1000000ubadge', tokenOutDenom: 'uusdc', chainIdsToAddresses: { 'bitbadges-1': 'bb1...' }, slippageTolerancePercent: 1 });`
    * - Honors a `--local-only` flag to restrict the route to BitBadges native pools (no Skip:Go rerouting).
    */
   public async estimateSwap(payload: iEstimateSwapPayload): Promise<iEstimateSwapSuccessResponse> {
@@ -2602,7 +2602,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/swap/track`
-   * - **SDK Function Call**: `await BitBadgesApi.trackSwap({ txHash, chainId, tokenIn: '1000ubadge' });`
+   * - **SDK Function Call**: `await api.trackSwap({ txHash, chainId, tokenIn: '1000ubadge' });`
    * - When called by an authenticated user, the indexer writes a tracking doc keyed by `${txHash}-${chainId}` so subsequent `getSwapStatus` calls can short-circuit.
    */
   public async trackSwap(payload: iTrackSwapPayload): Promise<TrackSwapSuccessResponse> {
@@ -2628,7 +2628,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/swap/status`
-   * - **SDK Function Call**: `await BitBadgesApi.getSwapStatus({ txHash, chainId });`
+   * - **SDK Function Call**: `await api.getSwapStatus({ txHash, chainId });`
    * - The indexer enriches the upstream response with a `swapEventInfo` field derived from BitBadges on-chain swap events when the final destination is BitBadges.
    */
   public async getSwapStatus(payload: iGetSwapStatusPayload): Promise<GetSwapStatusSuccessResponse> {
@@ -2743,7 +2743,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/intents` (no address) or `GET /api/v0/intents/:address`
-   * - **SDK Function Call**: `await BitBadgesApi.getIntents('bb1...', { includeAll: true });`
+   * - **SDK Function Call**: `await api.getIntents('bb1...', { includeAll: true });`
    */
   public async getIntents(address?: NativeAddress, payload?: iGetIntentsPayload): Promise<GetIntentsSuccessResponse<T>> {
     try {
@@ -2770,7 +2770,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/collection/:collectionId/filterApprovals`
-   * - **SDK Function Call**: `await BitBadgesApi.filterCollectionApprovals('1', { query: { approvalType: 'intent', isActive: true }, sortBy: { _id: -1 } });`
+   * - **SDK Function Call**: `await api.filterCollectionApprovals('1', { query: { approvalType: 'intent', isActive: true }, sortBy: { _id: -1 } });`
    */
   public async filterCollectionApprovals(
     collectionId: CollectionId,
@@ -2798,11 +2798,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/onChainDynamicStore/:storeId`
-   * - **SDK Function Call**: `await BitBadgesApi.getOnChainDynamicStore(storeId);`
+   * - **SDK Function Call**: `await api.getOnChainDynamicStore(storeId);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getOnChainDynamicStore(storeId);
+   * const res = await api.getOnChainDynamicStore(storeId);
    * console.log(res);
    * ```
    */
@@ -2823,11 +2823,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/onChainDynamicStores/by-creator/:address`
-   * - **SDK Function Call**: `await BitBadgesApi.getOnChainDynamicStoresByCreator(address);`
+   * - **SDK Function Call**: `await api.getOnChainDynamicStoresByCreator(address);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getOnChainDynamicStoresByCreator(address);
+   * const res = await api.getOnChainDynamicStoresByCreator(address);
    * console.log(res);
    * ```
    */
@@ -2848,11 +2848,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/onChainDynamicStore/:storeId/value/:address`
-   * - **SDK Function Call**: `await BitBadgesApi.getOnChainDynamicStoreValue(storeId, address);`
+   * - **SDK Function Call**: `await api.getOnChainDynamicStoreValue(storeId, address);`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getOnChainDynamicStoreValue(storeId, address);
+   * const res = await api.getOnChainDynamicStoreValue(storeId, address);
    * console.log(res);
    * ```
    */
@@ -2873,11 +2873,11 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `GET /api/v0/onChainDynamicStore/:storeId/values`
-   * - **SDK Function Call**: `await BitBadgesApi.getOnChainDynamicStoreValuesPaginated(storeId, { bookmark: '', limit: 25 });`
+   * - **SDK Function Call**: `await api.getOnChainDynamicStoreValuesPaginated(storeId, { bookmark: '', limit: 25 });`
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getOnChainDynamicStoreValuesPaginated(storeId, {
+   * const res = await api.getOnChainDynamicStoreValuesPaginated(storeId, {
    *   bookmark: '',
    *   limit: 25
    * });
@@ -2924,12 +2924,12 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/oauth/authorizations`
-   * - **SDK Function Call**: `await BitBadgesApi.getActiveAuthorizations(payload);`
+   * - **SDK Function Call**: `await api.getActiveAuthorizations(payload);`
    * - **Authentication**: Must be signed in.
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getActiveAuthorizations(payload);
+   * const res = await api.getActiveAuthorizations(payload);
    * console.log(res);
    * ```
    */
@@ -2956,7 +2956,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/plugins`
-   * - **SDK Function Call**: `await BitBadgesApi.createPlugin(payload);`
+   * - **SDK Function Call**: `await api.createPlugin(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async createPlugin(payload: iCreatePluginPayload): Promise<CreatePluginSuccessResponse> {
@@ -2979,7 +2979,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `PUT /api/v0/plugins`
-   * - **SDK Function Call**: `await BitBadgesApi.updatePlugin(payload);`
+   * - **SDK Function Call**: `await api.updatePlugin(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async updatePlugin(payload: iUpdatePluginPayload): Promise<UpdatePluginSuccessResponse> {
@@ -3002,7 +3002,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `DELETE /api/v0/plugins`
-   * - **SDK Function Call**: `await BitBadgesApi.deletePlugin(payload);`
+   * - **SDK Function Call**: `await api.deletePlugin(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async deletePlugin(payload: iDeletePluginPayload): Promise<DeletePluginSuccessResponse> {
@@ -3027,7 +3027,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/plugins/search`
-   * - **SDK Function Call**: `await BitBadgesApi.searchPlugins(payload);`
+   * - **SDK Function Call**: `await api.searchPlugins(payload);`
    */
   public async searchPlugins(payload: iSearchPluginsPayload): Promise<SearchPluginsSuccessResponse<T>> {
     try {
@@ -3052,7 +3052,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/plugins/creator`
-   * - **SDK Function Call**: `await BitBadgesApi.getCreatorPlugins(payload);`
+   * - **SDK Function Call**: `await api.getCreatorPlugins(payload);`
    */
   public async getCreatorPlugins(payload: iGetCreatorPluginsPayload): Promise<GetPluginsSuccessResponse<T>> {
     try {
@@ -3076,7 +3076,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/metadata`
-   * - **SDK Function Call**: `await BitBadgesApi.fetchMetadataDirectly(payload);`
+   * - **SDK Function Call**: `await api.fetchMetadataDirectly(payload);`
    * - **CORS**: Restricted to only BitBadges official site.
    */
   public async fetchMetadataDirectly(payload: iFetchMetadataDirectlyPayload): Promise<FetchMetadataDirectlySuccessResponse<T>> {
@@ -3102,7 +3102,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/faucet`
-   * - **SDK Function Call**: `await BitBadgesApi.getTokensFromFaucet(payload);`
+   * - **SDK Function Call**: `await api.getTokensFromFaucet(payload);`
    * - **Authentication**: Must be signed in.
    */
   public async getTokensFromFaucet(payload?: iGetTokensFromFaucetPayload): Promise<GetTokensFromFaucetSuccessResponse> {
@@ -3128,12 +3128,12 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/addToIpfs`
-   * - **SDK Function Call**: `await BitBadgesApi.addToIpfs(payload);`
+   * - **SDK Function Call**: `await api.addToIpfs(payload);`
    * - **CORS**: Restricted to only BitBadges official site. Otherwise, you will need to self-host.
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.addToIpfs(payload);
+   * const res = await api.addToIpfs(payload);
    * console.log(res);
    * ```
    */
@@ -3157,12 +3157,12 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/addApprovalDetailsToOffChainStorage`
-   * - **SDK Function Call**: `await BitBadgesApi.addApprovalDetailsToOffChainStorage(payload);`
+   * - **SDK Function Call**: `await api.addApprovalDetailsToOffChainStorage(payload);`
    * - **CORS**: Restricted to only BitBadges official site. Otherwise, you will need to self-host.
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.addApprovalDetailsToOffChainStorage(payload);
+   * const res = await api.addApprovalDetailsToOffChainStorage(payload);
    * console.log(res);
    * ```
    */
@@ -3193,7 +3193,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/apiKeys/fetch`
-   * - **SDK Function Call**: `await BitBadgesApi.getApiKeys();`
+   * - **SDK Function Call**: `await api.getApiKeys();`
    */
   public async getApiKeys(payload: iGetApiKeysPayload): Promise<GetApiKeysSuccessResponse> {
     try {
@@ -3210,7 +3210,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/apiKeys`
-   * - **SDK Function Call**: `await BitBadgesApi.createApiKey(payload);`
+   * - **SDK Function Call**: `await api.createApiKey(payload);`
    */
   public async createApiKey(payload: iCreateApiKeyPayload): Promise<CreateApiKeySuccessResponse> {
     try {
@@ -3227,7 +3227,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/apiKeys/rotate`
-   * - **SDK Function Call**: `await BitBadgesApi.rotateApiKey(payload);`
+   * - **SDK Function Call**: `await api.rotateApiKey(payload);`
    */
   public async rotateApiKey(payload: iRotateApiKeyPayload): Promise<RotateApiKeySuccessResponse> {
     try {
@@ -3244,7 +3244,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `DELETE /api/v0/apiKeys`
-   * - **SDK Function Call**: `await BitBadgesApi.deleteApiKey(payload);`
+   * - **SDK Function Call**: `await api.deleteApiKey(payload);`
    */
   public async deleteApiKey(payload: iDeleteApiKeyPayload): Promise<DeleteApiKeySuccessResponse> {
     try {
@@ -3293,12 +3293,12 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/auth/getChallenge`
-   * - **SDK Function Call**: `await BitBadgesApi.getSignInChallenge(payload);`
+   * - **SDK Function Call**: `await api.getSignInChallenge(payload);`
    * - **Tutorial**: See Authentication tutorial on the official docs.
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.getSignInChallenge(payload);
+   * const res = await api.getSignInChallenge(payload);
    * console.log(res);
    * ```
    */
@@ -3325,12 +3325,12 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/auth/verify`
-   * - **SDK Function Call**: `await BitBadgesApi.verifySignIn(payload);`
+   * - **SDK Function Call**: `await api.verifySignIn(payload);`
    * - **Tutorial**: See Authentication tutorial on the official docs.
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.verifySignIn(payload);
+   * const res = await api.verifySignIn(payload);
    * console.log(res);
    * ```
    */
@@ -3354,7 +3354,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/auth/logout`
-   * - **SDK Function Call**: `await BitBadgesApi.signOut(payload);`
+   * - **SDK Function Call**: `await api.signOut(payload);`
    * - **Tutorial**: See Authentication tutorial on the official docs.
    */
   public async signOut(payload?: iSignOutPayload): Promise<SignOutSuccessResponse> {
@@ -3377,7 +3377,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/collection/:collectionId/filterSuggestions`
-   * - **SDK Function Call**: `await BitBadgesApi.filterSuggestions(collectionId, payload);`
+   * - **SDK Function Call**: `await api.filterSuggestions(collectionId, payload);`
    */
   public async filterSuggestions(collectionId: CollectionId, payload?: iFilterSuggestionsPayload): Promise<FilterSuggestionsSuccessResponse> {
     try {
@@ -3402,7 +3402,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/browse`
-   * - **SDK Function Call**: `await BitBadgesApi.GetBrowse(payload);`
+   * - **SDK Function Call**: `await api.GetBrowse(payload);`
    */
   public async getBrowse(payload: iGetBrowsePayload): Promise<GetBrowseSuccessResponse<T>> {
     try {
@@ -3424,12 +3424,12 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/user/updateAccount`
-   * - **SDK Function Call**: `await BitBadgesApi.updateAccountInfo(payload);`
+   * - **SDK Function Call**: `await api.updateAccountInfo(payload);`
    * - **Authentication**: Must be signed in.
    *
    * @example
    * ```typescript
-   * const res = await BitBadgesApi.updateAccountInfo(payload);
+   * const res = await api.updateAccountInfo(payload);
    * console.log(res);
    * ```
    */
@@ -3456,7 +3456,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/siwbbRequest/verify`
-   * - **SDK Function Call**: `await BitBadgesApi.verifySIWBBRequest(payload);`
+   * - **SDK Function Call**: `await api.verifySIWBBRequest(payload);`
    */
   public async verifySIWBBRequest(payload: iGenericBlockinVerifyPayload): Promise<GenericBlockinVerifySuccessResponse> {
     try {
@@ -3485,7 +3485,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/allListings`
-   * - **SDK Function Call**: `await BitBadgesApi.getAllListings(collectionId, { denom: 'ubadge' });`
+   * - **SDK Function Call**: `await api.getAllListings(collectionId, { denom: 'ubadge' });`
    */
   public async getAllListings(collectionId: CollectionId, payload: iGetAllListingsPayload): Promise<GetAllListingsSuccessResponse<T>> {
     try {
@@ -3510,7 +3510,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/collectionOffers`
-   * - **SDK Function Call**: `await BitBadgesApi.getCollectionOffers(collectionId, { denom: 'ubadge' });`
+   * - **SDK Function Call**: `await api.getCollectionOffers(collectionId, { denom: 'ubadge' });`
    */
   public async getCollectionOffers(
     collectionId: CollectionId,
@@ -3538,7 +3538,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/listings/:tokenId`
-   * - **SDK Function Call**: `await BitBadgesApi.getListingsForTokenId(collectionId, tokenId, { denom: 'ubadge' });`
+   * - **SDK Function Call**: `await api.getListingsForTokenId(collectionId, tokenId, { denom: 'ubadge' });`
    */
   public async getListingsForTokenId(
     collectionId: CollectionId,
@@ -3567,7 +3567,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/offers/:tokenId`
-   * - **SDK Function Call**: `await BitBadgesApi.getOffersForTokenId(collectionId, tokenId, { denom: 'ubadge' });`
+   * - **SDK Function Call**: `await api.getOffersForTokenId(collectionId, tokenId, { denom: 'ubadge' });`
    */
   public async getOffersForTokenId(
     collectionId: CollectionId,
@@ -3597,7 +3597,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/orderbook/:tokenId`
-   * - **SDK Function Call**: `await BitBadgesApi.getOrderbookDepth(collectionId, tokenId, { denom: 'ubadge' });`
+   * - **SDK Function Call**: `await api.getOrderbookDepth(collectionId, tokenId, { denom: 'ubadge' });`
    */
   public async getOrderbookDepth(
     collectionId: CollectionId,
@@ -3627,7 +3627,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/collection/:collectionId/candlestick/:tokenId`
-   * - **SDK Function Call**: `await BitBadgesApi.getCandlestickData(collectionId, tokenId, { denom: 'ubadge' });`
+   * - **SDK Function Call**: `await api.getCandlestickData(collectionId, tokenId, { denom: 'ubadge' });`
    */
   public async getCandlestickData(
     collectionId: CollectionId,
@@ -3656,7 +3656,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/liquidityPairPriceHistory`
-   * - **SDK Function Call**: `await BitBadgesApi.getLiquidityPairPriceHistory({ asset: 'ubadge', timeframe: '10m' });`
+   * - **SDK Function Call**: `await api.getLiquidityPairPriceHistory({ asset: 'ubadge', timeframe: '10m' });`
    */
   public async getLiquidityPairPriceHistory(
     payload: iGetLiquidityPairPriceHistoryPayload
@@ -3683,7 +3683,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/pools/batch`
-   * - **SDK Function Call**: `await BitBadgesApi.getPoolsBatch({ poolIds: ['1','2','3'] });`
+   * - **SDK Function Call**: `await api.getPoolsBatch({ poolIds: ['1','2','3'] });`
    */
   public async getPoolsBatch(payload: iGetPoolsBatchPayload): Promise<GetPoolsBatchSuccessResponse<T>> {
     try {
@@ -3713,7 +3713,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/vote/:proposalId`
-   * - **SDK Function Call**: `await BitBadgesApi.getVoteByProposalId(proposalId);`
+   * - **SDK Function Call**: `await api.getVoteByProposalId(proposalId);`
    */
   public async getVoteByProposalId(
     proposalId: string,
@@ -3740,7 +3740,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/collection/:collectionId/votes`
-   * - **SDK Function Call**: `await BitBadgesApi.getVotesByCollection(collectionId, { bookmark });`
+   * - **SDK Function Call**: `await api.getVotesByCollection(collectionId, { bookmark });`
    */
   public async getVotesByCollection(
     collectionId: CollectionId,
@@ -3768,7 +3768,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/voter/:voter/votes`
-   * - **SDK Function Call**: `await BitBadgesApi.getVotesByVoter(voterAddress, { bookmark });`
+   * - **SDK Function Call**: `await api.getVotesByVoter(voterAddress, { bookmark });`
    */
   public async getVotesByVoter(
     voter: NativeAddress,
@@ -3797,7 +3797,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/predictions`
-   * - **SDK Function Call**: `await BitBadgesApi.getPredictions();`
+   * - **SDK Function Call**: `await api.getPredictions();`
    */
   public async getPredictions(payload?: iGetPredictionsPayload): Promise<GetPredictionsSuccessResponse> {
     try {
@@ -3819,7 +3819,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/predictions/:collectionId`
-   * - **SDK Function Call**: `await BitBadgesApi.getPredictionDetail(collectionId);`
+   * - **SDK Function Call**: `await api.getPredictionDetail(collectionId);`
    */
   public async getPredictionDetail(
     collectionId: CollectionId,
@@ -3846,7 +3846,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `GET /api/v0/predictions/:collectionId/prices`
-   * - **SDK Function Call**: `await BitBadgesApi.getPredictionPrices(collectionId, { timeframe: '1h' });`
+   * - **SDK Function Call**: `await api.getPredictionPrices(collectionId, { timeframe: '1h' });`
    */
   public async getPredictionPrices(
     collectionId: CollectionId,
@@ -3878,7 +3878,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/collection/:collectionId/filter`
-   * - **SDK Function Call**: `await BitBadgesApi.filterTokens(collectionId, { tags: ['rare'] });`
+   * - **SDK Function Call**: `await api.filterTokens(collectionId, { tags: ['rare'] });`
    */
   public async filterTokens(
     collectionId: CollectionId,
@@ -3907,7 +3907,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/collection/:collectionId/filterSuggestions`
-   * - **SDK Function Call**: `await BitBadgesApi.getFilterSuggestions(collectionId);`
+   * - **SDK Function Call**: `await api.getFilterSuggestions(collectionId);`
    */
   public async getFilterSuggestions(
     collectionId: CollectionId,
@@ -3927,7 +3927,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/broadcast-evm`
-   * - **SDK Function Call**: `await BitBadgesApi.broadcastTxEvm({ mode: 'evm', evmTx: { to, data, signer_address } });`
+   * - **SDK Function Call**: `await api.broadcastTxEvm({ mode: 'evm', evmTx: { to, data, signer_address } });`
    */
   public async broadcastTxEvm(payload: iBroadcastTxEvmPayload): Promise<BroadcastTxEvmSuccessResponse> {
     try {
@@ -3953,7 +3953,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/simulate-evm`
-   * - **SDK Function Call**: `await BitBadgesApi.simulateTxEvm({ mode: 'evm', evmTx: { to, data, signer_address } });`
+   * - **SDK Function Call**: `await api.simulateTxEvm({ mode: 'evm', evmTx: { to, data, signer_address } });`
    */
   public async simulateTxEvm(payload: iSimulateTxEvmPayload): Promise<SimulateTxEvmSuccessResponse> {
     try {
@@ -3983,7 +3983,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/developerApps/fetch`
-   * - **SDK Function Call**: `await BitBadgesApi.fetchDeveloperApps({ clientId });`
+   * - **SDK Function Call**: `await api.fetchDeveloperApps({ clientId });`
    */
   public async fetchDeveloperApps(payload: iGetDeveloperAppsPayload): Promise<GetDeveloperAppsSuccessResponse<T>> {
     return this.getDeveloperApps(payload);
@@ -4001,7 +4001,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/apiKeys/fetch`
-   * - **SDK Function Call**: `await BitBadgesApi.fetchApiKeys();`
+   * - **SDK Function Call**: `await api.fetchApiKeys();`
    */
   public async fetchApiKeys(payload?: iGetApiKeysPayload): Promise<GetApiKeysSuccessResponse> {
     return this.getApiKeys(payload ?? {});
@@ -4013,11 +4013,18 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    *
    * @remarks
    * - **API Route**: `POST /api/v0/browse`
-   * - **SDK Function Call**: `await BitBadgesApi.browse({ ... });`
+   * - **SDK Function Call**: `await api.browse({ ... });`
    */
   public async browse(payload: iGetBrowsePayload): Promise<GetBrowseSuccessResponse<T>> {
     return this.getBrowse(payload);
   }
 }
+
+/**
+ * Compatibility alias for `BitBadgesAPI`. Prefer importing `BitBadgesAPI`.
+ *
+ * @deprecated Use `BitBadgesAPI` instead.
+ */
+export { BitBadgesAPI as BitBadgesApi };
 
 export default BitBadgesAPI;

@@ -21,7 +21,7 @@ The official TypeScript SDK for BitBadges — the most feature-rich tokenization
 The BitBadges SDK provides all the tools needed to interact with the BitBadges blockchain, API, and indexer. Build tokenization applications with 20+ compliance primitives, time-dependent balances, and full EVM compatibility — all without writing smart contracts.
 
 ```bash
-npm install bitbadgesjs-sdk
+npm install bitbadges
 ```
 
 ## Key Features
@@ -37,22 +37,19 @@ npm install bitbadgesjs-sdk
 ## Quick Start
 
 ```typescript
-import { BitBadgesAPI } from 'bitbadgesjs-sdk';
+import { BitBadgesAPI } from 'bitbadges';
 
-// Initialize the API client
+// Initialize the API client (convertFunction defaults to BigIntify)
 const api = new BitBadgesAPI({
   apiKey: 'your-api-key',
   apiUrl: 'https://api.bitbadges.io'
 });
 
 // Fetch a collection
-const collection = await api.getCollection({ collectionId: 1n });
+const collection = await api.getCollection('1');
 
 // Check balances
-const balances = await api.getBalances({
-  collectionId: 1n,
-  address: 'cosmos1...'
-});
+const balances = await api.getBalanceByAddress('1', 'bb1...');
 ```
 
 ## Documentation
@@ -99,7 +96,7 @@ interface Balance {
 ## Broadcasting Transactions
 
 ```typescript
-import { generatePostBodyBroadcast, generateEndpointBroadcast } from 'bitbadgesjs-sdk';
+import { generatePostBodyBroadcast, generateEndpointBroadcast } from 'bitbadges';
 
 const postOptions = {
   method: 'POST',
@@ -120,7 +117,7 @@ For most use cases, consider using the helper broadcast tool at [bitbadges.io/de
 - **Documentation**: [docs.bitbadges.io](https://docs.bitbadges.io)
 - **Website**: [bitbadges.io](https://bitbadges.io)
 - **GitHub**: [github.com/bitbadges/bitbadgesjs](https://github.com/bitbadges/bitbadgesjs)
-- **npm**: [npmjs.com/package/bitbadgesjs-sdk](https://www.npmjs.com/package/bitbadgesjs-sdk)
+- **npm**: [npmjs.com/package/bitbadges](https://www.npmjs.com/package/bitbadges)
 
 ## Contact
 

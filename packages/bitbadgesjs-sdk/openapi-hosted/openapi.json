@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "BitBadges API",
-    "description": "# Introduction\nThe BitBadges API is a RESTful API that enables developers to interact with the BitBadges blockchain and indexer. This API provides comprehensive access to the BitBadges ecosystem, allowing you to query and interact with digital tokens, collections, accounts, blockchain data, and more.\nFor complete documentation, see the [BitBadges Documentation](https://docs.bitbadges.io/for-developers/bitbadges-api/api)\nand use along with this reference.\n\nNote: The API + documentation is new and may contain bugs. If you find any issues, please let us know via Discord or another contact method (https://bitbadges.io/contact).\n\n# Getting Started\n\n## Authentication\nAll API requests require an API key for authentication. You can obtain your API key from the [BitBadges Developer Portal](https://bitbadges.io/developer).\n\n### API Key Authentication\nInclude your API key in the `x-api-key` header:\n```\nx-api-key: your-api-key-here\n```\n\n<br />\n\n## User Authentication\nMost read-only applications can function with just an API key. However, if you need to access private user data or perform actions on behalf of users, you have two options:\n\n### OAuth 2.0 (Sign In with BitBadges)\nFor performing actions on behalf of other users, use the standard OAuth 2.0 flow via Sign In with BitBadges.\nSee the [Sign In with BitBadges documentation](https://docs.bitbadges.io/for-developers/authenticating-with-bitbadges) for details.\n\nYou will pass the access token in the Authorization header:\n```\nAuthorization: Bearer your-access-token-here\n```\n\n### Password Self-Approve Method\nFor automating actions for your own account:\n1. Set up an approved password sign in in your account settings tab on https://bitbadges.io with desired scopes (e.g. `completeClaims`)\n2. Sign in using:\n```typescript\nconst { message } = await BitBadgesApi.getSignInChallenge(...);\nconst verificationRes = await BitBadgesApi.verifySignIn({\n    message,\n    signature: '', //Empty string\n    password: '...'\n})\n```\n\nNote: This method uses HTTP session cookies. Ensure your requests support credentials (e.g. axios: { withCredentials: true }).\n\n### Scopes\nNote that for proper authentication, you must have the proper scopes set.\n\nSee [https://bitbadges.io/auth/linkgen](https://bitbadges.io/auth/linkgen) for a helper URL generation tool. The scopes will be included in\nthe `scope` parameter of the SIWBB URL or set in your approved sign in settings.\n\nNote that stuff marked as Full Access is typically reserved for the official site. If you think you may need this,\ncontact us.\n\n### Available Scopes\n\n- **Report** (`report`)\n  Report users or collections.\n\n- **Read Profile** (`readProfile`)\n  Read your private profile information. This includes your email, approved sign-in methods, connections, and other private information.\n\n- **Manage Applications** (`manageApplications`)\n  Create, update, and delete applications on behalf of the user.\n\n- **Manage Claims** (`manageClaims`)\n  Create, update, and delete claims on behalf of the user.\n\n- **Manage Developer Apps** (`manageDeveloperApps`)\n  Create, update, and delete developer apps on behalf of the user.\n\n- **Manage Dynamic Stores** (`manageDynamicStores`)\n  Create, update, and delete dynamic stores on behalf of the user.\n\n- **Manage Utility Pages** (`manageUtilityPages`)\n  Create, update, and delete utility pages on behalf of the user.\n\n- **Approve Sign In With BitBadges Requests** (`approveSignInWithBitBadgesRequests`)\n  Sign In with BitBadges on behalf of the user.\n\n- **Read Authentication Codes** (`readAuthenticationCodes`)\n  Read Authentication Codes on behalf of the user.\n\n- **Delete Authentication Codes** (`deleteAuthenticationCodes`)\n  Delete Authentication Codes on behalf of the user.\n\n- **Read Private Claim Data** (`readPrivateClaimData`)\n  Read private claim data on behalf of the user (e.g. codes, passwords, private user lists, etc.).\n\n- **Complete Claims** (`completeClaims`)\n  Complete claims on behalf of the user.\n\n<br />\n\n## SDK Integration\nThe recommended way to interact with the API is through our TypeScript/JavaScript SDK:\n\n```typescript\nimport { BigIntify, BitBadgesAPI } from \"bitbadgesjs-sdk\";\n\n// Initialize the API client\nconst api = new BitBadgesAPI({\n  convertFunction: BigIntify,\n  apiKey: 'your-api-key-here'\n});\n\n// Example: Fetch collections\nconst collections = await api.getCollections({\n  collectionsToFetch: [{\n    collectionId: 1n,\n    metadataToFetch: {\n      tokenIds: [{ start: 1n, end: 10n }]\n    }\n  }]\n});\n```\n\n<br />\n\n# Tiers\nThere are 3 tiers of API keys, each with different rate limits and permissions. See the pricing page for more details: https://bitbadges.io/pricing\n- Free tier\n- Premium tier\n- Enterprise tier\n\nRate limit headers included in responses:\n- `X-RateLimit-Limit`: Total requests allowed per window\n- `X-RateLimit-Remaining`: Remaining requests in current window\n- `X-RateLimit-Reset`: Time until rate limit resets (UTC timestamp)\n\n# Response Formats\n\n## Error Response\n\nAll API errors follow a consistent format:\n\n```typescript\n{\n  // Serialized error object for debugging purposes\n  // Advanced users can use this to debug issues\n  error?: any;\n\n  // UX-friendly error message that can be displayed to the user\n  // Always present if error occurs\n  errorMessage: string;\n\n  // Authentication error flag\n  // Present if the user is not authenticated\n  unauthorized?: boolean;\n}\n```\n\n<br />\n\n## Pagination\nCursor-based pagination is used for list endpoints:\n```typescript\n{\n  items: T[],\n  bookmark: string, // Use this for the next page\n  hasMore: boolean\n}\n```\n\n<br />\n\n# Best Practices\n1. **Rate Limiting**: Implement proper rate limit handling\n2. **Caching**: Cache responses when appropriate\n3. **Error Handling**: Handle API errors gracefully\n4. **Batch Operations**: Use batch endpoints when possible\n\n# Additional Resources\n- [Official Documentation](https://docs.bitbadges.io/for-developers/bitbadges-api/api)\n- [SDK Documentation](https://docs.bitbadges.io/for-developers/bitbadges-sdk/overview)\n- [Developer Portal](https://bitbadges.io/developer)\n- [GitHub SDK Repository](https://github.com/bitbadges/bitbadgesjs)\n- [Quickstarter Repository](https://github.com/bitbadges/bitbadges-quickstart)\n\n# Support\n- [Contact Page](https://bitbadges.io/contact)",
+    "description": "# Introduction\nThe BitBadges API is a RESTful API that enables developers to interact with the BitBadges blockchain and indexer. This API provides comprehensive access to the BitBadges ecosystem, allowing you to query and interact with digital tokens, collections, accounts, blockchain data, and more.\nFor complete documentation, see the [BitBadges Documentation](https://docs.bitbadges.io/for-developers/bitbadges-api/api)\nand use along with this reference.\n\nNote: The API + documentation is new and may contain bugs. If you find any issues, please let us know via Discord or another contact method (https://bitbadges.io/contact).\n\n# Getting Started\n\n## Authentication\nAll API requests require an API key for authentication. You can obtain your API key from the [BitBadges Developer Portal](https://bitbadges.io/developer).\n\n### API Key Authentication\nInclude your API key in the `x-api-key` header:\n```\nx-api-key: your-api-key-here\n```\n\n<br />\n\n## User Authentication\nMost read-only applications can function with just an API key. However, if you need to access private user data or perform actions on behalf of users, you have two options:\n\n### OAuth 2.0 (Sign In with BitBadges)\nFor performing actions on behalf of other users, use the standard OAuth 2.0 flow via Sign In with BitBadges.\nSee the [Sign In with BitBadges documentation](https://docs.bitbadges.io/for-developers/authenticating-with-bitbadges) for details.\n\nYou will pass the access token in the Authorization header:\n```\nAuthorization: Bearer your-access-token-here\n```\n\n### Password Self-Approve Method\nFor automating actions for your own account:\n1. Set up an approved password sign in in your account settings tab on https://bitbadges.io with desired scopes (e.g. `completeClaims`)\n2. Sign in using:\n```typescript\nconst { message } = await api.getSignInChallenge(...);\nconst verificationRes = await api.verifySignIn({\n    message,\n    signature: '', //Empty string\n    password: '...'\n})\n```\n\nNote: This method uses HTTP session cookies. Ensure your requests support credentials (e.g. axios: { withCredentials: true }).\n\n### Scopes\nNote that for proper authentication, you must have the proper scopes set.\n\nSee [https://bitbadges.io/auth/linkgen](https://bitbadges.io/auth/linkgen) for a helper URL generation tool. The scopes will be included in\nthe `scope` parameter of the SIWBB URL or set in your approved sign in settings.\n\nNote that stuff marked as Full Access is typically reserved for the official site. If you think you may need this,\ncontact us.\n\n### Available Scopes\n\n- **Report** (`report`)\n  Report users or collections.\n\n- **Read Profile** (`readProfile`)\n  Read your private profile information. This includes your email, approved sign-in methods, connections, and other private information.\n\n- **Manage Applications** (`manageApplications`)\n  Create, update, and delete applications on behalf of the user.\n\n- **Manage Claims** (`manageClaims`)\n  Create, update, and delete claims on behalf of the user.\n\n- **Manage Developer Apps** (`manageDeveloperApps`)\n  Create, update, and delete developer apps on behalf of the user.\n\n- **Manage Dynamic Stores** (`manageDynamicStores`)\n  Create, update, and delete dynamic stores on behalf of the user.\n\n- **Manage Utility Pages** (`manageUtilityPages`)\n  Create, update, and delete utility pages on behalf of the user.\n\n- **Approve Sign In With BitBadges Requests** (`approveSignInWithBitBadgesRequests`)\n  Sign In with BitBadges on behalf of the user.\n\n- **Read Authentication Codes** (`readAuthenticationCodes`)\n  Read Authentication Codes on behalf of the user.\n\n- **Delete Authentication Codes** (`deleteAuthenticationCodes`)\n  Delete Authentication Codes on behalf of the user.\n\n- **Read Private Claim Data** (`readPrivateClaimData`)\n  Read private claim data on behalf of the user (e.g. codes, passwords, private user lists, etc.).\n\n- **Complete Claims** (`completeClaims`)\n  Complete claims on behalf of the user.\n\n<br />\n\n## SDK Integration\nThe recommended way to interact with the API is through our TypeScript/JavaScript SDK:\n\n```typescript\nimport { BigIntify, BitBadgesAPI } from \"bitbadgesjs-sdk\";\n\n// Initialize the API client\nconst api = new BitBadgesAPI({\n  convertFunction: BigIntify,\n  apiKey: 'your-api-key-here'\n});\n\n// Example: Fetch collections\nconst collections = await api.getCollections({\n  collectionsToFetch: [{\n    collectionId: 1n,\n    metadataToFetch: {\n      tokenIds: [{ start: 1n, end: 10n }]\n    }\n  }]\n});\n```\n\n<br />\n\n# Tiers\nThere are 3 tiers of API keys, each with different rate limits and permissions. See the pricing page for more details: https://bitbadges.io/pricing\n- Free tier\n- Premium tier\n- Enterprise tier\n\nRate limit headers included in responses:\n- `X-RateLimit-Limit`: Total requests allowed per window\n- `X-RateLimit-Remaining`: Remaining requests in current window\n- `X-RateLimit-Reset`: Time until rate limit resets (UTC timestamp)\n\n# Response Formats\n\n## Error Response\n\nAll API errors follow a consistent format:\n\n```typescript\n{\n  // Serialized error object for debugging purposes\n  // Advanced users can use this to debug issues\n  error?: any;\n\n  // UX-friendly error message that can be displayed to the user\n  // Always present if error occurs\n  errorMessage: string;\n\n  // Authentication error flag\n  // Present if the user is not authenticated\n  unauthorized?: boolean;\n}\n```\n\n<br />\n\n## Pagination\nCursor-based pagination is used for list endpoints:\n```typescript\n{\n  items: T[],\n  bookmark: string, // Use this for the next page\n  hasMore: boolean\n}\n```\n\n<br />\n\n# Best Practices\n1. **Rate Limiting**: Implement proper rate limit handling\n2. **Caching**: Cache responses when appropriate\n3. **Error Handling**: Handle API errors gracefully\n4. **Batch Operations**: Use batch endpoints when possible\n\n# Additional Resources\n- [Official Documentation](https://docs.bitbadges.io/for-developers/bitbadges-api/api)\n- [SDK Documentation](https://docs.bitbadges.io/for-developers/bitbadges-sdk/overview)\n- [Developer Portal](https://bitbadges.io/developer)\n- [GitHub SDK Repository](https://github.com/bitbadges/bitbadgesjs)\n- [Quickstarter Repository](https://github.com/bitbadges/bitbadges-quickstart)\n\n# Support\n- [Contact Page](https://bitbadges.io/contact)",
     "version": "0.1",
     "license": {
       "name": "MIT",
@@ -16,7 +16,7 @@
       "description": "Production API Server"
     },
     {
-      "url": "https://api.bitbadges.io/testnet/api/v0",
+      "url": "https://api-testnet.bitbadges.io/api/v0",
       "description": "Testnet API Server"
     }
   ],
@@ -75,7 +75,7 @@
       "get": {
         "operationId": "getAccount",
         "summary": "Get Account",
-        "description": "Retrieves an account by address or username.\n\n```tsx\nconst res = await BitBadgesApi.getAccount({ address: '...', username: '...' });\nconsole.log(res);\n```\n\nFor more specific views, you can use the other routes.\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetAccountPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetAccountSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getaccount)**\n\n## Authentication Details\n- **Public Data**: Available with API key only\n  - Basic profile information\n  - Etc\n\n- **Private Data** (requires user authentication):\n  - Notification preferences\n  - Stored Social connections\n  - Etc\n\nScopes\n- `readProfile` - Required for private profile information like notification preferences, social connections, etc.\n\nCouple Notes:\n- **[Native Chain Algorithm](https://docs.bitbadges.io/for-developers/bitbadges-api/concepts/native-chain-algorithm)**\n\nNote: The `views` and corresponding fields like `tokensCollected`, etc will be blank with this simple\nGET but are provided in the response for compatibility with the SDK. To actually fetch these views, use the POST\nbatch route or the individual view routes.\n",
+        "description": "Retrieves an account by address or username.\n\n```tsx\nconst res = await api.getAccount({ address: '...', username: '...' });\nconsole.log(res);\n```\n\nFor more specific views, you can use the other routes.\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetAccountPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetAccountSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getaccount)**\n\n## Authentication Details\n- **Public Data**: Available with API key only\n  - Basic profile information\n  - Etc\n\n- **Private Data** (requires user authentication):\n  - Notification preferences\n  - Stored Social connections\n  - Etc\n\nScopes\n- `readProfile` - Required for private profile information like notification preferences, social connections, etc.\n\nCouple Notes:\n- **[Native Chain Algorithm](https://docs.bitbadges.io/for-developers/bitbadges-api/concepts/native-chain-algorithm)**\n\nNote: The `views` and corresponding fields like `tokensCollected`, etc will be blank with this simple\nGET but are provided in the response for compatibility with the SDK. To actually fetch these views, use the POST\nbatch route or the individual view routes.\n",
         "tags": [
           "Accounts"
         ],
@@ -139,7 +139,7 @@
       "post": {
         "operationId": "getAccounts",
         "summary": "Get Accounts - Batch",
-        "description": "Retrieves accounts and accompanying details. This route is all-inclusive and uses a view-based approach to fetch specific data about the account. See more in the tutorial below.\n\n```tsx\nconst accountsRes = await BitBadgesApi.getAccounts({\n  accountsToFetch: [\n    {\n      //example\n      address: 'bb1...',\n      viewsToFetch: [\n        {\n          viewType: 'tokensCollected',\n          viewId: 'tokensCollected',\n          bookmark: '',\n        },\n      ],\n    },\n  ],\n})\nconst account = accountsRes.accounts[0]\n```\n\n## Authentication Details\n- **Public Data**: Available with API key only\n  - Basic profile information\n  - Public balances\n  - Public activity\n  - Etc\n\n- **Private Data** (requires user authentication):\n  - Notification preferences\n  - Private Attestations\n  - Private activity, etc\n  - Etc\n\nScopes\n- `readProfile` - Required for private profile information like notification preferences, social connections, etc.\n- `readAuthenticationCodes` - Required if fetching private authentication codes\n\nDocumentation References / Tutorials:\n- **[Managing Views](https://docs.bitbadges.io/for-developers/bitbadges-api/tutorials/managing-views)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetAccountsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetAccountsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getaccounts)**\n",
+        "description": "Retrieves accounts and accompanying details. This route is all-inclusive and uses a view-based approach to fetch specific data about the account. See more in the tutorial below.\n\n```tsx\nconst accountsRes = await api.getAccounts({\n  accountsToFetch: [\n    {\n      //example\n      address: 'bb1...',\n      viewsToFetch: [\n        {\n          viewType: 'tokensCollected',\n          viewId: 'tokensCollected',\n          bookmark: '',\n        },\n      ],\n    },\n  ],\n})\nconst account = accountsRes.accounts[0]\n```\n\n## Authentication Details\n- **Public Data**: Available with API key only\n  - Basic profile information\n  - Public balances\n  - Public activity\n  - Etc\n\n- **Private Data** (requires user authentication):\n  - Notification preferences\n  - Private Attestations\n  - Private activity, etc\n  - Etc\n\nScopes\n- `readProfile` - Required for private profile information like notification preferences, social connections, etc.\n- `readAuthenticationCodes` - Required if fetching private authentication codes\n\nDocumentation References / Tutorials:\n- **[Managing Views](https://docs.bitbadges.io/for-developers/bitbadges-api/tutorials/managing-views)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetAccountsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetAccountsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getaccounts)**\n",
         "tags": [
           "Accounts"
         ],
@@ -201,7 +201,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Gets a specific collection.\n\n```tsx\nawait BitBadgesApi.getCollection(\"123\", { ... });\n```\n\nSDK Links:\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollection)**\n\nNote: The `views` and corresponding fields like `owners`, `approvalTrackers`, etc will be blank with this simple\nGET but are provided in the response for compatibility with the SDK. To actually fetch these views, use the POST\nbatch route or the individual view routes.",
+        "description": "Gets a specific collection.\n\n```tsx\nawait api.getCollection(\"123\", { ... });\n```\n\nSDK Links:\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollection)**\n\nNote: The `views` and corresponding fields like `owners`, `approvalTrackers`, etc will be blank with this simple\nGET but are provided in the response for compatibility with the SDK. To actually fetch these views, use the POST\nbatch route or the individual view routes.",
         "responses": {
           "200": {
             "description": "Success response",
@@ -255,7 +255,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Gets current metadata for a specific token in a collection.\n\n```tsx\nawait BitBadgesApi.getTokenMetadata(\"123\", \"1\");\n```\n\nSDK Links:\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTokenMetadataSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#gettokenMetadata)**",
+        "description": "Gets current metadata for a specific token in a collection.\n\n```tsx\nawait api.getTokenMetadata(\"123\", \"1\");\n```\n\nSDK Links:\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTokenMetadataSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#gettokenMetadata)**",
         "responses": {
           "200": {
             "description": "Success response",
@@ -318,7 +318,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Retrieves collections and associated details. This route is all-inclusive and uses a view-based approach to fetch specific data about collections, including metadata, balances, owners, and more.\n\n```tsx\nconst res = await BitBadgesApi.getCollections({\n  collectionsToFetch: [\n    {\n      collectionId: 1n,\n      metadataToFetch: {\n        tokenIds: [{ start: 1n, end: 10n }],\n      },\n      fetchTotalAndMintBalances: true,\n      viewsToFetch: [\n        {\n          viewType: 'owners',\n          viewId: 'owners',\n          bookmark: '',\n        },\n      ],\n    },\n  ],\n})\n\nconst collection = res.collections[0]\n```\n\nScopes:\n- `readPrivateClaimData` - Required if fetching private claim data (must also be the manager)\n\nDocumentation References / Tutorials:\n- **[Managing Views](https://docs.bitbadges.io/for-developers/bitbadges-api/tutorials/managing-views)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollections)**\n\nNote: This route has lots of legacy features that are planned to be deprecated. For any views, we recommend\nusing the other GET routes.\n",
+        "description": "Retrieves collections and associated details. This route is all-inclusive and uses a view-based approach to fetch specific data about collections, including metadata, balances, owners, and more.\n\n```tsx\nconst res = await api.getCollections({\n  collectionsToFetch: [\n    {\n      collectionId: 1n,\n      metadataToFetch: {\n        tokenIds: [{ start: 1n, end: 10n }],\n      },\n      fetchTotalAndMintBalances: true,\n      viewsToFetch: [\n        {\n          viewType: 'owners',\n          viewId: 'owners',\n          bookmark: '',\n        },\n      ],\n    },\n  ],\n})\n\nconst collection = res.collections[0]\n```\n\nScopes:\n- `readPrivateClaimData` - Required if fetching private claim data (must also be the manager)\n\nDocumentation References / Tutorials:\n- **[Managing Views](https://docs.bitbadges.io/for-developers/bitbadges-api/tutorials/managing-views)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollections)**\n\nNote: This route has lots of legacy features that are planned to be deprecated. For any views, we recommend\nusing the other GET routes.\n",
         "responses": {
           "200": {
             "description": "Success response",
@@ -373,7 +373,7 @@
       "get": {
         "operationId": "getBalanceByAddressSpecificToken",
         "summary": "Get Balance By Address - Specific Token",
-        "description": "Retrieves the balance of a specific token for a specific address at the current time.\n\n**Note:** This endpoint fetches balances from the BitBadges standard only. If you need core x/bank or IBC balances (including BitBadges tokens wrapped to x/bank format), please use the [blockchain API](https://lcd.bitbadges.io/#/).\n\nFor more advanced queries returning the whole balance document, please use the GET `/collection/{collectionId}/balance/{address}` endpoint (also accepts POST as an alias).\n\n```tsx\nconst res = await BitBadgesApi.getBalanceByAddressSpecificToken(collectionId, address, tokenId);\nconsole.log(res);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetBalanceByAddressSpecificTokenPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetBalanceByAddressSpecificTokenSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getbalancebyaddressspecificbadge)**\n\nAlternative Flow: Note that you can also set up a claim that checks token ownership and check the success per user of that claim as well\n",
+        "description": "Retrieves the balance of a specific token for a specific address at the current time.\n\n**Note:** This endpoint fetches balances from the BitBadges standard only. If you need core x/bank or IBC balances (including BitBadges tokens wrapped to x/bank format), please use the [blockchain API](https://lcd.bitbadges.io/#/).\n\nFor more advanced queries returning the whole balance document, please use the GET `/collection/{collectionId}/balance/{address}` endpoint (also accepts POST as an alias).\n\n```tsx\nconst res = await api.getBalanceByAddressSpecificToken(collectionId, address, tokenId);\nconsole.log(res);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetBalanceByAddressSpecificTokenPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetBalanceByAddressSpecificTokenSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getbalancebyaddressspecificbadge)**\n\nAlternative Flow: Note that you can also set up a claim that checks token ownership and check the success per user of that claim as well\n",
         "tags": [
           "Tokens"
         ],
@@ -451,7 +451,7 @@
           "Tokens"
         ],
         "summary": "Get Balances By Address",
-        "description": "Retrieves the balances of a specific address for a collection.\n\n**Note:** This endpoint fetches balances from the BitBadges standard only. If you need core x/bank or IBC balances (including BitBadges tokens wrapped to x/bank format), please use the [blockchain API](https://lcd.bitbadges.io/#/).\n\n```tsx\nconst res = await BitBadgesApi.getBalanceByAddress(collectionId, address, { ...options });\nconsole.log(res);\n```\n\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetBalanceByAddressPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetBalanceByAddressSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getbalancebyaddress)**\n\nScopes:\n- `readPrivateClaimData` - Required if fetching private claim data (user-level approvals)\n\nAlternative Flow: Note that you can also set up a claim that checks token ownership and check the success per user of that claim as well\n",
+        "description": "Retrieves the balances of a specific address for a collection.\n\n**Note:** This endpoint fetches balances from the BitBadges standard only. If you need core x/bank or IBC balances (including BitBadges tokens wrapped to x/bank format), please use the [blockchain API](https://lcd.bitbadges.io/#/).\n\n```tsx\nconst res = await api.getBalanceByAddress(collectionId, address, { ...options });\nconsole.log(res);\n```\n\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetBalanceByAddressPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetBalanceByAddressSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getbalancebyaddress)**\n\nScopes:\n- `readPrivateClaimData` - Required if fetching private claim data (user-level approvals)\n\nAlternative Flow: Note that you can also set up a claim that checks token ownership and check the success per user of that claim as well\n",
         "parameters": [
           {
             "name": "collectionId",
@@ -534,7 +534,7 @@
         "tags": [
           "Claims"
         ],
-        "description": "Gets a claim by specific ID.\n\n```tsx\nawait BitBadgesApi.getClaim(\"claim123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getclaim)**\n\nScopes:\n  - `readPrivateClaimData` - Required if fetching private claim data (also must be manager of claim)",
+        "description": "Gets a claim by specific ID.\n\n```tsx\nawait api.getClaim(\"claim123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getclaim)**\n\nScopes:\n  - `readPrivateClaimData` - Required if fetching private claim data (also must be manager of claim)",
         "responses": {
           "200": {
             "description": "Success response",
@@ -609,7 +609,7 @@
         "tags": [
           "Sign In with BitBadges"
         ],
-        "description": "Gets a developer app by specific ID.\n\n```tsx\nawait BitBadgesApi.getDeveloperApp(\"clientId123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDeveloperAppPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDeveloperAppSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdeveloperapp)**\n\nScopes:\n  - `manageDeveloperApps` - Required to return the client secret (plus being owner). Else, it will just be the app metadata",
+        "description": "Gets a developer app by specific ID.\n\n```tsx\nawait api.getDeveloperApp(\"clientId123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDeveloperAppPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDeveloperAppSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdeveloperapp)**\n\nScopes:\n  - `manageDeveloperApps` - Required to return the client secret (plus being owner). Else, it will just be the app metadata",
         "responses": {
           "200": {
             "description": "Success response",
@@ -654,7 +654,7 @@
         "tags": [
           "Sign In with BitBadges"
         ],
-        "description": "Creates a new OAuth app.\n\n```tsx\nawait BitBadgesApi.createDeveloperApp(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateDeveloperAppPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateDeveloperAppSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#createdeveloperapp)**\n\nScopes:\n  - `manageDeveloperApps` - Required to create a new app",
+        "description": "Creates a new OAuth app.\n\n```tsx\nawait api.createDeveloperApp(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateDeveloperAppPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateDeveloperAppSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#createdeveloperapp)**\n\nScopes:\n  - `manageDeveloperApps` - Required to create a new app",
         "responses": {
           "200": {
             "description": "Success response",
@@ -706,7 +706,7 @@
         "tags": [
           "Sign In with BitBadges"
         ],
-        "description": "Updates an existing OAuth app.\n\n```tsx\nawait BitBadgesApi.updateDeveloperApp(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateDeveloperAppPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateDeveloperAppSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#updatedeveloperapp)**\n\nScopes:\n  - `manageDeveloperApps` - Required to update an app",
+        "description": "Updates an existing OAuth app.\n\n```tsx\nawait api.updateDeveloperApp(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateDeveloperAppPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateDeveloperAppSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#updatedeveloperapp)**\n\nScopes:\n  - `manageDeveloperApps` - Required to update an app",
         "responses": {
           "200": {
             "description": "Success response",
@@ -758,7 +758,7 @@
         "tags": [
           "Sign In with BitBadges"
         ],
-        "description": "Deletes an existing OAuth app.\n\n```tsx\nawait BitBadgesApi.deleteDeveloperApp(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteDeveloperAppPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteDeveloperAppSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#deletedeveloperapp)**\n\nScopes:\n  - `manageDeveloperApps` - Required to delete an app",
+        "description": "Deletes an existing OAuth app.\n\n```tsx\nawait api.deleteDeveloperApp(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteDeveloperAppPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteDeveloperAppSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#deletedeveloperapp)**\n\nScopes:\n  - `manageDeveloperApps` - Required to delete an app",
         "responses": {
           "200": {
             "description": "Success response",
@@ -812,7 +812,7 @@
         "tags": [
           "Plugins"
         ],
-        "description": "Gets a plugin by specific ID.\n\n```tsx\nawait BitBadgesApi.getPlugin(\"plugin123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPluginPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPluginSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getplugin)**\n\nScopes:\n- Full Access: Required for private plugins",
+        "description": "Gets a plugin by specific ID.\n\n```tsx\nawait api.getPlugin(\"plugin123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPluginPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPluginSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getplugin)**\n\nScopes:\n- Full Access: Required for private plugins",
         "responses": {
           "200": {
             "description": "Success response",
@@ -857,7 +857,7 @@
         "tags": [
           "Utility Pages"
         ],
-        "description": "Gets a utility page by specific ID.\n\n```tsx\nawait BitBadgesApi.getUtilityPage(\"utilityPage123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetUtilityPagePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetUtilityPageSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getutilitylisting)**\n\nScopes:\n  - `manageUtilityPages` - Required and must have view permissions for private listings",
+        "description": "Gets a utility page by specific ID.\n\n```tsx\nawait api.getUtilityPage(\"utilityPage123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetUtilityPagePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetUtilityPageSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getutilitylisting)**\n\nScopes:\n  - `manageUtilityPages` - Required and must have view permissions for private listings",
         "responses": {
           "200": {
             "description": "Success response",
@@ -902,7 +902,7 @@
         "tags": [
           "Dynamic Stores"
         ],
-        "description": "Gets a dynamic data store by specific ID.\n\n```tsx\nawait BitBadgesApi.getDynamicDataStore(\"dynamicStore123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStorePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoreSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdynamicDataStore)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner. Alternatively, you can specify the dataSecret.",
+        "description": "Gets a dynamic data store by specific ID.\n\n```tsx\nawait api.getDynamicDataStore(\"dynamicStore123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStorePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoreSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdynamicDataStore)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner. Alternatively, you can specify the dataSecret.",
         "responses": {
           "200": {
             "description": "Success response",
@@ -956,7 +956,7 @@
         "tags": [
           "Dynamic Stores"
         ],
-        "description": "Gets a value from a dynamic data store by specific ID and key.\n\n```tsx\nawait BitBadgesApi.getDynamicDataStoreValue(\"dynamicStore123\", { key: \"key123\", ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoreValuePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoreValueSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdynamicDataStoreValue)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner. You can also specify the dataSecret.",
+        "description": "Gets a value from a dynamic data store by specific ID and key.\n\n```tsx\nawait api.getDynamicDataStoreValue(\"dynamicStore123\", { key: \"key123\", ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoreValuePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoreValueSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdynamicDataStoreValue)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner. You can also specify the dataSecret.",
         "responses": {
           "200": {
             "description": "Success response",
@@ -1032,7 +1032,7 @@
         "tags": [
           "Dynamic Stores"
         ],
-        "description": "Gets a paginated list of values from a dynamic data store by specific ID.\n\n```tsx\nawait BitBadgesApi.getDynamicDataStoreValuesPaginated(\"dynamicStore123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoreValuesPaginatedPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoreValuesPaginatedSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdynamicDataStoreValuesPaginated)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner.",
+        "description": "Gets a paginated list of values from a dynamic data store by specific ID.\n\n```tsx\nawait api.getDynamicDataStoreValuesPaginated(\"dynamicStore123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoreValuesPaginatedPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoreValuesPaginatedSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdynamicDataStoreValuesPaginated)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner.",
         "responses": {
           "200": {
             "description": "Success response",
@@ -1108,7 +1108,7 @@
         "tags": [
           "Dynamic Stores"
         ],
-        "description": "Creates a new dynamic data store.\n\n```tsx\nawait BitBadgesApi.createDynamicDataStore(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateDynamicDataStorePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateDynamicDataStoreSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#createdynamicDataStore)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner.",
+        "description": "Creates a new dynamic data store.\n\n```tsx\nawait api.createDynamicDataStore(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateDynamicDataStorePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateDynamicDataStoreSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#createdynamicDataStore)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner.",
         "responses": {
           "200": {
             "description": "Success response",
@@ -1161,7 +1161,7 @@
         "tags": [
           "Dynamic Stores"
         ],
-        "description": "Updates a dynamic data store.\n\n```tsx\nawait BitBadgesApi.updateDynamicDataStore(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateDynamicDataStorePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateDynamicDataStoreSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#updatedynamicDataStore)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner.",
+        "description": "Updates a dynamic data store.\n\n```tsx\nawait api.updateDynamicDataStore(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateDynamicDataStorePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateDynamicDataStoreSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#updatedynamicDataStore)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner.",
         "responses": {
           "200": {
             "description": "Success response",
@@ -1214,7 +1214,7 @@
         "tags": [
           "Dynamic Stores"
         ],
-        "description": "Deletes a dynamic data store.\n\n```tsx\nawait BitBadgesApi.deleteDynamicDataStore(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteDynamicDataStorePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteDynamicDataStoreSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#deletedyndatastore)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner.",
+        "description": "Deletes a dynamic data store.\n\n```tsx\nawait api.deleteDynamicDataStore(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteDynamicDataStorePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteDynamicDataStoreSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#deletedyndatastore)**\n\nScopes:\n  - `manageDynamicDataStores` - Required and must be owner.",
         "responses": {
           "200": {
             "description": "Success response",
@@ -1266,7 +1266,7 @@
       "get": {
         "operationId": "getStatus",
         "summary": "Get Status",
-        "description": "Gets the current status details about the blockchain / indexer (gas, block height, etc).\n```tsx\nconst res = await BitBadgesApi.getStatus();\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetStatusPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetStatusSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getstatus)**\n",
+        "description": "Gets the current status details about the blockchain / indexer (gas, block height, etc).\n```tsx\nconst res = await api.getStatus();\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetStatusPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetStatusSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getstatus)**\n",
         "tags": [
           "Miscellanous"
         ],
@@ -1338,7 +1338,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Retrieves the owners in a paginated format for a specific token in a collection.\nReturns a list of addresses and their corresponding balances for the specified token ID.\n\n```tsx\nconst res = await BitBadgesApi.getOwners(\n  collectionId,\n  tokenId,\n  {\n    bookmark: '...'\n  }\n);\n```\n\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOwnersPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOwnersSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getownersforbadge)**\n",
+        "description": "Retrieves the owners in a paginated format for a specific token in a collection.\nReturns a list of addresses and their corresponding balances for the specified token ID.\n\n```tsx\nconst res = await api.getOwners(\n  collectionId,\n  tokenId,\n  {\n    bookmark: '...'\n  }\n);\n```\n\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOwnersPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOwnersSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getownersforbadge)**\n",
         "parameters": [
           {
             "name": "collectionId",
@@ -1421,7 +1421,7 @@
       "get": {
         "operationId": "getTokenActivity",
         "summary": "Get Token Activity",
-        "description": "Retrieves the activity in a paginated format for a specific token in a collection.\n\n```tsx\nconst res = await BitBadgesApi.getTokenActivity(\n  collectionId,\n  tokenId,\n  {\n    bookmark: '...'\n  }\n);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTokenActivityPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTokenActivitySuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getbadgeactivity)**\n",
+        "description": "Retrieves the activity in a paginated format for a specific token in a collection.\n\n```tsx\nconst res = await api.getTokenActivity(\n  collectionId,\n  tokenId,\n  {\n    bookmark: '...'\n  }\n);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTokenActivityPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTokenActivitySuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getbadgeactivity)**\n",
         "tags": [
           "Tokens"
         ],
@@ -1510,7 +1510,7 @@
         "tags": [
           "Claims"
         ],
-        "description": "Completes a claim for a specific address. This triggers a complete claim request to be sent to the queue.\nNote, this route returning a success code does not mean the claim has been completed. You will need to\nfetch its status via the attempt ID.\n\nIf you want to simulate the claim first, you can use the simulate claim endpoint.\n\n_expectedVersion is required and must match the version of the claim. If you want to override this check,\nspecify -1.\n\nThe rest of the body should look like:\n```typescript\n{\n  _expectedVersion: 1,\n  [pluginInstanceId1]: { ..bodyForPluginInstanceId1 },\n  [pluginInstanceId2]: { ..bodyForPluginInstanceId2 },\n}\n```\n\n```tsx\nconst res = await BitBadgesApi.completeClaim(claimId, address, { _expectedVersion: 1, ...body });\nconsole.log(res.claimAttemptId);\n\n//Sleep 2 seconds\n\nconst res = await BitBadgesApi.getClaimAttemptStatus(res.claimAttemptId);\nconsole.log(res) // { success: true }\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCompleteClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCompleteClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#completeclaim)**\n\nScopes:\n  - `completeClaims` - Required if completing claims on behalf of a user and requires sign-in\n",
+        "description": "Completes a claim for a specific address. This triggers a complete claim request to be sent to the queue.\nNote, this route returning a success code does not mean the claim has been completed. You will need to\nfetch its status via the attempt ID.\n\nIf you want to simulate the claim first, you can use the simulate claim endpoint.\n\n_expectedVersion is required and must match the version of the claim. If you want to override this check,\nspecify -1.\n\nThe rest of the body should look like:\n```typescript\n{\n  _expectedVersion: 1,\n  [pluginInstanceId1]: { ..bodyForPluginInstanceId1 },\n  [pluginInstanceId2]: { ..bodyForPluginInstanceId2 },\n}\n```\n\n```tsx\nconst res = await api.completeClaim(claimId, address, { _expectedVersion: 1, ...body });\nconsole.log(res.claimAttemptId);\n\n//Sleep 2 seconds\n\nconst res = await api.getClaimAttemptStatus(res.claimAttemptId);\nconsole.log(res) // { success: true }\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCompleteClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCompleteClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#completeclaim)**\n\nScopes:\n  - `completeClaims` - Required if completing claims on behalf of a user and requires sign-in\n",
         "parameters": [
           {
             "name": "claimId",
@@ -1586,7 +1586,7 @@
         "tags": [
           "Claims"
         ],
-        "description": "Simulates a claim for a user. This will check if the claim is valid and that all criteria is satisfied. This returns a fake ID for compatibility with certain integrations.\nA successful response means simulation passed. This is instant and does not use the queue.\n\nNote: There may be cases where the simulation passes but the claim fails. This may happen if state changes\nbetween the simulation and the claim. It is always best practice to simulate first, but do not rely on the simulation\nresponse for the final result.\n\n```tsx\nconst res = await BitBadgesApi.simulateClaim(claimId, address, { ...body });\n```\n\n_expectedVersion is required and must match the version of the claim. If you want to override this check,\nspecify -1.\n\nThe rest of the body should look like:\n```typescript\n{\n  _expectedVersion: 1,\n  _specificInstanceIds: [pluginInstanceId1, pluginInstanceId2], //Optional: simulate only specific instances\n  [pluginInstanceId1]: { ..bodyForPluginInstanceId1 },\n  [pluginInstanceId2]: { ..bodyForPluginInstanceId2 },\n}\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSimulateClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSimulateClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#simulateclaim)**\n\nScopes:\n  - `completeClaims` - Required if completing claims on behalf of a user and requires sign-in",
+        "description": "Simulates a claim for a user. This will check if the claim is valid and that all criteria is satisfied. This returns a fake ID for compatibility with certain integrations.\nA successful response means simulation passed. This is instant and does not use the queue.\n\nNote: There may be cases where the simulation passes but the claim fails. This may happen if state changes\nbetween the simulation and the claim. It is always best practice to simulate first, but do not rely on the simulation\nresponse for the final result.\n\n```tsx\nconst res = await api.simulateClaim(claimId, address, { ...body });\n```\n\n_expectedVersion is required and must match the version of the claim. If you want to override this check,\nspecify -1.\n\nThe rest of the body should look like:\n```typescript\n{\n  _expectedVersion: 1,\n  _specificInstanceIds: [pluginInstanceId1, pluginInstanceId2], //Optional: simulate only specific instances\n  [pluginInstanceId1]: { ..bodyForPluginInstanceId1 },\n  [pluginInstanceId2]: { ..bodyForPluginInstanceId2 },\n}\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSimulateClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSimulateClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#simulateclaim)**\n\nScopes:\n  - `completeClaims` - Required if completing claims on behalf of a user and requires sign-in",
         "parameters": [
           {
             "name": "claimId",
@@ -1662,7 +1662,7 @@
         "tags": [
           "Claims"
         ],
-        "description": "Retrieves the reserved codes for a claim.\n\nFor on-chain claims / approvals, we use a code reservation system where the claim code is to be used in the eventual blockchain transaction.\nThis is used to bridge the gap between the off-chain claim and on-chain approval / transfer.\n\n```tsx\nconst res = await BitBadgesApi.getReservedCodes(claimId, address);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetReservedClaimCodesPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetReservedClaimCodesSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getReservedCodes)**\n\nScopes:\n  - `completeClaims` - Required",
+        "description": "Retrieves the reserved codes for a claim.\n\nFor on-chain claims / approvals, we use a code reservation system where the claim code is to be used in the eventual blockchain transaction.\nThis is used to bridge the gap between the off-chain claim and on-chain approval / transfer.\n\n```tsx\nconst res = await api.getReservedCodes(claimId, address);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetReservedClaimCodesPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetReservedClaimCodesSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getReservedCodes)**\n\nScopes:\n  - `completeClaims` - Required",
         "parameters": [
           {
             "name": "claimId",
@@ -1738,7 +1738,7 @@
           "Claims"
         ],
         "summary": "Get Claim Attempt Status",
-        "description": "Retrieves the status of a claim attempt by the ID received when submitting.\n\n```tsx\nconst res = await BitBadgesApi.getClaimAttemptStatus(claimAttemptId);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimAttemptStatusPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimAttemptStatusSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getclaimattemptstatus)**",
+        "description": "Retrieves the status of a claim attempt by the ID received when submitting.\n\n```tsx\nconst res = await api.getClaimAttemptStatus(claimAttemptId);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimAttemptStatusPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimAttemptStatusSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getclaimattemptstatus)**",
         "parameters": [
           {
             "name": "claimAttemptId",
@@ -1794,7 +1794,7 @@
           "Transactions"
         ],
         "summary": "Broadcast Transaction",
-        "description": "Broadcasts a transaction to the blockchain. This will broadcast the transaction to the blockchain\nvia the BitBadges blockchain node.\n\n```tsx\nconst res = await BitBadgesApi.broadcastTx(...);\n```\n\nDocumentation References / Tutorials:\n- **[Create, Generate, and Sign Txs](https://docs.bitbadges.io/for-developers/create-and-broadcast-txs)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/types/iBroadcastTxPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iBroadcastTxSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#broadcasttx)**",
+        "description": "Broadcasts a transaction to the blockchain. This will broadcast the transaction to the blockchain\nvia the BitBadges blockchain node.\n\n```tsx\nconst res = await api.broadcastTx(...);\n```\n\nDocumentation References / Tutorials:\n- **[Create, Generate, and Sign Txs](https://docs.bitbadges.io/for-developers/create-and-broadcast-txs)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/types/iBroadcastTxPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iBroadcastTxSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#broadcasttx)**",
         "requestBody": {
           "required": true,
           "content": {
@@ -1855,7 +1855,7 @@
       "post": {
         "operationId": "simulateTx",
         "summary": "Simulate Transaction",
-        "description": "Simulates a transaction on the blockchain. This will simulate the transaction on the blockchain\nvia the BitBadges blockchain node.\n\n```tsx\nconst res = await BitBadgesApi.simulateTx(...);\n```\n\nDocumentation References / Tutorials:\n- **[Create, Generate, and Sign Txs](https://docs.bitbadges.io/for-developers/create-and-broadcast-txs)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/types/iSimulateTxPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSimulateTxSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#simulatetx)**",
+        "description": "Simulates a transaction on the blockchain. This will simulate the transaction on the blockchain\nvia the BitBadges blockchain node.\n\n```tsx\nconst res = await api.simulateTx(...);\n```\n\nDocumentation References / Tutorials:\n- **[Create, Generate, and Sign Txs](https://docs.bitbadges.io/for-developers/create-and-broadcast-txs)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/types/iSimulateTxPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSimulateTxSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#simulatetx)**",
         "tags": [
           "Transactions"
         ],
@@ -1969,7 +1969,7 @@
         "tags": [
           "Sign In with BitBadges"
         ],
-        "description": "Revokes the authorization. The token can either be an access token or a refresh token.\nThis endpoint revokes all tokens associated with the procided token (thus revoking the entire authorization).\nThis can be called by the user or the authorized application.\n\n```tsx\nawait BitBadgesApi.revokeOauthAuthorization({ token });\n```\n\n\nDocumentation References / Tutorials:\n- **[API Authorization](https://docs.bitbadges.io/for-developers/sign-in-with-bitbadges)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iOauthRevokePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iOauthRevokeSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#revokeoauthauthorization)**",
+        "description": "Revokes the authorization. The token can either be an access token or a refresh token.\nThis endpoint revokes all tokens associated with the procided token (thus revoking the entire authorization).\nThis can be called by the user or the authorized application.\n\n```tsx\nawait api.revokeOauthAuthorization({ token });\n```\n\n\nDocumentation References / Tutorials:\n- **[API Authorization](https://docs.bitbadges.io/for-developers/sign-in-with-bitbadges)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iOauthRevokePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iOauthRevokeSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#revokeoauthauthorization)**",
         "requestBody": {
           "required": true,
           "content": {
@@ -2016,7 +2016,7 @@
         "tags": [
           "Sign In with BitBadges"
         ],
-        "description": "Rotates a Sign In with BitBadges request. This is typically used to rotate a QR code to a new value.\n\n```tsx\nconst res = await BitBadgesApi.rotateSIWBBRequest(...);\n```\n\nDocumentation References / Tutorials:\n- **[Sign In with BitBadges](https://docs.bitbadges.io/for-developers/authenticating-with-bitbadges)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iRotateSIWBBRequestPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iRotateSIWBBRequestSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#rotatesiwbbrequest)**\n\nScopes:\n  - `approveSignInWithBitBadgesRequests` - Required",
+        "description": "Rotates a Sign In with BitBadges request. This is typically used to rotate a QR code to a new value.\n\n```tsx\nconst res = await api.rotateSIWBBRequest(...);\n```\n\nDocumentation References / Tutorials:\n- **[Sign In with BitBadges](https://docs.bitbadges.io/for-developers/authenticating-with-bitbadges)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iRotateSIWBBRequestPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iRotateSIWBBRequestSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#rotatesiwbbrequest)**\n\nScopes:\n  - `approveSignInWithBitBadgesRequests` - Required",
         "requestBody": {
           "required": true,
           "content": {
@@ -2074,7 +2074,7 @@
         "tags": [
           "Sign In with BitBadges"
         ],
-        "description": "Deletes an authentication code from the user's account.\n\n```tsx\nconst res = await BitBadgesApi.deleteSIWBBRequest(...);\n```\n\nDocumentation References / Tutorials:\n- **[Sign In with BitBadges](https://docs.bitbadges.io/for-developers/authenticating-with-bitbadges)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteSIWBBRequestPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteSIWBBRequestSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#deletesiwbbrequest)**\n\nScopes:\n  - `deleteAuthenticationCodes` - Required",
+        "description": "Deletes an authentication code from the user's account.\n\n```tsx\nconst res = await api.deleteSIWBBRequest(...);\n```\n\nDocumentation References / Tutorials:\n- **[Sign In with BitBadges](https://docs.bitbadges.io/for-developers/authenticating-with-bitbadges)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteSIWBBRequestPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteSIWBBRequestSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#deletesiwbbrequest)**\n\nScopes:\n  - `deleteAuthenticationCodes` - Required",
         "requestBody": {
           "required": false,
           "content": {
@@ -2130,7 +2130,7 @@
         "tags": [
           "Sign In with BitBadges"
         ],
-        "description": "Creates an authentication code. This is used for the Sign In wtih BitBadges flow.\n\nNote: This is typically not recommended to be called directly. Instead, direct the user to use the frontend authorization flow.\n\n```tsx\nconst res = await BitBadgesApi.createSIWBBRequest(...);\n```\n\nDocumentation References / Tutorials:\n- **[Sign In with BitBadges](https://docs.bitbadges.io/for-developers/authenticating-with-bitbadges)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateSIWBBRequestPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateSIWBBRequestSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#createsiwbbrequest)**\n\nScopes:\n  - `approveSignInWithBitBadgesRequests` - Required",
+        "description": "Creates an authentication code. This is used for the Sign In wtih BitBadges flow.\n\nNote: This is typically not recommended to be called directly. Instead, direct the user to use the frontend authorization flow.\n\n```tsx\nconst res = await api.createSIWBBRequest(...);\n```\n\nDocumentation References / Tutorials:\n- **[Sign In with BitBadges](https://docs.bitbadges.io/for-developers/authenticating-with-bitbadges)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateSIWBBRequestPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateSIWBBRequestSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#createsiwbbrequest)**\n\nScopes:\n  - `approveSignInWithBitBadgesRequests` - Required",
         "requestBody": {
           "required": false,
           "content": {
@@ -2188,7 +2188,7 @@
         "tags": [
           "Sign In with BitBadges"
         ],
-        "description": "Gets all saved docs for the Sign In with BitBadges flow for a specific app. This is useful, for example,\nif you are authenticating in-person and want to pre-fetch all authentication details\nto avoid doing it at verification time.\n\nThis will return the actual authentication details, not just the codes. You will still have to exchange\nthe code for the access token / confirmations.\n\n```tsx\nconst res = await BitBadgesApi.getSIWBBRequestsForDeveloperApp(...);\n```\n\nDocumentation References / Tutorials:\n- **[Sign In with BitBadges](https://docs.bitbadges.io/for-developers/authenticating-with-bitbadges)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSIWBBRequestsForDeveloperAppPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSIWBBRequestsForDeveloperAppSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getsiwbbrequestsfordeveloperapp)**\n\nScopes:\n  - `manageDeveloperApps` - Required",
+        "description": "Gets all saved docs for the Sign In with BitBadges flow for a specific app. This is useful, for example,\nif you are authenticating in-person and want to pre-fetch all authentication details\nto avoid doing it at verification time.\n\nThis will return the actual authentication details, not just the codes. You will still have to exchange\nthe code for the access token / confirmations.\n\n```tsx\nconst res = await api.getSIWBBRequestsForDeveloperApp(...);\n```\n\nDocumentation References / Tutorials:\n- **[Sign In with BitBadges](https://docs.bitbadges.io/for-developers/authenticating-with-bitbadges)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSIWBBRequestsForDeveloperAppPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSIWBBRequestsForDeveloperAppSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getsiwbbrequestsfordeveloperapp)**\n\nScopes:\n  - `manageDeveloperApps` - Required",
         "responses": {
           "200": {
             "description": "Success response",
@@ -2254,7 +2254,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Gets the refresh status for a collection. Used to track if any errors occur during a refresh, or if it is in the queue or not.\n\n```tsx\nconst res = await BitBadgesApi.getRefreshStatus(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetRefreshStatusPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetRefreshStatusSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getrefreshstatus)**",
+        "description": "Gets the refresh status for a collection. Used to track if any errors occur during a refresh, or if it is in the queue or not.\n\n```tsx\nconst res = await api.getRefreshStatus(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetRefreshStatusPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetRefreshStatusSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getrefreshstatus)**",
         "parameters": [
           {
             "name": "collectionId",
@@ -2299,7 +2299,7 @@
         "tags": [
           "Claims"
         ],
-        "description": "Search through the signed in user's claims they have created / are managing.\n\n```tsx\nconst res = await BitBadgesApi.searchClaims(...);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchClaimsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchClaimsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#searchclaims)**\n\nScopes:\n  - `readPrivateClaimData` - Required for fetching private claim data",
+        "description": "Search through the signed in user's claims they have created / are managing.\n\n```tsx\nconst res = await api.searchClaims(...);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchClaimsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchClaimsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#searchclaims)**\n\nScopes:\n  - `readPrivateClaimData` - Required for fetching private claim data",
         "parameters": [
           {
             "in": "query",
@@ -2365,7 +2365,7 @@
         "tags": [
           "Claims"
         ],
-        "description": "Retrieve claims by ID(s). Certain state is not made available by default for scalability reasons and must\nbe requested explicitly.\n\nTo fetch private parameters and state, you must be the manager of the claim, signed in, and request it.\n\n```tsx\nconst res = await BitBadgesApi.getClaims({\n  claimsToFetch: [\n    {\n      claimId: '123',\n      fetchPrivateParams: true,\n      privateStatesToFetch: [instanceId1, instanceId2],\n    },\n  ],\n});\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimsPayloadV1)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getclaims)**\n\nScopes:\n  - `readPrivateClaimData` - Required if fetching private claim data",
+        "description": "Retrieve claims by ID(s). Certain state is not made available by default for scalability reasons and must\nbe requested explicitly.\n\nTo fetch private parameters and state, you must be the manager of the claim, signed in, and request it.\n\n```tsx\nconst res = await api.getClaims({\n  claimsToFetch: [\n    {\n      claimId: '123',\n      fetchPrivateParams: true,\n      privateStatesToFetch: [instanceId1, instanceId2],\n    },\n  ],\n});\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimsPayloadV1)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getclaims)**\n\nScopes:\n  - `readPrivateClaimData` - Required if fetching private claim data",
         "responses": {
           "200": {
             "description": "Success response",
@@ -2410,7 +2410,7 @@
         "tags": [
           "Claims"
         ],
-        "description": "Creates a new claim.\n\nNote: Creating claims via the API is often overkill. Consider doing this in-site, using a plugin approach or another method first.\nYou may also opt to leave the creation in-site but update claims via the API instead.\n\nThere are a few categories of claims:\n- Standalone (default) - Not attached to anything\n- Test claims - Used for frontend claim tester\n- Linked to on-chain approvals (user or collection level) - This is advanced. If you need this, please reach out to us. Updates are fine, but creation uses an advanced processs that is undocumented currently.\n\n```tsx\nconst res = await BitBadgesApi.createClaims(...);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#createclaims)**\n\nTip: You can see the claim JSONs in-site. Click the info circle button > JSON tab. Use the claim tester, build your claim, and see how it works behind the scenes.\n\nScopes:\n  - `manageClaims` - Required",
+        "description": "Creates a new claim.\n\nNote: Creating claims via the API is often overkill. Consider doing this in-site, using a plugin approach or another method first.\nYou may also opt to leave the creation in-site but update claims via the API instead.\n\nThere are a few categories of claims:\n- Standalone (default) - Not attached to anything\n- Test claims - Used for frontend claim tester\n- Linked to on-chain approvals (user or collection level) - This is advanced. If you need this, please reach out to us. Updates are fine, but creation uses an advanced processs that is undocumented currently.\n\n```tsx\nconst res = await api.createClaims(...);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#createclaims)**\n\nTip: You can see the claim JSONs in-site. Click the info circle button > JSON tab. Use the claim tester, build your claim, and see how it works behind the scenes.\n\nScopes:\n  - `manageClaims` - Required",
         "requestBody": {
           "required": true,
           "content": {
@@ -2466,7 +2466,7 @@
         "tags": [
           "Claims"
         ],
-        "description": "Updates an existing claim.\n\nNote: Updating claims via the API is often overkill. Consider doing this in-site, using a plugin approach or another method first.\n\nThere are a few categories of claims:\n- Standalone (default) - Not attached to anything\n- Test claims - Used for frontend claim tester\n- Linked to on-chain approvals (user or collection level) - Specify the valid collectionId. Note: This is advanced. Please reach out if you need this.\n\n```tsx\nconst res = await BitBadgesApi.updateClaims(...);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#updateclaims)**\n\nTip: You can see the claim JSONs in-site. Click the info circle button > JSON tab. Use the claim tester, build your claim, and see how it works behind the scenes.\n\nScopes:\n  - `manageClaims` - Required\n  - `manageAddressLists` - Required for updating link listed claims",
+        "description": "Updates an existing claim.\n\nNote: Updating claims via the API is often overkill. Consider doing this in-site, using a plugin approach or another method first.\n\nThere are a few categories of claims:\n- Standalone (default) - Not attached to anything\n- Test claims - Used for frontend claim tester\n- Linked to on-chain approvals (user or collection level) - Specify the valid collectionId. Note: This is advanced. Please reach out if you need this.\n\n```tsx\nconst res = await api.updateClaims(...);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#updateclaims)**\n\nTip: You can see the claim JSONs in-site. Click the info circle button > JSON tab. Use the claim tester, build your claim, and see how it works behind the scenes.\n\nScopes:\n  - `manageClaims` - Required\n  - `manageAddressLists` - Required for updating link listed claims",
         "requestBody": {
           "required": true,
           "content": {
@@ -2522,7 +2522,7 @@
         "tags": [
           "Claims"
         ],
-        "description": "Deletes a claim. Creating and maintaining claims are typically recommended\nto be done through the site, not the API, because they require special configuration.\n\n```tsx\nconst res = await BitBadgesApi.deleteClaims(...);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#deleteclaims)**\n\nScopes:\n  - `manageClaims` - Required",
+        "description": "Deletes a claim. Creating and maintaining claims are typically recommended\nto be done through the site, not the API, because they require special configuration.\n\n```tsx\nconst res = await api.deleteClaims(...);\n```\n\nDocumentation References / Tutorials:\n- **[Completing Claims](https://docs.bitbadges.io/for-developers/claim-builder/auto-complete-claims-w-bitbadges-api)**\n- **[All About BitBadges Claims](https://docs.bitbadges.io/for-developers/claim-builder)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#deleteclaims)**\n\nScopes:\n  - `manageClaims` - Required",
         "requestBody": {
           "required": true,
           "content": {
@@ -2650,7 +2650,7 @@
         "tags": [
           "Claims"
         ],
-        "description": "Retrieves the attempts for a claim in a paginated format. If you are the manager and authenticated, you\ncan also request failed attempts and view the errors.\n\n```tsx\nconst res = await BitBadgesApi.getClaimAttempts(claimId, {\n  address: \"\",\n  bookmark: \"\",\n  includeErrors: true\n});\n```\n\nDocumentation References / Tutorials:\n- **[Getting Claims](https://docs.bitbadges.io/for-developers/bitbadges-api/tutorials/getting-claims)**\n- **[Managing Claims](https://docs.bitbadges.io/for-developers/bitbadges-api/tutorials/managing-claims)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimAttemptsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimAttemptsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getclaimattempts)**\n\nScopes:\n  - `readPrivateClaimData` - Required if fetching errors",
+        "description": "Retrieves the attempts for a claim in a paginated format. If you are the manager and authenticated, you\ncan also request failed attempts and view the errors.\n\n```tsx\nconst res = await api.getClaimAttempts(claimId, {\n  address: \"\",\n  bookmark: \"\",\n  includeErrors: true\n});\n```\n\nDocumentation References / Tutorials:\n- **[Getting Claims](https://docs.bitbadges.io/for-developers/bitbadges-api/tutorials/getting-claims)**\n- **[Managing Claims](https://docs.bitbadges.io/for-developers/bitbadges-api/tutorials/managing-claims)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimAttemptsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimAttemptsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getclaimattempts)**\n\nScopes:\n  - `readPrivateClaimData` - Required if fetching errors",
         "responses": {
           "200": {
             "description": "Success response",
@@ -2744,7 +2744,7 @@
         "tags": [
           "Claims"
         ],
-        "description": "If claims implement the rewards tab with in-site delivery, there may be gated URLs or content that is only\naccessible to users who have completed the claim. This endpoint allows you to retrieve the gated content for a claim\nif you are authenticated and meet the claim's gated content requirements.\n\n```typescript\nconst res = await BitBadgesApi.getGatedContentForClaim(claimId);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetGatedContentForClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetGatedContentForClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getgatedcontentforclaim)**\n\nScopes:\n  - `completeClaims` - Required",
+        "description": "If claims implement the rewards tab with in-site delivery, there may be gated URLs or content that is only\naccessible to users who have completed the claim. This endpoint allows you to retrieve the gated content for a claim\nif you are authenticated and meet the claim's gated content requirements.\n\n```typescript\nconst res = await api.getGatedContentForClaim(claimId);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetGatedContentForClaimPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetGatedContentForClaimSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getgatedcontentforclaim)**\n\nScopes:\n  - `completeClaims` - Required",
         "responses": {
           "200": {
             "description": "Success response",
@@ -2798,7 +2798,7 @@
         "tags": [
           "Dynamic Stores"
         ],
-        "description": "Performs a single action on a dynamic store using body authentication.\n\nFor more information on this route, see the Dynamic Stores > Manage tab in the developer portal.\n\n```tsx\nawait BitBadgesApi.performStoreAction(...);\n```\n\nDocumentation References / Tutorials:\n- **[Dynamic Stores](https://docs.bitbadges.io/for-developers/claim-builder/dynamic-stores)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iPerformStoreActionPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iPerformStoreActionSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#performstoreaction)**\n\nScopes:\n  - `manageDynamicStores` - Required if you do not specify the data secret",
+        "description": "Performs a single action on a dynamic store using body authentication.\n\nFor more information on this route, see the Dynamic Stores > Manage tab in the developer portal.\n\n```tsx\nawait api.performStoreAction(...);\n```\n\nDocumentation References / Tutorials:\n- **[Dynamic Stores](https://docs.bitbadges.io/for-developers/claim-builder/dynamic-stores)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iPerformStoreActionPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iPerformStoreActionSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#performstoreaction)**\n\nScopes:\n  - `manageDynamicStores` - Required if you do not specify the data secret",
         "responses": {
           "200": {
             "description": "Success response",
@@ -2854,7 +2854,7 @@
         "tags": [
           "Dynamic Stores"
         ],
-        "description": "Performs multiple actions on a dynamic store using body authentication.\n\nFor more information on this route, see the Dynamic Stores > Manage tab in the developer portal.\n\n```tsx\nawait BitBadgesApi.performBatchStoreAction(...);\n```\n\nDocumentation References / Tutorials:\n- **[Dynamic Stores](https://docs.bitbadges.io/for-developers/claim-builder/dynamic-stores)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iPerformStoreActionPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iPerformStoreActionSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#performstoreaction)**\n\nScopes:\n  - `manageDynamicStores` - Required if you do not specify the data secret",
+        "description": "Performs multiple actions on a dynamic store using body authentication.\n\nFor more information on this route, see the Dynamic Stores > Manage tab in the developer portal.\n\n```tsx\nawait api.performBatchStoreAction(...);\n```\n\nDocumentation References / Tutorials:\n- **[Dynamic Stores](https://docs.bitbadges.io/for-developers/claim-builder/dynamic-stores)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iPerformStoreActionPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iPerformStoreActionSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#performstoreaction)**\n\nScopes:\n  - `manageDynamicStores` - Required if you do not specify the data secret",
         "responses": {
           "200": {
             "description": "Success response",
@@ -2910,7 +2910,7 @@
         "tags": [
           "Dynamic Stores"
         ],
-        "description": "Fetches dynamic stores by ID(s).\n\n```tsx\nawait BitBadgesApi.getDynamicDataStores(...);\n```\n\nDocumentation References / Tutorials:\n- **[Dynamic Stores](https://docs.bitbadges.io/for-developers/claim-builder/dynamic-stores)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoresPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoresSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdynamicdatastores)**\n\nScopes:\n- `manageDynamicStores` - Required (or specify the valid data secret)",
+        "description": "Fetches dynamic stores by ID(s).\n\n```tsx\nawait api.getDynamicDataStores(...);\n```\n\nDocumentation References / Tutorials:\n- **[Dynamic Stores](https://docs.bitbadges.io/for-developers/claim-builder/dynamic-stores)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoresPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataStoresSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdynamicdatastores)**\n\nScopes:\n- `manageDynamicStores` - Required (or specify the valid data secret)",
         "responses": {
           "200": {
             "description": "Success response",
@@ -2966,7 +2966,7 @@
         "tags": [
           "Dynamic Stores"
         ],
-        "description": "Searches for dynamic stores based on the provided criteria. Currently, this only gets the signed in user's dynamic stores.\n\n```tsx\nawait BitBadgesApi.searchDynamicDataStores(...);\n```\n\nDocumentation References / Tutorials:\n- **[Dynamic Stores](https://docs.bitbadges.io/for-developers/claim-builder/dynamic-stores)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchDynamicDataStoresPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchDynamicDataStoresSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#searchdynamicdatastores)**\n\nScopes:\n- `manageDynamicStores` - Required",
+        "description": "Searches for dynamic stores based on the provided criteria. Currently, this only gets the signed in user's dynamic stores.\n\n```tsx\nawait api.searchDynamicDataStores(...);\n```\n\nDocumentation References / Tutorials:\n- **[Dynamic Stores](https://docs.bitbadges.io/for-developers/claim-builder/dynamic-stores)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchDynamicDataStoresPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchDynamicDataStoresSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#searchdynamicdatastores)**\n\nScopes:\n- `manageDynamicStores` - Required",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3021,7 +3021,7 @@
         "tags": [
           "Dynamic Stores"
         ],
-        "description": "Fetches activity history for dynamic stores.\n\n```tsx\nawait BitBadgesApi.getDynamicDataActivity(...);\n```\n\nDocumentation References / Tutorials:\n- **[Dynamic Stores](https://docs.bitbadges.io/for-developers/claim-builder/dynamic-stores)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataActivityPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataActivitySuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdynamicdataactivity)**\n\nScopes:\n- `manageDynamicStores` - Required (or specify the valid data secret)",
+        "description": "Fetches activity history for dynamic stores.\n\n```tsx\nawait api.getDynamicDataActivity(...);\n```\n\nDocumentation References / Tutorials:\n- **[Dynamic Stores](https://docs.bitbadges.io/for-developers/claim-builder/dynamic-stores)**\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataActivityPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetDynamicDataActivitySuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getdynamicdataactivity)**\n\nScopes:\n- `manageDynamicStores` - Required (or specify the valid data secret)",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3094,7 +3094,7 @@
         "tags": [
           "Plugins"
         ],
-        "description": "Fetches plugins based on the provided criteria.\n\n```tsx\nawait BitBadgesApi.getPlugins(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPluginsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPluginSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getplugins)**\n\nScopes:\n- Full Access - Required for private plugins",
+        "description": "Fetches plugins based on the provided criteria.\n\n```tsx\nawait api.getPlugins(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPluginsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPluginSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getplugins)**\n\nScopes:\n- Full Access - Required for private plugins",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3150,7 +3150,7 @@
         "tags": [
           "Plugins"
         ],
-        "description": "Searches for plugins based on the provided criteria.\n\n```tsx\nawait BitBadgesApi.searchPlugins(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchPluginsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchPluginsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#searchplugins)**\n\nScopes:\n- Full Access - Required for fetching your created plugins / private plugins",
+        "description": "Searches for plugins based on the provided criteria.\n\n```tsx\nawait api.searchPlugins(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchPluginsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchPluginsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#searchplugins)**\n\nScopes:\n- Full Access - Required for fetching your created plugins / private plugins",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3232,7 +3232,7 @@
         "tags": [
           "Utility Pages"
         ],
-        "description": "Fetches utility pages based on the provided criteria.\n\nRequires authentication for private listings.\n\n```tsx\nawait BitBadgesApi.getUtilityPages(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetUtilityPagesPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetUtilityPagesSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getutilitylistings)**\n\nScopes:\n- `manageUtilityPages` - Required for private listings",
+        "description": "Fetches utility pages based on the provided criteria.\n\nRequires authentication for private listings.\n\n```tsx\nawait api.getUtilityPages(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetUtilityPagesPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetUtilityPagesSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getutilitylistings)**\n\nScopes:\n- `manageUtilityPages` - Required for private listings",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3287,7 +3287,7 @@
         "tags": [
           "Utility Pages"
         ],
-        "description": "Searches for utility pages based on the provided criteria. Currently,\nthis only gets the signed in user's utility pages.\n\n```tsx\n  await BitBadgesApi.searchUtilityPages(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchUtilityPagesPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchUtilityPagesSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#searchutilitylistings)**\n\nScopes:\n- `manageUtilityPages` - Required",
+        "description": "Searches for utility pages based on the provided criteria. Currently,\nthis only gets the signed in user's utility pages.\n\n```tsx\n  await api.searchUtilityPages(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchUtilityPagesPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iSearchUtilityPagesSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#searchutilitylistings)**\n\nScopes:\n- `manageUtilityPages` - Required",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3342,7 +3342,7 @@
         "tags": [
           "Utility Pages"
         ],
-        "description": "Creates a new utility page. This is also available in the developer portal.\n\n```tsx\nawait BitBadgesApi.createUtilityPage(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateUtilityPagePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateUtilityPageSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#createutilitylisting)**\n\nScopes:\n- `manageUtilityPages` - Required",
+        "description": "Creates a new utility page. This is also available in the developer portal.\n\n```tsx\nawait api.createUtilityPage(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateUtilityPagePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCreateUtilityPageSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#createutilitylisting)**\n\nScopes:\n- `manageUtilityPages` - Required",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3395,7 +3395,7 @@
         "tags": [
           "Utility Pages"
         ],
-        "description": "Updates an existing utility page. This is also available in the developer portal.\n\n```tsx\nawait BitBadgesApi.updateUtilityPage(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateUtilityPagePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateUtilityPageSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#updateutilitylisting)**\n\nScopes:\n- `manageUtilityPages` - Required",
+        "description": "Updates an existing utility page. This is also available in the developer portal.\n\n```tsx\nawait api.updateUtilityPage(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateUtilityPagePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iUpdateUtilityPageSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#updateutilitylisting)**\n\nScopes:\n- `manageUtilityPages` - Required",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3448,7 +3448,7 @@
         "tags": [
           "Utility Pages"
         ],
-        "description": "Deletes a utility page. This is also available in the developer portal.\n\n```tsx\nawait BitBadgesApi.deleteUtilityPage(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteUtilityPagePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteUtilityPageSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#deleteutilitylisting)**\n\nScopes:\n- `manageUtilityPages` - Required",
+        "description": "Deletes a utility page. This is also available in the developer portal.\n\n```tsx\nawait api.deleteUtilityPage(...);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteUtilityPagePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iDeleteUtilityPageSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#deleteutilitylisting)**\n\nScopes:\n- `manageUtilityPages` - Required",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3500,7 +3500,7 @@
       "post": {
         "operationId": "checkSignInStatus",
         "summary": "Check Sign In Status",
-        "description": "Checks if a user is currently signed in and returns their authentication status.\n\n```tsx\nconst res = await BitBadgesApi.checkIfSignedIn(...);\nconsole.log(res.signedIn);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCheckSignInStatusPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCheckSignInStatusSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#checkifsignedin)**\n",
+        "description": "Checks if a user is currently signed in and returns their authentication status.\n\n```tsx\nconst res = await api.checkIfSignedIn(...);\nconsole.log(res.signedIn);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCheckSignInStatusPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iCheckSignInStatusSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#checkifsignedin)**\n",
         "tags": [
           "Sign In with BitBadges"
         ],
@@ -3547,7 +3547,7 @@
         "tags": [
           "Accounts"
         ],
-        "description": "Gets Sign-In with BitBadges (SIWBB) requests for a user.\n\n```tsx\nawait BitBadgesApi.getSiwbbRequestsForUser({ address: \"bb1...\" });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSiwbbRequestsForUserPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSiwbbRequestsForUserSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getsiwbbrequestsforuser)**\n\nScopes:\n  - `readAuthenticationCodes` - Required",
+        "description": "Gets Sign-In with BitBadges (SIWBB) requests for a user.\n\n```tsx\nawait api.getSiwbbRequestsForUser({ address: \"bb1...\" });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSiwbbRequestsForUserPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSiwbbRequestsForUserSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getsiwbbrequestsforuser)**\n\nScopes:\n  - `readAuthenticationCodes` - Required",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3617,7 +3617,7 @@
         "tags": [
           "Accounts"
         ],
-        "description": "Gets transfer activity for a specific user.\n\n```tsx\nawait BitBadgesApi.getTransferActivityForUser({ address: \"bb1...\" });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTransferActivityForUserPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTransferActivityForUserSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#gettransferactivityforuser)**",
+        "description": "Gets transfer activity for a specific user.\n\n```tsx\nawait api.getTransferActivityForUser({ address: \"bb1...\" });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTransferActivityForUserPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTransferActivityForUserSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#gettransferactivityforuser)**",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3687,7 +3687,7 @@
         "tags": [
           "Accounts"
         ],
-        "description": "Gets tokens for a specific user. Specify the viewType to determine what\ntokens to retrieve. Default is 'collected'.\n\n```tsx\nawait BitBadgesApi.getTokensViewForUser(address, { viewType: \"collected\" });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTokensViewForUserPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTokensViewForUserSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getbadgesviewforuser)**",
+        "description": "Gets tokens for a specific user. Specify the viewType to determine what\ntokens to retrieve. Default is 'collected'.\n\n```tsx\nawait api.getTokensViewForUser(address, { viewType: \"collected\" });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTokensViewForUserPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetTokensViewForUserSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getbadgesviewforuser)**",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3792,7 +3792,7 @@
         "tags": [
           "Accounts"
         ],
-        "description": "Gets claim activity for a specific user. Specify the viewType to determine what\nclaim activity to retrieve.\n\nMost claim activity will be public, but if the state is hidden, then only the\nmanager of the claim and you should be able to see the activity.\n\n```tsx\nawait BitBadgesApi.getClaimActivityForUser(address, { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimActivityForUserPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimActivityForUserSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getclaimactivityforuser)**\n\nScopes:\n  - `completeClaims` - Required if fetching all claim activity.",
+        "description": "Gets claim activity for a specific user. Specify the viewType to determine what\nclaim activity to retrieve.\n\nMost claim activity will be public, but if the state is hidden, then only the\nmanager of the claim and you should be able to see the activity.\n\n```tsx\nawait api.getClaimActivityForUser(address, { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimActivityForUserPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetClaimActivityForUserSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getclaimactivityforuser)**\n\nScopes:\n  - `completeClaims` - Required if fetching all claim activity.",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3878,7 +3878,7 @@
         "tags": [
           "Accounts"
         ],
-        "description": "Gets points activity for a specific user.\n\n```tsx\nawait BitBadgesApi.getPointsActivityForUser({ address: \"bb1...\" });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPointsActivityForUserPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPointsActivityForUserSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getpointsactivityforuser)**",
+        "description": "Gets points activity for a specific user.\n\n```tsx\nawait api.getPointsActivityForUser({ address: \"bb1...\" });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPointsActivityForUserPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetPointsActivityForUserSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getpointsactivityforuser)**",
         "responses": {
           "200": {
             "description": "Success response",
@@ -3948,7 +3948,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Gets owners for a specific collection.\n\n```tsx\nawait BitBadgesApi.getCollectionOwners(\"123\");\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionOwnersPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionOwnersSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionowners)**",
+        "description": "Gets owners for a specific collection.\n\n```tsx\nawait api.getCollectionOwners(\"123\");\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionOwnersPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionOwnersSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionowners)**",
         "responses": {
           "200": {
             "description": "Success response",
@@ -4018,7 +4018,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Gets transfer activity for a specific collection.\n\n```tsx\nawait BitBadgesApi.getCollectionTransferActivity(\"123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionTransferActivityPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionTransferActivitySuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectiontransferactivity)**",
+        "description": "Gets transfer activity for a specific collection.\n\n```tsx\nawait api.getCollectionTransferActivity(\"123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionTransferActivityPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionTransferActivitySuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectiontransferactivity)**",
         "responses": {
           "200": {
             "description": "Success response",
@@ -4097,7 +4097,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Gets challenge trackers for a specific collection.\n\n```tsx\nawait BitBadgesApi.getCollectionChallengeTrackers(\"123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionChallengeTrackersPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionChallengeTrackersSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionchallengetrackers)**",
+        "description": "Gets challenge trackers for a specific collection.\n\n```tsx\nawait api.getCollectionChallengeTrackers(\"123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionChallengeTrackersPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionChallengeTrackersSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionchallengetrackers)**",
         "responses": {
           "200": {
             "description": "Success response",
@@ -4167,7 +4167,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Gets amount trackers for a specific collection.\n\n```tsx\nawait BitBadgesApi.getCollectionAmountTrackers(\"123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionAmountTrackersPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionAmountTrackersSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionamounttrackers)**",
+        "description": "Gets amount trackers for a specific collection.\n\n```tsx\nawait api.getCollectionAmountTrackers(\"123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionAmountTrackersPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionAmountTrackersSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionamounttrackers)**",
         "responses": {
           "200": {
             "description": "Success response",
@@ -4237,7 +4237,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Gets an amount tracker by ID for a collection.\n\n```tsx\nawait BitBadgesApi.getCollectionAmountTrackerById({ ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iAmountTrackerIdDetails)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionAmountTrackerByIdSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionamounttrackerbyid)**",
+        "description": "Gets an amount tracker by ID for a collection.\n\n```tsx\nawait api.getCollectionAmountTrackerById({ ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iAmountTrackerIdDetails)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionAmountTrackerByIdSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionamounttrackerbyid)**",
         "parameters": [
           {
             "in": "path",
@@ -4342,7 +4342,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Gets a challenge tracker by ID for a collection.\n\n```tsx\nawait BitBadgesApi.getCollectionChallengeTrackerById({ ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iChallengeTrackerIdDetails)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionChallengeTrackerByIdSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionchallengetrackerbyid)**",
+        "description": "Gets a challenge tracker by ID for a collection.\n\n```tsx\nawait api.getCollectionChallengeTrackerById({ ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iChallengeTrackerIdDetails)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionChallengeTrackerByIdSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionchallengetrackerbyid)**",
         "parameters": [
           {
             "in": "path",
@@ -4434,7 +4434,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Gets listings for a specific collection.\n\n```tsx\nawait BitBadgesApi.getCollectionListings(\"123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionListingsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionListingsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionlistings)**",
+        "description": "Gets listings for a specific collection.\n\n```tsx\nawait api.getCollectionListings(\"123\", { ... });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionListingsPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionListingsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionlistings)**",
         "responses": {
           "200": {
             "description": "Success response",
@@ -4513,7 +4513,7 @@
         "tags": [
           "Tokens"
         ],
-        "description": "Gets claims for a specific collection.\n\n```tsx\nawait BitBadgesApi.getCollectionClaims(\"123\", { ... });\n```\n\nSDK Links:\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionClaimsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionclaims)**\n\nScopes:\n  - `readPrivateClaimData` - Required if fetching private claim data (also must be manager of collection)\n\nNote: For fetching more advanced information like private claim data, you can do so with the get claim routes. Use the IDs from these responses.",
+        "description": "Gets claims for a specific collection.\n\n```tsx\nawait api.getCollectionClaims(\"123\", { ... });\n```\n\nSDK Links:\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetCollectionClaimsSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getcollectionclaims)**\n\nScopes:\n  - `readPrivateClaimData` - Required if fetching private claim data (also must be manager of collection)\n\nNote: For fetching more advanced information like private claim data, you can do so with the get claim routes. Use the IDs from these responses.",
         "responses": {
           "200": {
             "description": "Success response",
@@ -5608,7 +5608,7 @@
         "tags": [
           "Assets"
         ],
-        "description": "Retrieves swap activities with pagination. Returns the latest swap activities sorted by block height descending.\n\n```tsx\nconst res = await BitBadgesApi.getSwapActivities({ bookmark: '', limit: 25 });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSwapActivitiesPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSwapActivitiesSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getswapactivities)**\n",
+        "description": "Retrieves swap activities with pagination. Returns the latest swap activities sorted by block height descending.\n\n```tsx\nconst res = await api.getSwapActivities({ bookmark: '', limit: 25 });\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSwapActivitiesPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetSwapActivitiesSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getswapactivities)**\n",
         "parameters": [
           {
             "name": "x-api-key",
@@ -5673,7 +5673,7 @@
         "tags": [
           "On-Chain Dynamic Stores"
         ],
-        "description": "Retrieves an on-chain dynamic store by its ID. On-chain dynamic stores are key-value stores stored on the blockchain.\n\n```tsx\nconst res = await BitBadgesApi.getOnChainDynamicStore(storeId);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStorePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoreSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getonchaindynamicstore)**\n",
+        "description": "Retrieves an on-chain dynamic store by its ID. On-chain dynamic stores are key-value stores stored on the blockchain.\n\n```tsx\nconst res = await api.getOnChainDynamicStore(storeId);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStorePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoreSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getonchaindynamicstore)**\n",
         "parameters": [
           {
             "name": "x-api-key",
@@ -5727,7 +5727,7 @@
         "tags": [
           "On-Chain Dynamic Stores"
         ],
-        "description": "Retrieves all on-chain dynamic stores created by a specific address.\n\n```tsx\nconst res = await BitBadgesApi.getOnChainDynamicStoresByCreator(address);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoresByCreatorPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoresByCreatorSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getonchaindynamicstoresbycreator)**\n",
+        "description": "Retrieves all on-chain dynamic stores created by a specific address.\n\n```tsx\nconst res = await api.getOnChainDynamicStoresByCreator(address);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoresByCreatorPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoresByCreatorSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getonchaindynamicstoresbycreator)**\n",
         "parameters": [
           {
             "name": "x-api-key",
@@ -5781,7 +5781,7 @@
         "tags": [
           "On-Chain Dynamic Stores"
         ],
-        "description": "Retrieves the value for a specific address in an on-chain dynamic store. Returns the store's default value if no specific value is set for the address.\n\n```tsx\nconst res = await BitBadgesApi.getOnChainDynamicStoreValue(storeId, address);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoreValuePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoreValueSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getonchaindynamicstorevalue)**\n",
+        "description": "Retrieves the value for a specific address in an on-chain dynamic store. Returns the store's default value if no specific value is set for the address.\n\n```tsx\nconst res = await api.getOnChainDynamicStoreValue(storeId, address);\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoreValuePayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoreValueSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getonchaindynamicstorevalue)**\n",
         "parameters": [
           {
             "name": "x-api-key",
@@ -5844,7 +5844,7 @@
         "tags": [
           "On-Chain Dynamic Stores"
         ],
-        "description": "Retrieves a paginated list of all values in an on-chain dynamic store.\n\n```tsx\nconst res = await BitBadgesApi.getOnChainDynamicStoreValuesPaginated(storeId, {\n  bookmark: '',\n  limit: 25\n});\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoreValuesPaginatedPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoreValuesPaginatedSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getonchaindynamicstorevaluespaginated)**\n",
+        "description": "Retrieves a paginated list of all values in an on-chain dynamic store.\n\n```tsx\nconst res = await api.getOnChainDynamicStoreValuesPaginated(storeId, {\n  bookmark: '',\n  limit: 25\n});\n```\n\nSDK Links:\n- **[Request Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoreValuesPaginatedPayload)**\n- **[Response Type](https://bitbadges.github.io/bitbadgesjs/interfaces/iGetOnChainDynamicStoreValuesPaginatedSuccessResponse)**\n- **[SDK API Function](https://bitbadges.github.io/bitbadgesjs/classes/BitBadgesAPI.html#getonchaindynamicstorevaluespaginated)**\n",
         "parameters": [
           {
             "name": "x-api-key",

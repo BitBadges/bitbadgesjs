@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { BigIntify, Numberify, Stringify } from '@/common/string-numbers.js';
-import { BitBadgesAPI, BitBadgesAdminAPI } from './BitBadgesApi.js';
+import { BitBadgesAPI, BitBadgesApi, BitBadgesAdminAPI } from './BitBadgesApi.js';
 import { BaseBitBadgesApi } from './base.js';
 
 const KEY = 'test-secret-key-123';
@@ -329,9 +329,12 @@ describe('BitBadgesAPI default convertFunction (BB-472)', () => {
     expect(res.collection.validTokenIds[0].end).toBe(18446744073709551615n);
   });
 
-  it('allows zero-arg construction on BaseBitBadgesApi, BitBadgesAPI, and BitBadgesAdminAPI', () => {
+  it('allows zero-arg construction on BaseBitBadgesApi, BitBadgesAPI, BitBadgesApi alias, and BitBadgesAdminAPI', () => {
+    expect(BitBadgesApi).toBe(BitBadgesAPI);
     expect(new BaseBitBadgesApi().ConvertFunction).toBe(BigIntify);
     expect(new BitBadgesAPI().ConvertFunction).toBe(BigIntify);
+    expect(new BitBadgesApi()).toBeInstanceOf(BitBadgesAPI);
+    expect(new BitBadgesApi().ConvertFunction).toBe(BigIntify);
     expect(new BitBadgesAdminAPI().ConvertFunction).toBe(BigIntify);
   });
 

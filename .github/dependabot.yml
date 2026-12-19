@@ -21,6 +21,10 @@ updates:
       - dependency-name: "@bufbuild/protoc-gen-es"
         versions:
           - ">=2.0.0"
+      # ts-patch v4 requires TypeScript >= 6, which conflicts with typia@8.x (peerDep typescript <5.9.0)
+      - dependency-name: "ts-patch"
+        versions:
+          - ">=4.0.0"
 
   - package-ecosystem: "github-actions"
     directory: "/"
