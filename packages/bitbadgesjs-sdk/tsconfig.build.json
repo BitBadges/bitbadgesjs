@@ -29,10 +29,19 @@
     ],
     "strictNullChecks": true
   },
-  // `scripts` is build tooling, never shipped in dist — its specs are
-  // typechecked by ts-jest instead (see jest.config.cjs roots).
-  "exclude": ["node_modules", "dist", "docs", "./dist", "scripts", "examples/spendable-credit-provider"],
-  "include": ["src", "**/*.test.ts", "**/*.spec.ts"],
+  // `scripts` is build tooling and `*.spec.ts`/`*.test.ts` are tests —
+  // neither is shipped in dist; specs are typechecked by ts-jest (see jest.config.cjs).
+  "exclude": [
+    "node_modules",
+    "dist",
+    "docs",
+    "./dist",
+    "scripts",
+    "examples/spendable-credit-provider",
+    "**/*.spec.ts",
+    "**/*.test.ts"
+  ],
+  "include": ["src"],
   "ts-node": {
     "esm": true,
     "experimentalSpecifierResolution": "node"

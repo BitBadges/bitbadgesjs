@@ -7,7 +7,8 @@
  * Also locks deepMergeOverrides semantics used by add_preset_approval.
  * Does not invent product presets.
  */
-import { deepMergeOverrides, getPreset, listPresets } from './index.js';
+import { z } from 'zod';
+import { deepMergeOverrides, getPreset, listPresets, zodToShape } from './index.js';
 
 describe('builder preset registry', () => {
   const all = listPresets();
@@ -21,14 +22,89 @@ describe('builder preset registry', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('each descriptor has id, skill, name, description, paramsSchema', () => {
+  it('each descriptor has id, skill, name, description, and serialized paramsSchema', () => {
+    let presetsWithProperties = 0;
+
     for (const p of all) {
       expect(p.presetId).toMatch(/^[a-z0-9]+([.-][a-z0-9]+)+$/);
       expect(p.skillId.length).toBeGreaterThan(0);
       expect(p.name.length).toBeGreaterThan(0);
       expect(p.description.length).toBeGreaterThan(0);
-      expect(p.paramsSchema).toEqual(expect.any(Object));
+
+      const schema = p.paramsSchema as {
+        type?: unknown;
+        properties?: Record<string, Record<string, unknown>>;
+        required?: unknown;
+      };
+      expect(schema.type).toBe('object');
+      expect(schema.properties).toEqual(expect.any(Object));
+      expect(Array.isArray(schema.required)).toBe(true);
+
+      // Cross-check serialized properties against the underlying Zod v4 object shape
+      // so a Zod upgrade can never silently strip preset fields back to `{ type: 'object' }`.
+      const preset = getPreset(p.presetId);
+      expect(preset).toBeDefined();
+      const zodShape = (preset!.paramsSchema as z.ZodObject<any>).shape;
+      const expectedKeys = Object.keys(zodShape);
+      const actualKeys = Object.keys(schema.properties ?? {});
+      expect(actualKeys.sort()).toEqual(expectedKeys.sort());
+
+      if (expectedKeys.length > 0) {
+        presetsWithProperties += 1;
+        for (const key of expectedKeys) {
+          const prop = schema.properties![key];
+          expect(prop).toEqual(expect.any(Object));
+          expect(typeof prop.type === 'string' || Array.isArray(prop.type) || Array.isArray(prop.anyOf)).toBe(true);
+          expect(typeof prop.description).toBe('string');
+          expect((prop.description as string).length).toBeGreaterThan(0);
+        }
+      }
+
+      for (const reqKey of schema.required as string[]) {
+        expect(schema.properties).toHaveProperty(reqKey);
+      }
     }
+
+    // Regression guard: almost all presets declare parameters; none may be stripped.
+    expect(presetsWithProperties).toBeGreaterThan(15);
+  });
+
+  it('serializes known parameterized presets with full fields, types, descriptions, and required keys', () => {
+    const scaled = all.find((p) => p.presetId === 'credit-token.scaled');
+    expect(scaled).toBeDefined();
+    expect(scaled!.paramsSchema).toMatchObject({
+      type: 'object',
+      properties: {
+        paymentDenom: { type: 'string', description: expect.any(String) },
+        paymentRecipient: { type: 'string', description: expect.any(String) },
+        tokensPerUnit: { type: 'string', description: expect.any(String) }
+      },
+      required: expect.arrayContaining(['paymentDenom', 'paymentRecipient', 'tokensPerUnit'])
+    });
+
+    const purchase = all.find((p) => p.presetId === 'products.purchase');
+    expect(purchase).toBeDefined();
+    expect(purchase!.paramsSchema).toMatchObject({
+      type: 'object',
+      properties: {
+        productIndex: { type: 'integer', minimum: 1, description: expect.any(String) },
+        burnOnPurchase: { type: 'boolean', description: expect.any(String) }
+      },
+      required: expect.arrayContaining(['productIndex', 'storeAddress', 'priceAmount', 'denom', 'supplyLimit', 'burnOnPurchase'])
+    });
+
+    // Refined fields (e.g. payment-request.deny) must still serialize cleanly.
+    const deny = all.find((p) => p.presetId === 'payment-request.deny');
+    expect(deny).toBeDefined();
+    expect(deny!.paramsSchema).toMatchObject({
+      type: 'object',
+      properties: {
+        approvalId: { type: 'string', description: expect.any(String) },
+        payer: { type: 'string', description: expect.any(String) },
+        expirationMs: { type: 'string', description: expect.any(String) }
+      },
+      required: expect.arrayContaining(['approvalId', 'payer', 'expirationMs'])
+    });
   });
 
   it('getPreset returns the matching descriptor fields', () => {
@@ -46,6 +122,65 @@ describe('builder preset registry', () => {
     expect(scoped.length).toBeGreaterThan(0);
     expect(scoped.every((p) => p.skillId === skill)).toBe(true);
     expect(listPresets({ skill: '__no_such_skill__' })).toEqual([]);
+  });
+});
+
+describe('zodToShape (Zod v4 JSON Schema serialization)', () => {
+  it('preserves properties, required, optionals, defaults, enums, arrays, nested objects, unions, and refinements', () => {
+    const complex = z.object({
+      reqStr: z.string().describe('Required string'),
+      optNum: z.number().optional().describe('Optional number'),
+      defBool: z.boolean().default(false).describe('Defaulted bool'),
+      mode: z.enum(['fast', 'safe']).describe('Execution mode'),
+      tags: z.array(z.string()).describe('Tag list'),
+      nested: z
+        .object({
+          id: z.number().int().min(1),
+          label: z.string().default('default-label')
+        })
+        .describe('Nested config'),
+      unionField: z.union([z.string(), z.number()]).describe('String or number'),
+      refined: z
+        .string()
+        .refine((v) => v !== 'All', 'Disallowed')
+        .describe('Refined string')
+    });
+
+    const shape = zodToShape(complex) as {
+      type: string;
+      $schema?: string;
+      properties: Record<string, any>;
+      required: string[];
+    };
+
+    expect(shape.$schema).toBeUndefined();
+    expect(shape.type).toBe('object');
+    expect(shape.required).toEqual(expect.arrayContaining(['reqStr', 'mode', 'tags', 'nested', 'unionField', 'refined']));
+    expect(shape.required).not.toContain('optNum');
+    expect(shape.required).not.toContain('defBool');
+
+    expect(shape.properties.reqStr).toEqual({ type: 'string', description: 'Required string' });
+    expect(shape.properties.optNum).toMatchObject({ type: 'number', description: 'Optional number' });
+    expect(shape.properties.defBool).toMatchObject({ type: 'boolean', default: false, description: 'Defaulted bool' });
+    expect(shape.properties.mode).toMatchObject({ type: 'string', enum: ['fast', 'safe'], description: 'Execution mode' });
+    expect(shape.properties.tags).toMatchObject({ type: 'array', items: { type: 'string' }, description: 'Tag list' });
+    expect(shape.properties.nested).toMatchObject({
+      type: 'object',
+      description: 'Nested config',
+      properties: {
+        id: { type: 'integer', minimum: 1 },
+        label: { type: 'string', default: 'default-label' }
+      },
+      required: ['id']
+    });
+    expect(shape.properties.unionField).toMatchObject({ description: 'String or number' });
+    expect(shape.properties.refined).toMatchObject({ type: 'string', description: 'Refined string' });
+  });
+
+  it('handles empty z.object({}) and falls back cleanly on non-Zod inputs', () => {
+    expect(zodToShape(z.object({}))).toEqual({ type: 'object', properties: {}, required: [] });
+    expect(zodToShape(null)).toEqual({ type: 'object', properties: {}, required: [] });
+    expect(zodToShape({})).toEqual({ type: 'object', properties: {}, required: [] });
   });
 });
 
