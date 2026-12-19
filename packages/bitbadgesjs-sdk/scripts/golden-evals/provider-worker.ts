@@ -3,7 +3,7 @@ import type { LLMProvider, ProviderMessage, ProviderToolDefinition } from '../..
 
 const requestSchema = z.object({
   version: z.literal(1),
-  task: z.object({ id: z.string(), prompt: z.string(), context: z.record(z.unknown()) }),
+  task: z.object({ id: z.string(), prompt: z.string(), context: z.record(z.string(), z.unknown()) }),
   history: z.array(z.unknown()),
   settings: z.object({
     provider: z.string(),

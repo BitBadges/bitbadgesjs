@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-const json: z.ZodType<Json> = z.lazy(() => z.union([z.null(), z.boolean(), z.number().finite(), z.string(), z.array(json), z.record(json)]));
+const json: z.ZodType<Json> = z.lazy(() => z.union([z.null(), z.boolean(), z.number().finite(), z.string(), z.array(json), z.record(z.string(), json)]));
 const id = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const pointer = z
   .string()
@@ -20,7 +20,7 @@ const goldenCase = z
     id,
     prompt: z.string().min(1),
     tool: z.string().regex(/^build_[a-z0-9_]+$/),
-    input: z.record(json),
+    input: z.record(z.string(), json),
     clarifications: z.array(z.object({ question: z.string().min(1), answer: z.string().min(1) }).strict()),
     limitations: z.array(z.string().min(1)).min(1),
     assertions: z.array(assertion).min(1),

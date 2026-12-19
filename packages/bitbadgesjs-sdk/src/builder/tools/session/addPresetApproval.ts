@@ -33,12 +33,12 @@ export const addPresetApprovalSchema = z.object({
       'Preset identifier (e.g. "credit-token.scaled"). Call list_presets({skill: "..."}) for the menu available to the current skill.'
     ),
   params: z
-    .record(z.any())
+    .record(z.string(), z.any())
     .describe(
       'Skill-specific params required by the preset. Each preset declares its own params schema — see list_presets output for fields.'
     ),
   overrides: z
-    .record(z.any())
+    .record(z.string(), z.any())
     .optional()
     .describe(
       "Optional deep-merged overrides onto the rendered approval. Use sparingly — when the preset's shape fits but one field needs tweaking (e.g. custom transferTimes window). Arrays REPLACE wholesale; objects merge recursively. If your deviation is large, prefer the raw add_approval tool — presets are starting points, not prescriptions."

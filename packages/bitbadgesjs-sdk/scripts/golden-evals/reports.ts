@@ -177,7 +177,7 @@ export function compareTrialReports(baseline: unknown, candidate: unknown) {
       trials: z.array(trialSchema).min(1),
       metrics: z.unknown(),
       provenance: z
-        .object({ caseSetSha256: z.string().regex(/^[a-f0-9]{64}$/), provider: z.string(), model: z.string(), settings: z.record(z.unknown()) })
+        .object({ caseSetSha256: z.string().regex(/^[a-f0-9]{64}$/), provider: z.string(), model: z.string(), settings: z.record(z.string(), z.unknown()) })
         .passthrough()
     })
     .passthrough();

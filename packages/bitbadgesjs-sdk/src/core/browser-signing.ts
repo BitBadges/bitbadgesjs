@@ -6,7 +6,7 @@ import { artifactIdentity, intentSchema, parseIntent } from './intent.js';
 export type BrowserJsonValue = null | boolean | string | number | BrowserJsonValue[] | { [key: string]: BrowserJsonValue };
 const jsonValue: z.ZodType<BrowserJsonValue> = z.lazy(() => z.union([
   z.null(), z.boolean(), z.string(), z.number().finite().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
-  z.array(jsonValue), z.record(jsonValue)
+  z.array(jsonValue), z.record(z.string(), jsonValue)
 ]));
 const network = z.enum(['mainnet', 'testnet', 'local']);
 const address = z.string().refine(value => isAddressValid(value), 'Invalid signer address')
@@ -36,7 +36,7 @@ const requestIdentity = {
   review: browserReviewSchema.optional()
 };
 const txsInfo = z.array(z.object({
-    type: z.string().min(1).max(256), msg: z.record(jsonValue)
+    type: z.string().min(1).max(256), msg: z.record(z.string(), jsonValue)
   }).strict()).min(1).max(100);
 const evmTx = z.object({
     to: z.string().regex(/^0x[0-9a-fA-F]{40}$/),

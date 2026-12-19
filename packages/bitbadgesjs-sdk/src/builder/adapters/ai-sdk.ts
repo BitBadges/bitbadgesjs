@@ -36,9 +36,9 @@ export interface BitBadgesAiSdkTool<TInput = any, TOutput = AdapterToolResponse>
   type?: 'function';
   description: string;
   /** Vercel AI SDK v4 schema property. */
-  parameters: z.ZodType<TInput, z.ZodTypeDef, any>;
+  parameters: z.ZodType<TInput, any>;
   /** Vercel AI SDK v5+ schema property. */
-  inputSchema: z.ZodType<TInput, z.ZodTypeDef, any>;
+  inputSchema: z.ZodType<TInput, any>;
   execute: (args: TInput, options?: unknown) => Promise<TOutput>;
 }
 
@@ -228,9 +228,9 @@ export function jsonSchemaPropertyToZod(prop: any): z.ZodTypeAny {
     } else if (prop.additionalProperties === false) {
       schema = z.object({}).strict();
     } else if (prop.additionalProperties && typeof prop.additionalProperties === 'object') {
-      schema = z.record(jsonSchemaPropertyToZod(prop.additionalProperties));
+      schema = z.record(z.string(), jsonSchemaPropertyToZod(prop.additionalProperties));
     } else {
-      schema = z.record(z.unknown());
+      schema = z.record(z.string(), z.unknown());
     }
   } else {
     schema = z.unknown();
@@ -375,9 +375,10 @@ export function createBitBadgesAiSdkTools(
 
         if (schema.name === 'run_bitbadges_script') {
           const effectiveExperimentalCodeMode = options.experimentalCodeMode ?? isExperimentalCodeModeEnabled();
-          const scriptRes = runBitBadgesScript(parsed.data.code, {
-            timeoutMs: parsed.data.timeoutMs,
-            maxOutputBytes: parsed.data.maxOutputBytes,
+          const scriptArgs = parsed.data as Record<string, any>;
+          const scriptRes = runBitBadgesScript(String(scriptArgs.code ?? ''), {
+            timeoutMs: typeof scriptArgs.timeoutMs === 'number' ? scriptArgs.timeoutMs : undefined,
+            maxOutputBytes: typeof scriptArgs.maxOutputBytes === 'number' ? scriptArgs.maxOutputBytes : undefined,
             experimentalCodeMode: effectiveExperimentalCodeMode,
             experimentalSolana: effectiveExperimentalSolana
           });

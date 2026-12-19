@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { artifactIdentity, verifyIntent } from '../core/intent.js';
 import { runLifecycle, type RunnerOptions } from './lifecycle.js';
 
-const message = z.object({ typeUrl: z.string(), value: z.record(z.unknown()) }).strict();
+const message = z.object({ typeUrl: z.string(), value: z.record(z.string(), z.unknown()) }).strict();
 export const lifecycleIntentSchema = z
   .object({
     artifact: z.object({ messages: z.array(message).length(1) }).strict(),

@@ -14,7 +14,7 @@ type InputSchema = {
 function validator(schema: InputSchema): z.ZodTypeAny {
   if (schema.enum) return z.enum(schema.enum as [string, ...string[]]);
   if (schema.type === 'string') return z.string();
-  if (schema.type === 'number') return z.number({ invalid_type_error: 'Expected a finite number' }).finite();
+  if (schema.type === 'number') return z.number({ error: 'Expected a finite number' }).finite();
   if (schema.type === 'boolean') return z.boolean();
   if (schema.type === 'array' && schema.items) return z.array(validator(schema.items));
   if (schema.type === 'object' && schema.properties && schema.additionalProperties === false) {

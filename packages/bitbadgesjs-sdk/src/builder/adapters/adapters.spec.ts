@@ -464,23 +464,23 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
       expect(toolSet.compile_spec).toBe(singleTool);
       expect(tools.compile_spec.parameters).toBe(tools.compile_spec.inputSchema);
 
-      // Compatible with upstream `tool()` helper directly
+      // Compatible with upstream `tool()` helper directly (AI SDK v5 uses `inputSchema`)
       const wrapped = tool({
         description: tools.convert_address.description,
-        parameters: tools.convert_address.parameters,
+        inputSchema: tools.convert_address.inputSchema,
         execute: tools.convert_address.execute
       });
-      const res = await wrapped.execute(
+      const res = await wrapped.execute!(
         { address: '0x0000000000000000000000000000000000000001' },
         { toolCallId: 'tc_1', messages: [] }
       );
-      expect(res.ok).toBe(true);
-      if (res.ok) {
+      expect('ok' in res && res.ok).toBe(true);
+      if ('ok' in res && res.ok) {
         expect((res.data as any).convertedAddress).toMatch(/^bb1/);
       }
 
       // Runtime JSON Schema conversion via upstream `ai` zodSchema() works on complex tools (oneOf + const)
-      const paymentJsonSchema = zodSchema(tools.build_payment_request_v2.parameters).jsonSchema;
+      const paymentJsonSchema = zodSchema(tools.build_payment_request_v2.inputSchema).jsonSchema;
       expect(paymentJsonSchema.type).toBe('object');
       expect((paymentJsonSchema.properties as any)?.version?.const).toBe(2);
       const obligationItems = (paymentJsonSchema.properties as any)?.obligations?.items;
