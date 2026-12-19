@@ -21,6 +21,10 @@ updates:
       - dependency-name: "@bufbuild/protoc-gen-es"
         versions:
           - ">=2.0.0"
+      # @bufbuild/protobuf v2 removes the Message base class used by protoc-gen-es@1 generated code (333 files) and SDK wrappers
+      - dependency-name: "@bufbuild/protobuf"
+        versions:
+          - ">=2.0.0"
       # ts-patch v4 requires TypeScript >= 6, which conflicts with typia@8.x (peerDep typescript <5.9.0)
       - dependency-name: "ts-patch"
         versions:
