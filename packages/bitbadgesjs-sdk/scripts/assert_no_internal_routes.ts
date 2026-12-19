@@ -12,7 +12,7 @@
  *     [--indexer ../../../bitbadges-indexer/src/indexer.ts]
  */
 import { existsSync, readFileSync } from 'fs';
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 
 import { findInternalOperations, formatOperationRef } from './lib/internalRoutes';
 import { arePathsEquivalent, parseExpressRoutes, parseOpenAPIRoutesFromDocument } from './lib/routeAnalysis';
