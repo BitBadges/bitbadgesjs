@@ -1,75 +1,14 @@
 # BitBadges SDK - AI Agent Guide
 
-Use the `bb` CLI as the primary agent entry point, including Cosmos chain commands. MCP is an optional adapter; TypeScript APIs are available for applications embedding the SDK. This guide starts with the agent workflow and keeps class-based examples as an advanced reference.
-
-## Table of Contents
-
-1. [Overview](#overview)
-2. [CLI Workflow](#cli-workflow)
-3. [Installation & Setup](#installation--setup)
-4. [Core Concepts](#core-concepts)
-5. [API Client Usage](#api-client-usage)
-6. [Transaction Building](#transaction-building)
-7. [Address Conversion](#address-conversion)
-8. [Module Structure](#module-structure)
-9. [Common Patterns](#common-patterns)
-10. [Best Practices](#best-practices)
-
----
-
-## Overview
-
-The BitBadges SDK (published on npm as `bitbadges`, formerly `bitbadgesjs-sdk`) is a TypeScript library that provides tools for interacting with the BitBadges blockchain, API, and indexer. It's designed to work with multiple BitBadges chain versions and provides type-safe interfaces for all operations.
-
-### Key Features
-
-- **Type-safe API client** for interacting with the BitBadges indexer/API
-- **Transaction building** for creating and broadcasting blockchain transactions
-- **Address utilities** for working with BitBadges addresses (Cosmos-based, bb-prefixed)
-- **Core utilities** for , balances, approvals, permissions, and more
-- **Protocol buffer support** for blockchain message types
-- **Number type flexibility** supporting `bigint`, `number`, and `string`
-
-### Version Compatibility
-
-The SDK is versioned to match BitBadges chain versions:
-
-| BitBadges Chain Version | SDK Version Range |
-| ----------------------- | ----------------- |
-| v12                     | 0.18.x            |
-| v13                     | 0.19.x            |
-| v14                     | 0.20.x            |
-| v15                     | 0.20.x            |
-| v16                     | 0.21.x            |
-| v18                     | 0.23.x            |
-| v19                     | 0.24.x            |
-| v20                     | 0.25.x            |
-| v21                     | 0.26.x            |
-| v22                     | 0.27.x            |
-| v23                     | 0.28.x            |
-| v27+                    | 0.34.x            |
-
-The table above is historical. Read the installed release with `bitbadges-cli --version` rather than inferring it from this guide. The package is published as `bitbadges` on npm; the old `bitbadgesjs-sdk` name is deprecated.
+Use the `bb` CLI as the primary agent entry point, including Cosmos chain commands. MCP is an optional adapter; TypeScript APIs are available for applications embedding the SDK. Published on npm as `bitbadges` (formerly `bitbadgesjs-sdk`); check the installed version with `bitbadges-cli --version`. This guide starts with the agent workflow and keeps class-based examples as an advanced reference.
 
 ---
 
 ## CLI Workflow
 
-For compact operation discovery, run `bb dev capabilities`; supply an ID such as `build_subscription` to receive its installed input schema and example. The response has a `schemaVersion` and `catalogHash`; MCP's `get_capabilities` returns the same catalog. The shared tool adapter includes 18 standard builders, PaymentRequestV2, 52 standard actions, local signing-request inspection, and existing review/query tools. Native Cosmos commands remain CLI-only.
+For compact operation discovery, run `bb dev capabilities` (or MCP `get_capabilities`); supply an ID such as `build_subscription` to receive its installed input schema and example. Native Cosmos commands remain CLI-only.
 
-Builder inputs are checked against schemas generated from their TypeScript parameter declarations. Unknown fields and wrong JSON types fail; they are never interpreted as additional on-chain guarantees. These are structural checks, supplemented by each builder's runtime rules. Review and simulation are still required. Existing display-unit numeric fields remain numbers, while PaymentRequestV2 integer base units remain decimal strings. Do not change units to fit a guessed schema.
-
-The full BitBadges installation provides `bb`, which includes native Cosmos chain commands and SDK commands. An SDK-only installation provides `bitbadges-cli` for SDK operations. Inspect the installed commands; do not guess flags from older examples.
-
-```bash
-bb --help-json
-bb build --help
-bb dev skills
-bb dev skills payment-obligations
-bb build payment-request-v2 --schema
-bb build payment-request-v2 --list-examples
-bb build payment-request-v2 --example all | jq '.data' > payment.json
-```
+Builder inputs are checked against generated schemas, supplemented by each builder's runtime rules. Never alter numeric units or flags to satisfy a guessed schema or older example; inspect the installed CLI (`bb` for full install, `bitbadges-cli` for SDK-only) and its schema first. Existing display-unit numeric fields remain numbers, while PaymentRequestV2 integer base units remain decimal strings. A passing schema check is structural only—always review and simulate before signing.
 
 Replace demonstration addresses, metadata and payment terms before using an example. Use decimal strings for exact base-unit payment amounts and millisecond timestamps, following the selected schema. Do not infer token decimals from a symbol or use floating-point arithmetic for payments.
 
@@ -1353,18 +1292,3 @@ import type { NumberType, CollectionId, BitBadgesAddress } from 'bitbadgesjs-sdk
    - Only BitBadges addresses (bb-prefixed) are supported
    - Use `convertToBitBadgesAddress` to validate addresses
    - Validate addresses with `isAddressValid` before use
-
----
-
-## Summary
-
-The BitBadges SDK provides a comprehensive, type-safe interface for interacting with the BitBadges blockchain and API. Key takeaways:
-
-1. **Use `BigIntify`** for number conversion to avoid precision issues
-2. **Initialize API client** with appropriate conversion function and API key
-3. **Leverage TypeScript types** for type safety
-4. **Always simulate transactions** before broadcasting
-5. **Handle errors gracefully** with proper error checking
-6. **Use batch operations** when possible for efficiency
-
-For specific implementation details, refer to the TypeScript documentation generated in the `docs/` directory or the official BitBadges documentation.
