@@ -13,8 +13,9 @@ module.exports = {
     '^(..?/.+)\\.ts$': '$1'
   },
   resolver: 'ts-jest-resolver',
+  transformIgnorePatterns: ['/node_modules/(?!(ai|@ai-sdk|@workflow/serde|eventsource-parser|zod/v4/(?:locales|core))/)'],
   transform: {
     '^.+\\.(ts|tsx)?$': 'ts-jest',
-    '^.+\\.(js|jsx)$': 'babel-jest'
+    '^.+\\.(js|jsx)$': ['babel-jest', { plugins: ['@babel/plugin-transform-modules-commonjs'] }]
   }
 };

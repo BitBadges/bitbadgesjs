@@ -480,7 +480,7 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
       });
       const res = await wrapped.execute!(
         { address: '0x0000000000000000000000000000000000000001' },
-        { toolCallId: 'tc_1', messages: [] }
+        { toolCallId: 'tc_1', messages: [], context: {} }
       );
       expect('ok' in res && res.ok).toBe(true);
       if ('ok' in res && res.ok) {
@@ -488,7 +488,7 @@ describe('Vercel AI SDK Adapter (BB-365)', () => {
       }
 
       // Runtime JSON Schema conversion via upstream `ai` zodSchema() works on complex tools (oneOf + const)
-      const paymentJsonSchema = zodSchema(tools.build_payment_request_v2.inputSchema).jsonSchema;
+      const paymentJsonSchema = await zodSchema(tools.build_payment_request_v2.inputSchema).jsonSchema;
       expect(paymentJsonSchema.type).toBe('object');
       expect((paymentJsonSchema.properties as any)?.version?.const).toBe(2);
       const obligationItems = (paymentJsonSchema.properties as any)?.obligations?.items;
