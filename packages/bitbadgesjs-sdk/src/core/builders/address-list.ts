@@ -24,10 +24,9 @@ export interface AddressListParams {
   manager?: string; // bb1... address that can add/remove members (defaults to creator)
   /**
    * Creator address — used as the default manager when `manager` isn't
-   * specified. The CLI passes this through from `--creator`. If neither
-   * `manager` nor `creator` is provided, the builder leaves the field
-   * empty and the CLI emit()'s defensive pass will fill it in from the
-   * post-build `creator` it sets on the message itself.
+   * specified. The CLI passes this through from `--creator`. At least one
+   * of `manager` or `creator` is required so `initiatedByListId` is never
+   * emitted empty on the manager-add / manager-remove approvals.
    */
   creator?: string;
 }
@@ -36,10 +35,15 @@ export function buildAddressList(params: AddressListParams): any {
   params = parseBuilderInput('address-list', params);
   // Default the list manager to the creator when not explicitly set.
   // An address-list MUST have a non-empty initiatedByListId on its
-  // approvals — the chain rejects "" with "initiated by list id is
-  // uninitialized" — so we have to pick a sensible default rather than
-  // leave it blank.
-  const initiatedBy = params.manager || params.creator || '';
+  // approvals — the chain and `bb check` reject "" with "initiated by
+  // list id is uninitialized" / invalid list ID — so fail fast when
+  // neither `manager` nor `creator` is provided.
+  const initiatedBy = (params.manager || params.creator || '').trim();
+  if (!initiatedBy) {
+    throw new Error(
+      'Address List requires a manager or creator address. Pass `creator` or `manager` (--creator / --manager <bb1...>) so `initiatedByListId` is initialized on manager-add and manager-remove approvals.'
+    );
+  }
   const collectionApprovals = [
     // Manager Add — mint tokens to add addresses
     {
@@ -99,6 +103,7 @@ export function buildAddressList(params: AddressListParams): any {
   return buildMsg({
     collectionApprovals,
     standards: ['Address List'],
+    creator: params.creator || '',
     manager: params.manager || '',
     collectionPermissions: baselinePermissions(),
     invariants: {

@@ -199,6 +199,7 @@ export function buildProductCatalog(params: ProductCatalogParams): any {
     tokenMetadata,
     invariants: {
       noCustomOwnershipTimes: true,
+      noForcefulPostMintTransfers: true,
       disablePoolCreation: true
     }
   });

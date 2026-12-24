@@ -932,20 +932,30 @@ describe('quests builder', () => {
 });
 
 describe('address-list builder', () => {
-  const msg = buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image' });
+  const CREATOR = 'bb1xvenxvenxvenxvenxvenxvenxvenxvenlrd2nm';
+  const msg = buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image', creator: CREATOR });
   const r = val(msg);
 
   test('has Address List standard', () => {
     expect(r.standards).toEqual(['Address List']);
   });
-  test('manager-add and manager-remove', () => {
+  test('manager-add and manager-remove have non-empty initiatedByListId defaulting to creator (BB-454)', () => {
     const ids = r.collectionApprovals.map((a: any) => a.approvalId);
     expect(ids).toContain('manager-add');
     expect(ids).toContain('manager-remove');
+    for (const approval of r.collectionApprovals) {
+      expect(approval.initiatedByListId).toBe(CREATOR);
+    }
+    expect(r.creator).toBe(CREATOR);
+  });
+  test('rejects calls omitting both creator and manager (BB-454)', () => {
+    expect(() =>
+      buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image' })
+    ).toThrow(/manager|creator/i);
   });
   test('deterministic — identical params produce byte-identical msg', () => {
-    expect(buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image' })).toEqual(
-      buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image' })
+    expect(buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image', creator: CREATOR })).toEqual(
+      buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image', creator: CREATOR })
     );
   });
   test('passes verification with zero violations (any standard)', () => {
@@ -1346,7 +1356,7 @@ describe('all collection builders pass verifyStandardsCompliance with zero viola
       })
     ],
     ['quests', buildQuests({ reward: 10, denom: 'BADGE', maxClaims: 100, claimCodes: ['quest-code-1', 'quest-code-2'], ...META })],
-    ['address-list', buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image' })]
+    ['address-list', buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image', creator: 'bb1manager' })]
   ];
 
   for (const [name, msg] of builders) {

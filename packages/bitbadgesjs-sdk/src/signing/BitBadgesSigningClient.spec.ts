@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { BitBadgesSigningClient } from './BitBadgesSigningClient.js';
 import type { WalletAdapter } from './adapters/WalletAdapter.js';
-import type { SigningResult, EvmTransaction } from './types.js';
+import { NETWORK_CONFIGS, assertNetworkAvailable, type SigningResult, type EvmTransaction } from './types.js';
 import type { TransactionPayload } from '@/transactions/messages/base.js';
 
 // Restore env between tests so BITBADGES_TESTNET_OFFLINE / BITBADGES_API_KEY
@@ -132,19 +132,21 @@ describe('BitBadgesSigningClient', () => {
       expect(client.address).toBe(adapter.address);
     });
 
-    it('should throw when network is testnet (temporarily offline)', () => {
-      const adapter = new MockCosmosAdapter();
-      expect(() => new BitBadgesSigningClient({ adapter, network: 'testnet' })).toThrow(
-        /testnet is temporarily offline/i
-      );
-    });
+    it('should allow testnet with live bitbadges-testnet-1 config (BB-515)', () => {
+      expect(NETWORK_CONFIGS.testnet.disabled).not.toBe(true);
+      expect(NETWORK_CONFIGS.testnet.cosmosChainId).toBe('bitbadges-testnet-1');
+      expect(NETWORK_CONFIGS.testnet.apiUrl).toBe('https://api-testnet.bitbadges.io');
+      expect(NETWORK_CONFIGS.testnet.nodeUrl).toBe('https://lcd-testnet.bitbadges.io');
+      expect(NETWORK_CONFIGS.testnet.evmChainId).toBe(50025);
+      expect(NETWORK_CONFIGS.testnet.evmRpcUrl).toBe('https://evm-rpc-testnet.bitbadges.io');
+      expect(() => assertNetworkAvailable('testnet')).not.toThrow();
 
-    it('should allow testnet when BITBADGES_TESTNET_OFFLINE=false override is set', () => {
-      process.env.BITBADGES_TESTNET_OFFLINE = 'false';
       const adapter = new MockCosmosAdapter();
       const client = new BitBadgesSigningClient({ adapter, network: 'testnet' });
       expect(client).toBeDefined();
-      expect(client.config.cosmosChainId).toBe('bitbadges-2');
+      expect(client.config.cosmosChainId).toBe('bitbadges-testnet-1');
+      expect(client.config.apiUrl).toBe('https://api-testnet.bitbadges.io');
+      expect(client.config.nodeUrl).toBe('https://lcd-testnet.bitbadges.io');
     });
 
     it('should handle EVM adapter address conversion', () => {
@@ -346,12 +348,12 @@ describe('SigningClientOptions', () => {
   it('should respect network mode', () => {
     const adapter = new MockCosmosAdapter();
     const clientMainnet = new BitBadgesSigningClient({ adapter, network: 'mainnet' });
+    const clientTestnet = new BitBadgesSigningClient({ adapter, network: 'testnet' });
     const clientLocal = new BitBadgesSigningClient({ adapter, network: 'local' });
 
-    // Mainnet + local should be created successfully. Testnet is currently
-    // disabled and is covered by the dedicated throw / override tests above.
-    expect(clientMainnet).toBeDefined();
-    expect(clientLocal).toBeDefined();
+    expect(clientMainnet.config.cosmosChainId).toBe('bitbadges-1');
+    expect(clientTestnet.config.cosmosChainId).toBe('bitbadges-testnet-1');
+    expect(clientLocal.config.cosmosChainId).toBe('bitbadges-1');
   });
 
   it('should respect custom chain IDs', () => {

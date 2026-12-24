@@ -132,3 +132,146 @@ describe('bb build_quests + bb check merkle challenge root parity (BB-460)', () 
     expect(errors[0].message).toMatch(/empty root/i);
   });
 });
+
+describe('bb build product-catalog and bb build vault pass bb check out of the box (BB-516)', () => {
+  it('bb build product-catalog passes full bb check with zero critical findings', () => {
+    const built = runCli([
+      'build',
+      'product-catalog',
+      '--creator',
+      TEST_CREATOR,
+      '--store-address',
+      TEST_CREATOR,
+      '--products',
+      JSON.stringify([
+        {
+          name: 'Widget',
+          price: 1,
+          denom: 'BADGE',
+          image: 'https://bitbadges.io/favicon.ico',
+          description: 'Test'
+        }
+      ]),
+      '--name',
+      'QA Catalog',
+      '--image',
+      'https://bitbadges.io/favicon.ico',
+      '--description',
+      'QA'
+    ]);
+    expect(built.status).toBe(0);
+    const buildEnvelope = JSON.parse(built.stdout);
+    expect(buildEnvelope.ok).toBe(true);
+    expect(buildEnvelope.data.value.invariants.noForcefulPostMintTransfers).toBe(true);
+
+    const checked = runCli(['check', '-'], JSON.stringify(buildEnvelope.data));
+    expect(checked.status).toBe(0);
+    const checkEnvelope = JSON.parse(checked.stdout);
+    expect(checkEnvelope.ok).toBe(true);
+    expect(checkEnvelope.data.validate.valid).toBe(true);
+    expect(checkEnvelope.data.review.summary.critical).toBe(0);
+  });
+
+  it('bb build vault (default, without --emergency-recovery) passes full bb check with zero critical findings', () => {
+    const built = runCli([
+      'build',
+      'vault',
+      '--creator',
+      TEST_CREATOR,
+      '--backing-coin',
+      'BADGE',
+      '--symbol',
+      'vBADGE',
+      '--name',
+      'QA Vault',
+      '--image',
+      'https://bitbadges.io/favicon.ico',
+      '--description',
+      'QA'
+    ]);
+    expect(built.status).toBe(0);
+    const buildEnvelope = JSON.parse(built.stdout);
+    expect(buildEnvelope.ok).toBe(true);
+    expect(buildEnvelope.data.value.invariants.noForcefulPostMintTransfers).toBe(true);
+
+    const checked = runCli(['check', '-'], JSON.stringify(buildEnvelope.data));
+    expect(checked.status).toBe(0);
+    const checkEnvelope = JSON.parse(checked.stdout);
+    expect(checkEnvelope.ok).toBe(true);
+    expect(checkEnvelope.data.validate.valid).toBe(true);
+    expect(checkEnvelope.data.review.summary.critical).toBe(0);
+  });
+
+  it('bb build vault --emergency-recovery leaves noForcefulPostMintTransfers false so emergency migration does not mismatch', () => {
+    const built = runCli([
+      'build',
+      'vault',
+      '--creator',
+      TEST_CREATOR,
+      '--backing-coin',
+      'BADGE',
+      '--symbol',
+      'vBADGE',
+      '--emergency-recovery',
+      TEST_CREATOR,
+      '--name',
+      'QA Recovery Vault',
+      '--image',
+      'https://bitbadges.io/favicon.ico',
+      '--description',
+      'QA'
+    ]);
+    expect(built.status).toBe(0);
+    const buildEnvelope = JSON.parse(built.stdout);
+    expect(buildEnvelope.ok).toBe(true);
+    expect(buildEnvelope.data.value.invariants.noForcefulPostMintTransfers).toBe(false);
+
+    const checked = runCli(['check', '--depth', 'review', '-'], JSON.stringify(buildEnvelope.data));
+    const checkEnvelope = JSON.parse(checked.stdout);
+    const review = checkEnvelope.ok ? checkEnvelope.data : checkEnvelope.error?.meta?.review;
+    const codes = (review?.findings ?? []).map((f: any) => f.code);
+    expect(codes).not.toContain('review.ux.forceful_override_mismatch');
+    expect(codes).not.toContain('review.ux.forceful_transfers_not_locked');
+  });
+});
+
+describe('bb dev tools call build_address_list requires creator/manager (BB-454)', () => {
+  it('fails fast when neither creator nor manager is provided', () => {
+    const built = runCli([
+      'dev',
+      'tools',
+      'call',
+      'build_address_list',
+      '--args',
+      JSON.stringify({ uri: 'https://bitbadges.io/favicon.ico' })
+    ]);
+    expect(built.status).not.toBe(0);
+    const combined = `${built.stdout}\n${built.stderr}`;
+    expect(combined).toMatch(/creator|manager/i);
+    expect(combined).toMatch(/initiatedByListId/i);
+  });
+
+  it('passes bb check --depth structural when creator is provided', () => {
+    const built = runCli([
+      'dev',
+      'tools',
+      'call',
+      'build_address_list',
+      '--args',
+      JSON.stringify({ uri: 'https://bitbadges.io/favicon.ico', creator: TEST_CREATOR })
+    ]);
+    expect(built.status).toBe(0);
+    const buildEnvelope = JSON.parse(built.stdout);
+    expect(buildEnvelope.ok).toBe(true);
+    expect(buildEnvelope.data.value.creator).toBe(TEST_CREATOR);
+    for (const approval of buildEnvelope.data.value.collectionApprovals) {
+      expect(approval.initiatedByListId).toBe(TEST_CREATOR);
+    }
+
+    const checked = runCli(['check', '--depth', 'structural', '-'], JSON.stringify(buildEnvelope.data));
+    expect(checked.status).toBe(0);
+    const checkEnvelope = JSON.parse(checked.stdout);
+    expect(checkEnvelope.ok).toBe(true);
+    expect(checkEnvelope.data.valid).toBe(true);
+  });
+});

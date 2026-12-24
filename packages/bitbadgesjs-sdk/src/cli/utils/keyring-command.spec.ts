@@ -160,7 +160,7 @@ describe('buildKeyringCommand', () => {
       gasAdjustment: '1.3',
       msgFilePath: tmpPath()
     });
-    expect(result.commandLine).toContain('--chain-id bitbadges-2');
+    expect(result.commandLine).toContain('--chain-id bitbadges-testnet-1');
     expect(result.commandLine).toContain('--node https://rpc-testnet.bitbadges.io:443');
   });
 
