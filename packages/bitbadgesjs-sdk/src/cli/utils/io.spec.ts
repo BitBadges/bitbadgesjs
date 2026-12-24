@@ -108,16 +108,9 @@ describe('getApiUrl', () => {
     expect(getApiUrl({ local: true })).toBe('http://localhost:3001');
   });
 
-  it('--testnet returns the testnet URL', () => {
-    // Testnet is gated by assertNetworkAvailable; override for the test.
-    const prior = process.env.BITBADGES_TESTNET_OFFLINE;
-    process.env.BITBADGES_TESTNET_OFFLINE = 'false';
-    try {
-      expect(getApiUrl({ testnet: true })).toBe('https://api-testnet.bitbadges.io');
-    } finally {
-      if (prior === undefined) delete process.env.BITBADGES_TESTNET_OFFLINE;
-      else process.env.BITBADGES_TESTNET_OFFLINE = prior;
-    }
+  it('--testnet returns the testnet URL without needing BITBADGES_TESTNET_OFFLINE override', () => {
+    delete process.env.BITBADGES_TESTNET_OFFLINE;
+    expect(getApiUrl({ testnet: true })).toBe('https://api-testnet.bitbadges.io');
   });
 
   it('default mainnet URL', () => {

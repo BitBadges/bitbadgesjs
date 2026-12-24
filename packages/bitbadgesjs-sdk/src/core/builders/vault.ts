@@ -160,7 +160,11 @@ export function buildVault(params: VaultParams): any {
 
   const invariants = {
     ...ibcBackedInvariants(coin.denom),
-    disablePoolCreation: true
+    disablePoolCreation: true,
+    // Match smart-token: lock forceful post-mint transfers by default so
+    // `bb check` passes out of the box. When `--emergency-recovery` adds a
+    // non-mint override approval, leave this false so the chain accepts it.
+    noForcefulPostMintTransfers: !params.emergencyRecovery
   };
 
   // Derive the denom from the (sanitized) symbol — chain enforces

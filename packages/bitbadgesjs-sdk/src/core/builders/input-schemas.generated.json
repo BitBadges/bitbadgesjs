@@ -23,7 +23,7 @@
         },
         "creator": {
           "type": "string",
-          "description": "Creator address — used as the default manager when `manager` isn't\n    specified. The CLI passes this through from `--creator`. If neither\n    `manager` nor `creator` is provided, the builder leaves the field\n    empty and the CLI emit()'s defensive pass will fill it in from the\n    post-build `creator` it sets on the message itself."
+          "description": "Creator address — used as the default manager when `manager` isn't\n    specified. The CLI passes this through from `--creator`. At least one\n    of `manager` or `creator` is required so `initiatedByListId` is never\n    emitted empty on the manager-add / manager-remove approvals."
         }
       },
       "required": []
