@@ -118,15 +118,11 @@ export const NETWORK_CONFIGS: Record<NetworkMode, NetworkConfig> = {
     evmRpcUrl: 'https://evm-rpc.bitbadges.io'
   },
   testnet: {
-    // NOTE: Testnet is temporarily offline as of 2026-04-25 to reduce hosting
-    // costs. URL fields are intentionally preserved so the network can be
-    // revived by flipping `disabled` back to false. See `assertNetworkAvailable`.
     apiUrl: 'https://api-testnet.bitbadges.io',
     nodeUrl: 'https://lcd-testnet.bitbadges.io',
-    cosmosChainId: 'bitbadges-2',
+    cosmosChainId: 'bitbadges-testnet-1',
     evmChainId: 50025,
-    evmRpcUrl: 'https://evm-rpc-testnet.bitbadges.io',
-    disabled: true
+    evmRpcUrl: 'https://evm-rpc-testnet.bitbadges.io'
   },
   local: {
     apiUrl: 'http://localhost:3001',

@@ -193,8 +193,14 @@ const wrapExternalTxContext = (context: TxContext): LegacyTxContext | null => {
   let cosmosChainId = context.testnet ? TESTNET_CHAIN_DETAILS.cosmosChainId : MAINNET_CHAIN_DETAILS.cosmosChainId;
   let chainId = context.testnet ? TESTNET_CHAIN_DETAILS.chainId : MAINNET_CHAIN_DETAILS.chainId;
   if (context.chainIdOverride) {
-    chainId = Number(context.chainIdOverride.split('-')[1]);
     cosmosChainId = context.chainIdOverride;
+    if (context.chainIdOverride === MAINNET_CHAIN_DETAILS.cosmosChainId) {
+      chainId = MAINNET_CHAIN_DETAILS.chainId;
+    } else if (context.chainIdOverride === TESTNET_CHAIN_DETAILS.cosmosChainId) {
+      chainId = TESTNET_CHAIN_DETAILS.chainId;
+    } else {
+      chainId = Number(context.chainIdOverride.split('-')[1]);
+    }
   }
 
   // Normalize once at this boundary. toUint64 rejects unsafe/non-integer

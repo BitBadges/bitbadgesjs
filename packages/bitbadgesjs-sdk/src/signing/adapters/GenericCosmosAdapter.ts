@@ -272,7 +272,7 @@ export class GenericCosmosAdapter extends BaseWalletAdapter implements WalletAda
    *
    * @example
    * ```typescript
-   * const adapter = await GenericCosmosAdapter.fromMnemonic('word1 word2 ...', 'bitbadges-2');
+   * const adapter = await GenericCosmosAdapter.fromMnemonic('word1 word2 ...', 'bitbadges-testnet-1');
    * const client = new BitBadgesSigningClient({ adapter, network: 'testnet' });
    * ```
    */

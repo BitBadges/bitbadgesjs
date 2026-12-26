@@ -18,7 +18,7 @@ import type { EIP712TypedData } from './types.js';
 export interface BuildEIP712Args {
   /** Proto messages (raw bufbuild Message instances or pre-wrapped MessageGenerated). */
   messages: any[];
-  /** Cosmos chain-id string, e.g. "bitbadges-1" or "bitbadges-2". */
+  /** Cosmos chain-id string, e.g. "bitbadges-1" or "bitbadges-testnet-1". */
   cosmosChainId: string;
   /** EIP-155 numeric chain id (50024 mainnet, 50025 testnet, 90123 local). */
   eip155ChainId: number;

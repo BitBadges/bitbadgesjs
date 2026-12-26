@@ -5,7 +5,7 @@
  */
 export const TESTNET_CHAIN_DETAILS = {
   chainId: 2,
-  cosmosChainId: 'bitbadges-2'
+  cosmosChainId: 'bitbadges-testnet-1'
 };
 
 /**
@@ -99,7 +99,7 @@ export const BitBadgesKeplrSuggestMainnetChainInfo = {
  */
 export const BitBadgesKeplrSuggestTestnetChainInfo = {
   ...BitBadgesKeplrSuggestMainnetChainInfo,
-  chainId: 'bitbadges-2',
+  chainId: 'bitbadges-testnet-1',
   chainName: 'BitBadges Testnet',
 
   rpc: 'https://rpc-testnet.bitbadges.io',

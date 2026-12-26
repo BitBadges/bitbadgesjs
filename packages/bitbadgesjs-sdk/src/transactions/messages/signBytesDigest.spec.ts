@@ -15,6 +15,7 @@ import { PubKey as CosmosPubKey } from '@/proto/cosmos/crypto/secp256k1/keys_pb.
 import { PubKey as EthPubKey } from '@/proto/cosmos/evm/crypto/v1/ethsecp256k1/keys_pb.js';
 import { AuthInfo, SignDoc } from '@/proto/cosmos/tx/v1beta1/tx_pb.js';
 import { createTransactionPayload, type TxContext } from './base.js';
+import { MAINNET_CHAIN_DETAILS, TESTNET_CHAIN_DETAILS } from '@/common/constants.js';
 import { serializeSignDoc } from './signDoc.js';
 import {
   COSMOS_SECP256K1_TYPE_URL,
@@ -179,5 +180,23 @@ describe('BB-337 signBytes digest matches the AuthInfo pubkey', () => {
     expect(normalizeSignerPubKeyType('ethsecp256k1')).toBe('ethsecp256k1');
     expect(normalizeSignerPubKeyType('/cosmos.evm.crypto.v1.ethsecp256k1.PubKey')).toBe('ethsecp256k1');
     expect(() => normalizeSignerPubKeyType('ed25519')).toThrow(/Unknown signer pubkey type/);
+  });
+
+  it('populates payload.eip712 with testnet EIP-155 chainId 50025n when chainIdOverride is bitbadges-testnet-1 (BB-515)', () => {
+    const testnetPayload = createTransactionPayload(
+      { ...context(), chainIdOverride: TESTNET_CHAIN_DETAILS.cosmosChainId },
+      message()
+    );
+    expect(testnetPayload.eip712).toBeDefined();
+    expect(testnetPayload.eip712!.domain.chainId).toBe(50025n);
+    expect(testnetPayload.eip712!.message.chain_id).toBe(TESTNET_CHAIN_DETAILS.cosmosChainId);
+
+    const mainnetPayload = createTransactionPayload(
+      { ...context(), chainIdOverride: MAINNET_CHAIN_DETAILS.cosmosChainId },
+      message()
+    );
+    expect(mainnetPayload.eip712).toBeDefined();
+    expect(mainnetPayload.eip712!.domain.chainId).toBe(50024n);
+    expect(mainnetPayload.eip712!.message.chain_id).toBe(MAINNET_CHAIN_DETAILS.cosmosChainId);
   });
 });

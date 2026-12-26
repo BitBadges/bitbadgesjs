@@ -59,7 +59,7 @@ const TYPE_URL_TO_SUBCOMMAND: Record<string, string> = {
 /** Per-network RPC + chain-id used as `--node` and `--chain-id`. */
 const CHAIN_BINARY_NETWORK: Record<'mainnet' | 'testnet' | 'local', { rpc: string; chainId: string }> = {
   mainnet: { rpc: 'https://rpc.bitbadges.io:443', chainId: 'bitbadges-1' },
-  testnet: { rpc: 'https://rpc-testnet.bitbadges.io:443', chainId: 'bitbadges-2' },
+  testnet: { rpc: 'https://rpc-testnet.bitbadges.io:443', chainId: 'bitbadges-testnet-1' },
   local: { rpc: 'http://localhost:26657', chainId: 'bitbadges-1' }
 };
 

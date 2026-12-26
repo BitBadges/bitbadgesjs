@@ -131,7 +131,7 @@ export async function fundPersona(
 ): Promise<DeployedTx> {
   const env = loadIntegrationEnv();
   const network = options.network ?? 'local';
-  const chainId = network === 'testnet' ? 'bitbadges-2' : 'bitbadges-1';
+  const chainId = network === 'testnet' ? 'bitbadges-testnet-1' : 'bitbadges-1';
   const nodeUrl = network === 'local' ? 'http://localhost:26657' : env.rpcUrl;
   let out: string;
   // Same sequence-mismatch retry as deployMsgViaKeyring — bank send is

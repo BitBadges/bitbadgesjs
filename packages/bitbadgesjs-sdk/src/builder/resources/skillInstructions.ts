@@ -925,9 +925,10 @@ IMPORTANT: predeterminedBalances and approvalAmounts are INCOMPATIBLE — use on
     description: 'Time-based subscription token with recurring payment approvals and auto-deletion on expiry',
     summary: `Required standards: ["Subscriptions"]
 
-- validTokenIds: MUST be exactly one token ID [{ "start": "1", "end": "1" }]
-- Subscription faucet approval requirements:
+- validTokenIds: contiguous tier range \`[{ "start": "1", "end": "<N>" }]\` (single tier: \`[{ "start": "1", "end": "1" }]\`; multi-tier via \`--tiers N\`: IDs 1 through N with one single-ID faucet approval per tier)
+- Subscription faucet approval requirements (one faucet approval per tier):
   - fromListId: "Mint"
+  - tokenIds: exactly 1 token ID per faucet approval (e.g. \`[{ "start": "1", "end": "1" }]\` for tier 1, \`[{ "start": "2", "end": "2" }]\` for tier 2)
   - overridesFromOutgoingApprovals: true
   - coinTransfers: at least 1 entry, both override flags false
   - predeterminedBalances.incrementedBalances.durationFromTimestamp: MUST be non-zero (duration in ms)
@@ -967,12 +968,13 @@ add_preset_approval({
    - Subscriptions use time-dependent ownership — this invariant MUST be false or subscriptions cannot function.
    - "invariants": { "noCustomOwnershipTimes": false, ... }
 
-3. **validTokenIds**: MUST be exactly one token ID (per tier)
-   - "validTokenIds": [{ "start": "1", "end": "1" }]
+3. **validTokenIds**: contiguous tier range, one token ID per tier
+   - Single tier: \`"validTokenIds": [{ "start": "1", "end": "1" }]\`
+   - Multi-tier (\`--tiers N\`): \`"validTokenIds": [{ "start": "1", "end": "<N>" }]\`, paired with one single-ID faucet approval per tier (\`subscription-tier-1\` through \`subscription-tier-N\`) whose combined token IDs match the contiguous valid range.
 
-4. **Subscription Faucet Approval Requirements**:
+4. **Subscription Faucet Approval Requirements (per tier)**:
    - fromListId: MUST be "Mint"
-   - tokenIds: MUST be exactly 1 token: [{ "start": "1", "end": "1" }]
+   - tokenIds: each faucet approval MUST target exactly 1 token ID (e.g. \`[{ "start": "1", "end": "1" }]\` for tier 1)
    - coinTransfers: MUST have at least 1 entry, NO override flags (both false)
    - predeterminedBalances.incrementedBalances:
      - durationFromTimestamp: MUST be non-zero (subscription duration in milliseconds)
@@ -1038,7 +1040,7 @@ add_preset_approval({
 
 ### Subscription-Specific Gotchas
 
-- MUST have exactly 1 token ID (not multiple)
+- Each faucet approval MUST target exactly 1 token ID; for multi-tier subscriptions, set \`validTokenIds\` to a contiguous range \`1..N\` and create one single-ID faucet approval per tier (\`subscription-tier-1\` .. \`subscription-tier-N\`)
 - coinTransfers override flags MUST be false (not true)
 - durationFromTimestamp MUST be non-zero
 - allowOverrideTimestamp MUST be true
@@ -1049,7 +1051,7 @@ add_preset_approval({
 - DON'T set recurringOwnershipTimes to non-zero values — it is mutually exclusive with durationFromTimestamp. Keep all fields as "0".
 - DON'T forget durationFromTimestamp must be non-zero — this is the subscription duration in milliseconds (e.g. "2592000000" for 30 days).
 - DON'T forget allowOverrideTimestamp: true — subscriptions need this so each mint gets its own start timestamp.
-- DON'T use multiple token IDs — subscriptions must use exactly one token ID [{ "start": "1", "end": "1" }].
+- DON'T span multiple token IDs inside a single faucet approval: each faucet approval must target exactly one token ID (e.g. \`[{ "start": "1", "end": "1" }]\`). For multi-tier subscriptions, use a contiguous \`validTokenIds\` range \`[{ "start": "1", "end": "<N>" }]\` with one single-ID faucet approval per tier.
 - DON'T set coinTransfers override flags to true — for standard subscription payments, both overrideFromWithApproverAddress and overrideToWithInitiator must be false.
 - DON'T set noCustomOwnershipTimes: true in invariants — subscriptions require noCustomOwnershipTimes: false (or omit the invariant) because each subscription period mints a new ownershipTime window.`
   },
@@ -1727,7 +1729,7 @@ PHASE 3 — WITHDRAWAL: Winners unback tokens to receive ICS20 coins
 2. **Release approvals (payment paths)** — control how funds move. Gate with:
    - Simple sign-off: initiatedByListId = poster address
    - Verifier-gated: votingChallenges with quorum threshold
-   - mustOwnBadges: require deposit verification or credentials
+   - mustOwnTokens: require deposit verification or credentials
    - approvalAmounts: cap how much each approval can move
 
 3. **Timeout approvals (fallbacks)** — use transferTimes to gate when fallbacks activate
@@ -1797,7 +1799,7 @@ The primitives (mustOwnTokens, transferTimes, votingChallenges, amount caps, bal
 - DON'T make verifier fee conditional on outcome — use flat fee with two vote-gated fee approvals for neutral incentives.
 - DON'T forget to lock ALL permissions for escrow — any unlocked permission lets someone change the rules.
 - Approval trackers include approvalId in their identity. Reusing amountTrackerId across different approvals does NOT share a counter; use one approval for a shared cap or a separately enforced state-token mechanism.
-- DON'T forget mustOwnBadges for deposit verification — this is how you on-chain gate releases on deposits.`
+- DON'T forget mustOwnTokens for deposit verification — this is how you on-chain gate releases on deposits.`
   },
   {
     id: 'tradable',
@@ -3207,11 +3209,13 @@ add_preset_approval({ presetId: "crowdfund.refund",           params: { denom, d
 - Mint-to-winner: seller mints NFT directly to winning bidder during accept window (bidDeadline → bidDeadline + acceptWindow)
 - No separate mint-at-creation step — token doesn't exist until seller accepts a bid
 - Burn: anyone can burn token to burn address (permanent cleanup)
-- Bidding via user-level incoming approval intents (not collection approvals)
+- Bidding via user-level incoming approval intents (not collection approvals) placed with \`bb auctions place-bid\` (not \`bb build bid\`, which creates NFT orderbook bids)
 - Bids must have transferTimes valid through end of accept window (not just bid deadline)
 - initiatedByListId on mint-to-winner = seller address (only seller can accept)
-- maxNumTransfers = 1 on all approvals (one-shot)
+- maxNumTransfers = 1 on mint-to-winner with a non-empty \`amountTrackerId\` (chain rejects non-zero \`overallMaxNumTransfers\` without \`amountTrackerId\`)
+- mustPrioritize: true on mint-to-winner (\`bb auctions accept-bid\` / \`MsgTransferTokens\` prioritizes both \`auction-mint-to-winner\` and the bidder's incoming bid approval)
 - overridesToIncomingApprovals: false on mint-to-winner (bidder's incoming approval handles payment)
+- Reserve price is enforced by the seller declining to accept bids below it (no on-chain reserve-price field; unaccepted bids expire on their own \`transferTimes\` or are cancelled with \`bb auctions cancel-bid\`)
 - Burn approval has NO override flags — relies on defaultBalances autoApproveSelfInitiatedOutgoingTransfers + burn destination
 - noForcefulPostMintTransfers: true in invariants (permanently locks out forceful transfers post-mint)
 - After settlement, the mint-to-winner approval is auto-deleted via afterOneUse — protocol validators treat a missing mint-to-winner as a valid post-settlement state, not an error
@@ -3238,9 +3242,11 @@ A single-item auction where the seller creates a collection, bidders place inten
 
 ### Bidding Mechanism
 
-Bidders set user-level incoming approvals on their own accounts that say "I will pay X coins for token 1 from this collection." The seller then accepts the best bid by minting the token directly to the winning bidder during the accept window. The bidder's incoming approval handles the coin payment side via intent matching.
+Bidders set user-level incoming approvals on their own accounts via \`bb auctions place-bid\` (not \`bb build bid\`, which is for NFT orderbook bids and does not align to the auction accept window) declaring "I will pay X coins for token 1 from this collection." The seller then accepts the best bid with \`bb auctions accept-bid\` by minting the token directly to the winning bidder during the accept window. The bidder's incoming approval handles the coin payment side via intent matching.
 
-Bids must have transferTimes that stay valid through the END of the accept window (not just the bid deadline), so the seller can match them during the entire accept period.
+Bids must have \`transferTimes\` that stay valid through the END of the accept window (not just the bid deadline), so the seller can match them during the entire accept period. \`bb auctions place-bid\` fetches the collection and sets \`[1, acceptDeadline]\` automatically.
+
+**Reserve price:** There is no on-chain reserve-price field or automatic minimum-bid check on the collection approval (\`coinTransfers: []\`). Because only the seller (\`initiatedByListId\`) can accept a bid during the accept window, the seller enforces a reserve price by declining to accept any bid below it. Unaccepted bids expire automatically at the end of their \`transferTimes\`, or bidders can cancel early with \`bb auctions cancel-bid\`.
 
 ### Preferred path: presets (two short tool calls)
 
@@ -3260,7 +3266,7 @@ add_preset_approval({ presetId: "auction.burn", params: {} })
 
 #### 1. Mint-to-Winner (seller mints NFT directly to winning bidder during accept window)
 
-\\\`\\\`\\\`json
+\`\`\`json
 {
   "approvalId": "auction-mint-to-winner",
   "fromListId": "Mint",
@@ -3271,6 +3277,7 @@ add_preset_approval({ presetId: "auction.burn", params: {} })
   "approvalCriteria": {
     "overridesFromOutgoingApprovals": true,
     "overridesToIncomingApprovals": false,
+    "mustPrioritize": true,
     "coinTransfers": [],
     "predeterminedBalances": {
       "incrementedBalances": {
@@ -3278,13 +3285,13 @@ add_preset_approval({ presetId: "auction.burn", params: {} })
       },
       "orderCalculationMethod": { "useOverallNumTransfers": true }
     },
-    "maxNumTransfers": { "overallMaxNumTransfers": "1" },
+    "maxNumTransfers": { "overallMaxNumTransfers": "1", "amountTrackerId": "auction-mint-to-winner" },
     "autoDeletionOptions": { "afterOneUse": true, "afterOverallMaxNumTransfers": true }
   }
 }
-\\\`\\\`\\\`
+\`\`\`
 
-> **CRITICAL:** \\\`overridesToIncomingApprovals: false\\\` — the bidder's incoming approval (intent) must be checked so the coin payment side executes. \\\`transferTimes\\\` are bounded to the accept window only — the seller cannot mint before the bid deadline. \\\`toListId: "All"\\\` allows minting to any address (the winning bidder).
+> **CRITICAL:** \`overridesToIncomingApprovals: false\` — the bidder's incoming approval (intent) must be checked so the coin payment side executes. Set \`mustPrioritize: true\` so settlement (\`bb auctions accept-bid\` / \`MsgTransferTokens\`) explicitly names both \`auction-mint-to-winner\` (\`collection\` level) and the winning bidder's bid approval (\`incoming\` level) in \`prioritizedApprovals\`. Always include a non-empty \`amountTrackerId\` in \`maxNumTransfers\` — the chain rejects non-zero \`overallMaxNumTransfers\` when \`amountTrackerId\` is empty. \`transferTimes\` are bounded to the accept window only — the seller cannot mint before the bid deadline. \`toListId: "All"\` allows minting to any address (the winning bidder).
 
 #### 2. Burn (cleanup — anyone can burn the token)
 
@@ -3330,6 +3337,10 @@ add_preset_approval({ presetId: "auction.burn", params: {} })
 - DON'T worry if the mint-to-winner approval is absent after settlement — \\\`autoDeletionOptions.afterOneUse: true\\\` removes it after the first successful mint, and the protocol validator accepts that as a valid post-settlement state
 - DON'T create a separate mint-to-seller approval — the token should not exist until the seller accepts a bid
 - DON'T forget autoDeletionOptions on mint-to-winner — without afterOneUse: true, the seller could mint to multiple bidders
+- DON'T omit \`amountTrackerId\` in \`maxNumTransfers\` — the chain rejects non-zero \`overallMaxNumTransfers\` without a non-empty \`amountTrackerId\`
+- DON'T omit \`mustPrioritize: true\` on mint-to-winner or forget to prioritize both the collection approval and the bidder's incoming bid approval at settlement (\`bb auctions accept-bid\` sets both)
+- DON'T use \`bb build bid\` to place auction bids — use \`bb auctions place-bid\` so \`transferTimes\` cover the auction's \`acceptDeadline\`
+- DON'T expect an on-chain reserve-price field — the seller enforces any reserve by declining to accept bids below it (unaccepted bids expire on their own \`transferTimes\` or can be cancelled with \`bb auctions cancel-bid\`)
 - DON'T forget that bids must have transferTimes valid through the END of the accept window, not just the bid deadline`
   },
   {

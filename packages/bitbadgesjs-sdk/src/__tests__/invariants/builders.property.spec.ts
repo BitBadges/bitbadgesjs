@@ -44,8 +44,8 @@ const arbSafeUri = fc.constantFrom(
 /**
  * Builders that intentionally leave manager controls or forceful transfers open
  * by design (e.g., manager-curated address-list, manager-minted custom-2fa,
- * extensible product-catalog / quests). Every other collection builder MUST
- * produce strictly ZERO critical findings in `reviewCollection()`.
+ * extensible quests). Every other collection builder — including product-catalog
+ * and vault — MUST produce strictly ZERO critical findings in `reviewCollection()`.
  */
 const EXPECTED_DESIGN_CRITICAL_CODES: Record<string, ReadonlySet<string>> = {
   'address-list': new Set([
@@ -58,15 +58,9 @@ const EXPECTED_DESIGN_CRITICAL_CODES: Record<string, ReadonlySet<string>> = {
     'review.audit.supply.mint_approvals_can_be_modified_unlimited_supply_risk',
     'review.ux.forceful_transfers_not_locked'
   ]),
-  'product-catalog': new Set([
-    'review.ux.forceful_transfers_not_locked'
-  ]),
   quests: new Set([
     'review.audit.supply.mint_approvals_can_be_modified_unlimited_supply_risk',
     'review.audit.transferability.post_mint_transfer_approvals_can_be_modified',
-    'review.ux.forceful_transfers_not_locked'
-  ]),
-  vault: new Set([
     'review.ux.forceful_transfers_not_locked'
   ])
 };
