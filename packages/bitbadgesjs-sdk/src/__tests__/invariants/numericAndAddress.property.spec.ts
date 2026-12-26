@@ -3,7 +3,7 @@
  * and EVM (`0x`) <-> BitBadges (`bb1`) address conversions & validation.
  */
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { bech32 } from 'bech32';
 import { toChecksumAddress } from 'crypto-addr-codec';
 import { BigIntify, NumberifyIfPossible, Stringify } from '@/common/string-numbers.js';
@@ -70,8 +70,8 @@ const arbUnsignedBigInt = fc.oneof(
 const arb20Bytes = fc.uint8Array({ minLength: 20, maxLength: 20 });
 
 describe('Numeric conversion & safe math property-based invariants', () => {
-  it('BigIntify, Stringify, and NumberifyIfPossible preserve exact value across signed >2^53 and >2^64 bigints', () => {
-    fc.assert(
+  it('BigIntify, Stringify, and NumberifyIfPossible preserve exact value across signed >2^53 and >2^64 bigints', async () => {
+    await fc.assert(
       fc.property(arbSignedBigInt, (x) => {
         expect(BigIntify(x)).toBe(x);
         expect(BigIntify(x.toString())).toBe(x);
@@ -110,8 +110,8 @@ describe('Numeric conversion & safe math property-based invariants', () => {
     expect(NumberifyIfPossible(MAX_SAFE + 1n)).toBe((MAX_SAFE + 1n).toString());
   });
 
-  it('safeAdd, safeSubtract, and safeMultiply satisfy algebraic laws for bigint and string', () => {
-    fc.assert(
+  it('safeAdd, safeSubtract, and safeMultiply satisfy algebraic laws for bigint and string', async () => {
+    await fc.assert(
       fc.property(arbUnsignedBigInt, arbUnsignedBigInt, arbUnsignedBigInt, (a, b, c) => {
         // Commutativity & associativity of addition
         expect(safeAdd(a, b)).toBe(safeAdd(b, a));
@@ -163,8 +163,8 @@ describe('Numeric conversion & safe math property-based invariants', () => {
 });
 
 describe('Address converter (0x <-> bb1) property-based invariants', () => {
-  it('0x <-> bb1 conversion is an exact bijection over random 20-byte payloads', () => {
-    fc.assert(
+  it('0x <-> bb1 conversion is an exact bijection over random 20-byte payloads', async () => {
+    await fc.assert(
       fc.property(arb20Bytes, (rawBytes) => {
         const buf = Buffer.from(rawBytes);
         const ethChecksum = toChecksumAddress(buf.toString('hex'), null);
@@ -202,8 +202,8 @@ describe('Address converter (0x <-> bb1) property-based invariants', () => {
     );
   });
 
-  it('rejects EIP-55 mixed-case corrupted checksums on 0x addresses', () => {
-    fc.assert(
+  it('rejects EIP-55 mixed-case corrupted checksums on 0x addresses', async () => {
+    await fc.assert(
       fc.property(arb20Bytes, (rawBytes) => {
         const ethChecksum = toChecksumAddress(Buffer.from(rawBytes).toString('hex'), null);
         const body = ethChecksum.slice(2);
@@ -238,10 +238,10 @@ describe('Address converter (0x <-> bb1) property-based invariants', () => {
     );
   });
 
-  it('rejects corrupted bech32 checksums on bb1 addresses', () => {
+  it('rejects corrupted bech32 checksums on bb1 addresses', async () => {
     const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 
-    fc.assert(
+    await fc.assert(
       fc.property(arb20Bytes, fc.integer({ min: 3, max: 39 }), (rawBytes, pos) => {
         const bb = bech32.encode('bb', bech32.toWords(Buffer.from(rawBytes)));
         const idx = pos % (bb.length - 3) + 3; // after "bb1"

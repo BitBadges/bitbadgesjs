@@ -7,7 +7,7 @@
  * including amounts well above `Number.MAX_SAFE_INTEGER` (2^53 - 1).
  */
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   Balance,
   BalanceArray,
@@ -213,8 +213,8 @@ const arbOp: fc.Arbitrary<Op> = fc.oneof(
 
 function registerBalanceSuite<T extends NumberType>(name: string, convert: (n: NumberType) => T): void {
   describe(`representation: ${name}`, () => {
-    it('arbitrary operation sequences match exact 2D (tokenId, time) -> bigint reference model', () => {
-      fc.assert(
+    it('arbitrary operation sequences match exact 2D (tokenId, time) -> bigint reference model', async () => {
+      await fc.assert(
         fc.property(fc.array(arbOp, { minLength: 1, maxLength: 12 }), (ops) => {
           let state: BalanceArray<T> = BalanceArray.From<T>([]);
           let model: GridModel = new Map();
@@ -302,8 +302,8 @@ function registerBalanceSuite<T extends NumberType>(name: string, convert: (n: N
       );
     });
 
-    it('areBalancesEqual matches exact 2D model equivalence regardless of decomposition', () => {
-      fc.assert(
+    it('areBalancesEqual matches exact 2D model equivalence regardless of decomposition', async () => {
+      await fc.assert(
         fc.property(arbBalanceSpecList, arbBalanceSpecList, (rawA, rawB) => {
           const sdkA = toSdkBalances(rawA, convert);
           const sdkB = toSdkBalances(rawB, convert);
@@ -322,8 +322,8 @@ function registerBalanceSuite<T extends NumberType>(name: string, convert: (n: N
       );
     });
 
-    it('doBalancesExceedThreshold and addBalancesAndCheckIfExceedsThreshold match exact 2D reference model', () => {
-      fc.assert(
+    it('doBalancesExceedThreshold and addBalancesAndCheckIfExceedsThreshold match exact 2D reference model', async () => {
+      await fc.assert(
         fc.property(arbBalanceSpecList, arbBalanceSpecList, arbBalanceSpecList, (rawCurr, rawAdd, rawThresh) => {
           const curr = BalanceArray.From(sortAndMergeBalances(toSdkBalances(rawCurr, convert)));
           const toAdd = toSdkBalances(rawAdd, convert);

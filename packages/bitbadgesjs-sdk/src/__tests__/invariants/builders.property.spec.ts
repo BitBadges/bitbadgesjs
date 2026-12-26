@@ -11,7 +11,7 @@
  *   5. All `approvalId`s are unique non-empty strings
  */
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { bech32 } from 'bech32';
 import * as builders from '@/core/builders/index.js';
 import { listStandardBuilders } from '@/core/builders/input-schemas.js';
@@ -381,13 +381,13 @@ describe('Standard Builders & PaymentRequestV2 property-based invariants', () =>
   });
 
   for (const entry of catalog) {
-    it(`builder "${entry.id}" (${entry.builder}) satisfies compliance, review, range, approvalId, and proto invariants`, () => {
+    it(`builder "${entry.id}" (${entry.builder}) satisfies compliance, review, range, approvalId, and proto invariants`, async () => {
       const fn = builders[entry.builder as keyof typeof builders] as (params: any) => any;
       expect(typeof fn).toBe('function');
       const arb = BUILDER_PARAM_ARBITRARIES[entry.id];
       expect(arb).toBeDefined();
 
-      fc.assert(
+      await fc.assert(
         fc.property(arb, (params) => {
           const msg = fn(params);
           if (isCollectionMsg(msg)) {
@@ -401,8 +401,8 @@ describe('Standard Builders & PaymentRequestV2 property-based invariants', () =>
     });
   }
 
-  it('buildPaymentRequestV2 satisfies validator, compliance, review, range, approvalId, and proto invariants', () => {
-    fc.assert(
+  it('buildPaymentRequestV2 satisfies validator, compliance, review, range, approvalId, and proto invariants', async () => {
+    await fc.assert(
       fc.property(arbPaymentRequestV2Params, (params) => {
         const msg = buildPaymentRequestV2(params);
         const v2Check = validatePaymentRequestV2Collection(msg.value);

@@ -1,5 +1,12 @@
 {
   "extends": "./tsconfig-esm.build.json",
+  "compilerOptions": {
+    "baseUrl": "src",
+    "paths": {
+      "@/*": ["*"],
+      "fast-check": ["../node_modules/fast-check/lib/fast-check.d.ts"]
+    }
+  },
   "exclude": ["node_modules", "dist", "docs", "./dist", "scripts", "examples/spendable-credit-provider"],
   "include": ["src", "**/*.test.ts", "**/*.spec.ts"]
 }
