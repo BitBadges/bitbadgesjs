@@ -6,7 +6,7 @@
  * uint64 boundary values (`0n`, `1n`, `Number.MAX_SAFE_INTEGER`, `GO_MAX_UINT_64`).
  */
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { UintRange, UintRangeArray } from '@/core/uintRanges.js';
 import { GO_MAX_UINT_64 } from '@/common/math.js';
 import { BigIntify, Numberify, Stringify, type NumberType } from '@/common/string-numbers.js';
@@ -104,8 +104,8 @@ describe('UintRange & UintRangeArray property-based invariants', () => {
     const toSdk = (ranges: BigRange[]) =>
       UintRangeArray.From(ranges.map((r) => ({ start: convert(r.start), end: convert(r.end) })));
 
-    it('sortAndMerge is idempotent, sorted, disjoint, non-adjacent, and matches reference model', () => {
-      fc.assert(
+    it('sortAndMerge is idempotent, sorted, disjoint, non-adjacent, and matches reference model', async () => {
+      await fc.assert(
         fc.property(arbList, (raw) => {
           const expected = refNormalize(raw);
           const once = toSdk(raw).sortAndMerge();
@@ -124,8 +124,8 @@ describe('UintRange & UintRangeArray property-based invariants', () => {
       );
     });
 
-    it('sortAndMerge preserves exact point membership across boundary probes', () => {
-      fc.assert(
+    it('sortAndMerge preserves exact point membership across boundary probes', async () => {
+      await fc.assert(
         fc.property(arbSmallRangeList, (raw) => {
           const merged = toSdk(raw).sortAndMerge();
           for (let x = 0n; x <= 82n; x++) {
@@ -137,7 +137,7 @@ describe('UintRange & UintRangeArray property-based invariants', () => {
       );
     });
 
-    it('invert satisfies complement involution, disjointness, and exact bounds cover', () => {
+    it('invert satisfies complement involution, disjointness, and exact bounds cover', async () => {
       const arbBoundsAndSet = fc
         .tuple(arbBigRange(0n, maxBound === GO_MAX_UINT_64 ? GO_MAX_UINT_64 : maxBound), arbList)
         .map(([bounds, raw]) => {
@@ -151,7 +151,7 @@ describe('UintRange & UintRangeArray property-based invariants', () => {
           return { bounds, inside };
         });
 
-      fc.assert(
+      await fc.assert(
         fc.property(arbBoundsAndSet, ({ bounds, inside }) => {
           const sdkBounds = new UintRange({ start: convert(bounds.start), end: convert(bounds.end) });
           const a = toSdk(inside);
@@ -177,8 +177,8 @@ describe('UintRange & UintRangeArray property-based invariants', () => {
       );
     });
 
-    it('getOverlapDetails satisfies partition law, intersection symmetry, and equivalence to getOverlaps/remove', () => {
-      fc.assert(
+    it('getOverlapDetails satisfies partition law, intersection symmetry, and equivalence to getOverlaps/remove', async () => {
+      await fc.assert(
         fc.property(arbList, arbList, (rawA, rawB) => {
           const a = toSdk(rawA);
           const b = toSdk(rawB);
@@ -215,8 +215,8 @@ describe('UintRange & UintRangeArray property-based invariants', () => {
       );
     });
 
-    it('search / searchIndex / searchIfExists match linear scan on sorted-merged ranges', () => {
-      fc.assert(
+    it('search / searchIndex / searchIfExists match linear scan on sorted-merged ranges', async () => {
+      await fc.assert(
         fc.property(arbList, (raw) => {
           const arr = toSdk(raw);
           const normalized = arr.clone().sortAndMerge();
@@ -250,8 +250,8 @@ describe('UintRange & UintRangeArray property-based invariants', () => {
   });
 
   describe('lossless proto & JSON round-trips up to GO_MAX_UINT_64', () => {
-    it('round-trips arbitrary uint64 ranges losslessly through toProto/fromProto and toJson/fromJson', () => {
-      fc.assert(
+    it('round-trips arbitrary uint64 ranges losslessly through toProto/fromProto and toJson/fromJson', async () => {
+      await fc.assert(
         fc.property(arbUint64Range, (r) => {
           const orig = new UintRange<bigint>({ start: r.start, end: r.end });
 
