@@ -3,6 +3,7 @@ import fs from 'fs';
 import { toolRegistry, callTool } from '../../builder/tools/registry.js';
 import { loadSessionFromDisk, saveSessionToDisk } from '../../builder/session/fileStore.js';
 import { bbError, BBErrorCode } from '../utils/envelope.js';
+import { normalizeApiRootUrl } from '../utils/api-client.js';
 import { addUnifiedNetworkOptions } from '../utils/network-options.js';
 
 function parseArgs(argsJson: string | undefined, argsFile: string | undefined): any {
@@ -60,7 +61,7 @@ export const toolCommand = new Command('tool')
       // set it for the lifetime of this CLI invocation. Explicit --url wins,
       // then --local, then --testnet, then whatever env is already set.
       if (opts.url) {
-        process.env.BITBADGES_API_URL = opts.url;
+        process.env.BITBADGES_API_URL = normalizeApiRootUrl(opts.url);
       } else if (opts.local) {
         process.env.BITBADGES_API_URL = 'http://localhost:3001';
       } else if (opts.testnet) {

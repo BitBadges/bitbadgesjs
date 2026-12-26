@@ -20,6 +20,7 @@ import http from 'http';
 import { AddressInfo } from 'net';
 import crypto from 'crypto';
 import { bbError, BBErrorCode } from '../utils/envelope.js';
+import { normalizeApiBaseUrl } from '../utils/api-client.js';
 import { parseBrowserTxRequest, parseBrowserTxResult } from '../../core/browser-signing.js';
 
 export type BridgeMode = 'login' | 'msg' | 'tx';
@@ -178,15 +179,6 @@ function base64UrlEncodeJson(obj: unknown): string {
   return Buffer.from(json, 'utf8').toString('base64url');
 }
 
-function normalizeIndexerBase(baseUrl: string): string {
-  // Some callers pass the indexer root (`http://localhost:3001`) and others
-  // pass it with the `/api/v0` suffix already attached. Normalize so the
-  // bridge always hits `<root>/api/v0/sign/payload` regardless of which
-  // shape the caller supplied.
-  const trimmed = baseUrl.replace(/\/$/, '');
-  return /\/api\/v\d+$/.test(trimmed) ? trimmed : `${trimmed}/api/v0`;
-}
-
 async function uploadPayload(baseUrl: string, apiKey: string | undefined, payload: BridgePayload, deadline: number): Promise<string> {
   if (!apiKey) {
     throw bbError(
@@ -194,7 +186,7 @@ async function uploadPayload(baseUrl: string, apiKey: string | undefined, payloa
       'Cannot upload large sign payload: no API key. Pass --api-key, or run `bb settings set apiKey <key>`.'
     );
   }
-  const url = `${normalizeIndexerBase(baseUrl)}/sign/payload`;
+  const url = `${normalizeApiBaseUrl(baseUrl)}/sign/payload`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(1, deadline - Date.now()));
   try {

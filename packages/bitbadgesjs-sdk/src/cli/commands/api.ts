@@ -222,13 +222,19 @@ function buildRouteCommand(route: ApiRoute): Command {
     }
 
     try {
-      const network: 'mainnet' | 'testnet' | 'local' | undefined = opts.testnet
-        ? 'testnet'
-        : opts.local
-          ? 'local'
-          : undefined;
+      const network: 'mainnet' | 'testnet' | 'local' | undefined = opts.network
+        ? opts.network
+        : opts.testnet
+          ? 'testnet'
+          : opts.local
+            ? 'local'
+            : opts.mainnet
+              ? 'mainnet'
+              : undefined;
       const apiKey = resolveApiKey(opts.apiKey, network);
       const baseUrl = resolveBaseUrl({
+        network: opts.network,
+        mainnet: opts.mainnet,
         testnet: opts.testnet,
         local: opts.local,
         baseUrl: opts.url,

@@ -1,5 +1,6 @@
 import type { CustomType } from '@/common/base.js';
 import { CustomTypeClass } from '@/common/base.js';
+import { normalizeApiRootUrl } from '@/common/apiUrl.js';
 import { attachScopedApiKey, redactErrorHeaders } from '@/common/axiosApiKey.js';
 import { BigIntify } from '@/common/string-numbers.js';
 import type { NumberType } from '@/common/string-numbers.js';
@@ -137,7 +138,8 @@ export class BaseBitBadgesApi<T extends NumberType = bigint> {
     const envApiKey = typeof process !== 'undefined' ? process.env?.BITBADGES_API_KEY : undefined;
     const envApiUrl = typeof process !== 'undefined' ? process.env?.BITBADGES_API_URL : undefined;
 
-    this.BACKEND_URL = details.apiUrl || envApiUrl || 'https://api.bitbadges.io';
+    const rawApiUrl = details.apiUrl || envApiUrl || 'https://api.bitbadges.io';
+    this.BACKEND_URL = normalizeApiRootUrl(rawApiUrl);
     this.ConvertFunction = (details.convertFunction ?? BigIntify) as (num: NumberType) => T;
     this.apiKey = details.apiKey || envApiKey;
     this.appendedHeaders = details.appendedHeaders || {};

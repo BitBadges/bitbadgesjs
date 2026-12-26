@@ -28,6 +28,7 @@
 
 import { Command } from 'commander';
 import { addNetworkOptions, getApiUrl, getApiKeyForNetwork, resolveNetwork } from '../utils/io.js';
+import { normalizeApiBaseUrl } from '../utils/api-client.js';
 import { NETWORK_CONFIGS } from '../../signing/types.js';
 import { convertToBitBadgesAddress, convertToEthAddress, cosmosAddressFromPublicKey } from '../../address-converter/converter.js';
 import { emit, emitError } from '../utils/envelope.js';
@@ -42,11 +43,6 @@ import { emit, emitError } from '../utils/envelope.js';
 const PUBKEY_DERIVATION_MESSAGE =
   'BitBadges public key derivation. This signature is used only to derive your public key for offline signing. No transaction is being created or authorized, no session is being granted, and this signature has no validity outside this CLI flow.';
 
-function normalizeIndexerBase(baseUrl: string): string {
-  const trimmed = baseUrl.replace(/\/$/, '');
-  return /\/api\/v\d+$/.test(trimmed) ? trimmed : `${trimmed}/api/v0`;
-}
-
 interface LookupResult {
   found?: string;
   /** True when the source replied "no pubkey on file"; false when the source is unreachable. */
@@ -58,7 +54,7 @@ async function lookupViaIndexer(baseUrl: string, apiKey: string | undefined, add
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) headers['x-api-key'] = apiKey;
   try {
-    const res = await fetch(`${normalizeIndexerBase(baseUrl)}/users`, {
+    const res = await fetch(`${normalizeApiBaseUrl(baseUrl)}/users`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ accountsToFetch: [{ address }] }),

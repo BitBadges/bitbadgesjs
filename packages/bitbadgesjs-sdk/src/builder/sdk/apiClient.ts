@@ -4,6 +4,7 @@
  */
 
 import { getConfigApiKey } from '../../cli/utils/config.js';
+import { normalizeApiRootUrl } from '../../common/apiUrl.js';
 
 export interface ApiClientConfig {
   apiKey?: string;
@@ -46,7 +47,7 @@ export function getApiKey(): string | undefined {
  */
 export function getApiUrl(testnet: boolean = false): string {
   const envUrl = process.env.BITBADGES_API_URL;
-  if (envUrl) return envUrl;
+  if (envUrl) return normalizeApiRootUrl(envUrl);
   const base = 'https://api.bitbadges.io';
   return testnet ? `${base}/testnet` : base;
 }
@@ -78,7 +79,7 @@ export async function apiRequest<T>(
   config: ApiClientConfig = {}
 ): Promise<ApiResponse<T>> {
   const apiKey = config.apiKey || getApiKey();
-  const apiUrl = config.apiUrl || getApiUrl(config.testnet);
+  const apiUrl = normalizeApiRootUrl(config.apiUrl || getApiUrl(config.testnet));
 
   if (!apiKey && !isLocalApiUrl(apiUrl)) {
     return {

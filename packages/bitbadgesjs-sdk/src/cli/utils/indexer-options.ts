@@ -36,6 +36,8 @@ import { emit, emitError } from './envelope.js';
 import { addUnifiedNetworkOptions } from './network-options.js';
 
 export interface IndexerNetworkFlags {
+  network?: 'mainnet' | 'testnet' | 'local';
+  mainnet?: boolean;
   testnet?: boolean;
   local?: boolean;
   url?: string;
@@ -115,6 +117,7 @@ export function emitIndexerError(err: unknown, exitCode = 1): never {
  * flags. Mirrors the pattern every command file inlined.
  */
 export function resolveIndexerNetwork(opts: IndexerNetworkFlags): 'mainnet' | 'testnet' | 'local' {
+  if (opts.network) return opts.network;
   if (opts.testnet) return 'testnet';
   if (opts.local) return 'local';
   return 'mainnet';
@@ -134,6 +137,12 @@ export async function callIndexer(
 ): Promise<any> {
   const network = resolveIndexerNetwork(opts);
   const apiKey = resolveApiKey(opts.apiKey, network);
-  const baseUrl = resolveBaseUrl({ testnet: opts.testnet, local: opts.local, baseUrl: opts.url });
+  const baseUrl = resolveBaseUrl({
+    network: opts.network,
+    mainnet: opts.mainnet,
+    testnet: opts.testnet,
+    local: opts.local,
+    baseUrl: opts.url,
+  });
   return apiRequest({ method, path, body, apiKey, baseUrl });
 }

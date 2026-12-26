@@ -29,6 +29,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 
 import { addNetworkOptions, getApiUrl, getApiKeyForNetwork, resolveNetwork } from '../utils/io.js';
+import { normalizeApiBaseUrl } from '../utils/api-client.js';
 import { NETWORK_CONFIGS, type NetworkMode } from '../../signing/types.js';
 import { type BurnerNetwork } from '../utils/burner.js';
 import { browserBroadcast, burnerBroadcast } from '../utils/deploy-options.js';
@@ -725,7 +726,11 @@ deployCommand.action(async (input: string | undefined, opts: any) => {
           process.stderr.write(
             `Waiting for indexer to surface ${target.entity} ${target.id} (timeout ${remaining}ms)...\n`
           );
-          const waited = await waitForIndexer(target, { apiUrl, apiKey, timeoutMs: remaining });
+          const waited = await waitForIndexer(target, {
+            apiUrl: normalizeApiBaseUrl(apiUrl),
+            apiKey,
+            timeoutMs: remaining
+          });
           if (waited.ok) {
             process.stderr.write(summarizeIndexerHit(waited) + '\n');
           } else {
@@ -992,7 +997,7 @@ deployCommand.action(async (input: string | undefined, opts: any) => {
           `Waiting for indexer to surface ${target.entity} ${target.id} (timeout ${waitTimeoutMsKeyring}ms)...\n`
         );
         const waited = await waitForIndexer(target, {
-          apiUrl: realApiUrl,
+          apiUrl: normalizeApiBaseUrl(realApiUrl),
           apiKey: realApiKey,
           timeoutMs: waitTimeoutMsKeyring
         });
@@ -1084,7 +1089,11 @@ deployCommand.action(async (input: string | undefined, opts: any) => {
       process.stderr.write(
         `Waiting for indexer to surface ${target.entity} ${target.id} (timeout ${waitTimeoutMs}ms)...\n`
       );
-      waited = await waitForIndexer(target, { apiUrl, apiKey, timeoutMs: waitTimeoutMs });
+      waited = await waitForIndexer(target, {
+        apiUrl: normalizeApiBaseUrl(apiUrl),
+        apiKey,
+        timeoutMs: waitTimeoutMs
+      });
       if (waited.ok) {
         process.stderr.write(summarizeIndexerHit(waited) + '\n');
       } else {

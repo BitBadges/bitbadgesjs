@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import type { Command } from 'commander';
 import { getConfigBaseUrl, getConfigApiKey } from './config.js';
+import { normalizeApiRootUrl } from './api-client.js';
 import { assertNetworkAvailable } from '../../signing/types.js';
 import { emit } from './envelope.js';
 import { addUnifiedNetworkOptions } from './network-options.js';
@@ -103,10 +104,10 @@ export function resolveNetwork(options: NetworkOptions): NetworkName {
  */
 export function getApiUrl(options: NetworkOptions): string {
   if (options.url) {
-    return options.url;
+    return normalizeApiRootUrl(options.url);
   }
   if (process.env.BITBADGES_API_URL) {
-    return process.env.BITBADGES_API_URL;
+    return normalizeApiRootUrl(process.env.BITBADGES_API_URL);
   }
   const network = resolveNetwork(options);
   // Fail fast if the resolved network is currently disabled. Override via
@@ -120,8 +121,8 @@ export function getApiUrl(options: NetworkOptions): string {
   }
   const configUrl = getConfigBaseUrl();
   if (configUrl) {
-    // Config base URL includes /api/v0 suffix; strip it for getApiUrl callers
-    return configUrl.replace(/\/api\/v0$/, '');
+    // Config base URL may include /api/v0 suffix; strip it for getApiUrl callers
+    return normalizeApiRootUrl(configUrl);
   }
   return 'https://api.bitbadges.io';
 }
