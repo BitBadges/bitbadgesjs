@@ -31,7 +31,8 @@ import {
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
-  approvalMetadata
+  approvalMetadata,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface SmartTokenParams {
@@ -52,6 +53,8 @@ export interface SmartTokenParams {
    * `force=true` in MsgTransferTokens.
    */
   allowForcefulPostMintTransfers?: boolean;
+  /** Optional creator address (bb1... or 0x...) written to value.creator. */
+  creator?: string;
 }
 
 /** Stable IDs for the deposit/withdraw approvals — matched by `extractSmartTokenDetails`. */
@@ -177,6 +180,7 @@ export function buildSmartToken(params: SmartTokenParams): any {
   });
 
   return buildMsg({
+    creator: normalizeCreatorAddress(params.creator),
     collectionApprovals,
     standards,
     invariants,

@@ -343,8 +343,8 @@ async function emit(
         const { simulateMessages } = await import('../../builder/tools/queries/simulateTransaction.js');
         const { prefetchSimulateCollections } = await import('../utils/simulateSymbols.js');
         // For transfer txs, the signer is `data.value.creator`. For
-        // collection builders, fall back to --creator.
-        const simulateCreator = isTransferTx ? data?.value?.creator : opts.creator;
+        // collection builders, prefer --creator and fall back to JSON-supplied creator.
+        const simulateCreator = isTransferTx ? data?.value?.creator : (opts.creator || data?.value?.creator);
         const result = await simulateMessages({
           messages: [data],
           creatorAddress: simulateCreator,

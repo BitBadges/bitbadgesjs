@@ -15,6 +15,7 @@ export const buildPaymentRequestV2Tool = {
       name: { type: 'string' },
       image: { type: 'string' },
       description: { type: 'string' },
+      creator: { type: 'string', description: 'Optional creator address (bb1... or 0x...) written to value.creator.' },
       obligations: {
         type: 'array',
         minItems: 1,

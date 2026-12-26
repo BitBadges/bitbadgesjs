@@ -16,7 +16,8 @@ import {
   metadataFromFlat,
   MetadataMissingError,
   approvalMetadata,
-  stableHashId
+  stableHashId,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface PredictionMarketParams {
@@ -27,6 +28,8 @@ export interface PredictionMarketParams {
   name?: string;
   description?: string;
   image?: string;
+  /** Optional creator address (bb1... or 0x...) written to value.creator. */
+  creator?: string;
 }
 
 export function buildPredictionMarket(params: PredictionMarketParams): any {
@@ -307,6 +310,7 @@ export function buildPredictionMarket(params: PredictionMarketParams): any {
   });
 
   return buildMsg({
+    creator: normalizeCreatorAddress(params.creator),
     collectionApprovals,
     validTokenIds: [{ start: '1', end: '2' }],
     standards: ['Prediction Market'],

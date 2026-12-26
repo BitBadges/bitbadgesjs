@@ -138,6 +138,10 @@
         },
         "image": {
           "type": "string"
+        },
+        "creator": {
+          "type": "string",
+          "description": "Optional creator address (bb1... or 0x...) written to value.creator."
         }
       },
       "required": [
@@ -179,6 +183,10 @@
         },
         "image": {
           "type": "string"
+        },
+        "creator": {
+          "type": "string",
+          "description": "Optional creator address (bb1... or 0x...) written to value.creator."
         }
       },
       "required": [
@@ -371,6 +379,10 @@
         "context": {
           "type": "string",
           "description": "Free-form rationale shown to the payer at approval time. Mirrors\n    Stripe Link's ≥100 char `context` requirement — agents must justify\n    the spend in human-readable terms. Used as the collection description\n    (in inline mode) or appended to the auto-generated default."
+        },
+        "creator": {
+          "type": "string",
+          "description": "Optional creator address (bb1... or 0x...) written to value.creator."
         }
       },
       "required": [
@@ -489,6 +501,10 @@
         },
         "image": {
           "type": "string"
+        },
+        "creator": {
+          "type": "string",
+          "description": "Optional creator address (bb1... or 0x...) written to value.creator."
         }
       },
       "required": [
@@ -560,6 +576,10 @@
         },
         "image": {
           "type": "string"
+        },
+        "creator": {
+          "type": "string",
+          "description": "Optional creator address (bb1... or 0x...) written to value.creator."
         }
       },
       "required": [
@@ -614,6 +634,10 @@
         },
         "image": {
           "type": "string"
+        },
+        "creator": {
+          "type": "string",
+          "description": "Optional creator address (bb1... or 0x...) written to value.creator."
         }
       },
       "required": [
@@ -658,6 +682,10 @@
         "allowForcefulPostMintTransfers": {
           "type": "boolean",
           "description": "Override the chain-level invariant. Smart Tokens default to LOCKED forceful\n    post-mint transfers (the safer default for vault-like wallets) — set this\n    to `true` only if you need a delegated approval flow that uses\n    `force=true` in MsgTransferTokens."
+        },
+        "creator": {
+          "type": "string",
+          "description": "Optional creator address (bb1... or 0x...) written to value.creator."
         }
       },
       "required": [
@@ -733,6 +761,10 @@
         },
         "image": {
           "type": "string"
+        },
+        "creator": {
+          "type": "string",
+          "description": "Optional creator address (bb1... or 0x...) written to value.creator."
         }
       },
       "required": [
@@ -807,6 +839,10 @@
         },
         "image": {
           "type": "string"
+        },
+        "creator": {
+          "type": "string",
+          "description": "Optional creator address (bb1... or 0x...) written to value.creator."
         }
       },
       "required": [
@@ -847,6 +883,10 @@
         },
         "emergencyRecovery": {
           "type": "string"
+        },
+        "creator": {
+          "type": "string",
+          "description": "Optional creator address (bb1... or 0x...) written to value.creator."
         }
       },
       "required": [

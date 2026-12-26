@@ -3,6 +3,7 @@
  * @module core/builders/shared
  */
 import { hexlify, randomBytes, sha256, toUtf8Bytes } from 'ethers';
+import { convertToBitBadgesAddress } from '../../address-converter/converter.js';
 import { MAINNET_COINS_REGISTRY, SYMBOL_INPUT_ALIASES, type CoinDetails } from '../../common/constants.js';
 import { generateAliasAddressForIBCBackedDenom } from '../aliases.js';
 
@@ -276,6 +277,26 @@ export function tokenMetadataEntry(tokenIds: { start: string; end: string }[] | 
   const display = label || (typeof tokenIds === 'string' ? `token ${tokenIds}` : 'token');
   const { uri, customData } = resolveMetadataPair(source, 'token', display);
   return { uri, customData, tokenIds: ids };
+}
+
+/**
+ * Normalize an optional creator address passed into a core builder.
+ *
+ * - Empty / undefined → `""` (preserves unsigned-template default).
+ * - `"Mint"` or `bb1...` → trimmed as-is.
+ * - Valid 42-char `0x...` EVM address → canonical `bb1...` bech32 address.
+ * - Anything else → throws a clear invalid-address error.
+ */
+export function normalizeCreatorAddress(creator?: string): string {
+  if (!creator) return '';
+  const trimmed = creator.trim();
+  if (!trimmed) return '';
+  if (trimmed === 'Mint' || trimmed.startsWith('bb1')) return trimmed;
+  if (/^0x[0-9a-fA-F]{40}$/.test(trimmed)) {
+    const converted = convertToBitBadgesAddress(trimmed);
+    if (converted) return converted;
+  }
+  throw new Error(`Invalid creator address "${creator}". Expected a valid bb1... or 0x... address.`);
 }
 
 /**

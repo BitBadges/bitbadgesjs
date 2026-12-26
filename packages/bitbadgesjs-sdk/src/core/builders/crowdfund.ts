@@ -17,7 +17,8 @@ import {
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
-  approvalMetadata
+  approvalMetadata,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface CrowdfundParams {
@@ -42,6 +43,7 @@ export interface CrowdfundParams {
 
 export function buildCrowdfund(params: CrowdfundParams): any {
   params = parseBuilderInput('crowdfund', params);
+  const creator = normalizeCreatorAddress(params.creator);
   const coin = resolveCoin(params.denom);
   const goalBase = toBaseUnits(params.goal, coin.decimals);
   const deadlineTs = durationToTimestamp(params.deadline || '30d');
@@ -52,7 +54,7 @@ export function buildCrowdfund(params: CrowdfundParams): any {
   // whose goal gate checks the wrong party. The frontend
   // CrowdfundRegistry takes `crowdfunderAddress` as a required param;
   // mirror that here. Prefer the explicit flag, then CLI --creator.
-  const crowdfunderAddr = params.crowdfunder || params.creator;
+  const crowdfunderAddr = params.crowdfunder || creator;
   if (!crowdfunderAddr) {
     throw new Error(
       'Crowdfund requires a payout address. Pass --crowdfunder <bb1...> (it otherwise inherits --creator).'
@@ -304,6 +306,7 @@ export function buildCrowdfund(params: CrowdfundParams): any {
       };
 
   return buildMsg({
+    creator,
     collectionApprovals,
     validTokenIds: [{ start: '1', end: '2' }],
     standards: ['Crowdfund'],

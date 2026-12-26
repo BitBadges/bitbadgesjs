@@ -16,13 +16,14 @@
 
 import { z } from 'zod';
 import { validateTransaction, type ValidationIssue, type ValidationResult } from '../../../core/validate.js';
+import { ensureBb1 } from '../../sdk/addressUtils.js';
 import { getTransaction as getTransactionFromSession, ensureStringNumbers } from '../../session/sessionState.js';
 
 export const validateTransactionSchema = z.object({
   transactionJson: z.string().optional().describe('The transaction JSON to validate (as a string). If omitted, the current session transaction is used.'),
   transaction: z.object({}).passthrough().optional().describe('The transaction object to validate (alternative to transactionJson). If omitted, the current session transaction is used.'),
   sessionId: z.string().optional().describe('Session ID for per-request isolation (only needed when auto-filling from session state).'),
-  creatorAddress: z.string().optional().describe('Creator bb1... address (only needed when auto-filling from session state).')
+  creatorAddress: z.string().optional().describe('Creator address (bb1... or 0x...). Used when auto-filling from session state, and backfilled into messages whose value.creator is empty/missing.')
 });
 
 export type ValidateTransactionInput = z.infer<typeof validateTransactionSchema>;
@@ -51,7 +52,7 @@ export const validateTransactionTool = {
       },
       creatorAddress: {
         type: 'string',
-        description: 'Creator address (bb1... or 0x...) (only needed when auto-filling).'
+        description: 'Creator address (bb1... or 0x...). Used when auto-filling from session state, and backfilled into messages whose value.creator is empty/missing.'
       }
     }
   }
@@ -117,6 +118,47 @@ export function handleValidateTransaction(input: ValidateTransactionInput): Vali
   const maybe = tx as Record<string, unknown>;
   if (!Array.isArray(maybe.messages) && typeof maybe.typeUrl === 'string' && maybe.value) {
     tx = { messages: [tx] };
+  }
+
+  // Honor explicit `creatorAddress` by non-mutatingly backfilling any
+  // creator-bearing message whose `value.creator` is empty/missing.
+  // Never overwrites a populated `value.creator` or a non-string value
+  // (which core validation should flag as a type error).
+  const rawCreator = typeof input.creatorAddress === 'string' ? input.creatorAddress.trim() : '';
+  if (rawCreator) {
+    let resolvedCreator = rawCreator;
+    try {
+      resolvedCreator = ensureBb1(rawCreator);
+    } catch {
+      resolvedCreator = rawCreator;
+    }
+    const txObj = tx as Record<string, unknown>;
+    if (Array.isArray(txObj.messages)) {
+      let changed = false;
+      const nextMessages = txObj.messages.map((msg) => {
+        if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return msg;
+        const m = msg as Record<string, unknown>;
+        if (!m.value || typeof m.value !== 'object' || Array.isArray(m.value)) return msg;
+        const val = m.value as Record<string, unknown>;
+        const isEmptyCreator =
+          val.creator === undefined ||
+          val.creator === null ||
+          (typeof val.creator === 'string' && val.creator.trim() === '');
+        const typeUrl = typeof m.typeUrl === 'string' ? m.typeUrl.trim() : '';
+        const isCreatorBearing =
+          Object.prototype.hasOwnProperty.call(val, 'creator') ||
+          typeUrl.startsWith('/tokenization.') ||
+          typeUrl.startsWith('tokenization.');
+        if (isEmptyCreator && isCreatorBearing) {
+          changed = true;
+          return { ...m, value: { ...val, creator: resolvedCreator } };
+        }
+        return msg;
+      });
+      if (changed) {
+        tx = { ...txObj, messages: nextMessages };
+      }
+    }
   }
 
   // Delegate to SDK

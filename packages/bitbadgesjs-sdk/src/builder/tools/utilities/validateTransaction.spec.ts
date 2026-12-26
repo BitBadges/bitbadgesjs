@@ -181,4 +181,116 @@ describe('handleValidateTransaction — input normalization', () => {
       }
     });
   });
+
+  describe('creatorAddress backfill on explicit transactions (BB-525)', () => {
+    const CREATOR = 'bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpdguex7';
+
+    it('backfills missing/empty value.creator on single-msg envelope via transactionJson', () => {
+      const envelope = {
+        typeUrl: '/tokenization.MsgCreateCollection',
+        value: {
+          creator: '',
+          standards: ['BitBadges']
+        }
+      };
+      const withoutCreator = handleValidateTransaction({ transactionJson: JSON.stringify(envelope) });
+      expect(
+        withoutCreator.issues.some((i) => i.severity === 'error' && i.path === 'messages[0].value.creator')
+      ).toBe(true);
+
+      const withCreator = handleValidateTransaction({
+        transactionJson: JSON.stringify(envelope),
+        creatorAddress: CREATOR
+      });
+      expect(
+        withCreator.issues.some((i) => i.severity === 'error' && i.path === 'messages[0].value.creator')
+      ).toBe(false);
+    });
+
+    it('backfills missing value.creator without mutating the caller transaction object', () => {
+      const tx = {
+        messages: [
+          {
+            typeUrl: '/tokenization.MsgCreateCollection',
+            value: {
+              creator: '',
+              standards: ['BitBadges']
+            }
+          }
+        ]
+      };
+      const res = handleValidateTransaction({ transaction: tx, creatorAddress: CREATOR });
+      expect(
+        res.issues.some((i) => i.severity === 'error' && i.path === 'messages[0].value.creator')
+      ).toBe(false);
+      expect(tx.messages[0].value.creator).toBe('');
+    });
+
+    it('normalizes 0x creatorAddress to canonical bb1 when backfilling', () => {
+      const envelope = {
+        typeUrl: '/tokenization.MsgCreateCollection',
+        value: {
+          standards: ['BitBadges']
+        }
+      };
+      const res = handleValidateTransaction({
+        transaction: envelope,
+        creatorAddress: '0x1111111111111111111111111111111111111111'
+      });
+      expect(res.issues.some((i) => i.path === 'messages[0].value.creator')).toBe(false);
+    });
+
+    it('does not overwrite an already-populated value.creator', () => {
+      const envelope = {
+        typeUrl: '/tokenization.MsgCreateCollection',
+        value: {
+          creator: 'not-a-valid-creator',
+          standards: ['BitBadges']
+        }
+      };
+      const res = handleValidateTransaction({
+        transaction: envelope,
+        creatorAddress: CREATOR
+      });
+      expect(
+        res.issues.some((i) => i.severity === 'error' && i.path === 'messages[0].value.creator' && i.message.includes('not-a-valid-creator'))
+      ).toBe(true);
+    });
+
+    it('surfaces invalid creatorAddress (including malformed 42-char 0x) as a validation error rather than throwing', () => {
+      const envelope = {
+        typeUrl: '/tokenization.MsgCreateCollection',
+        value: {
+          creator: '',
+          standards: ['BitBadges']
+        }
+      };
+      const res = handleValidateTransaction({
+        transaction: envelope,
+        creatorAddress: '0xZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ'
+      });
+      expect(res.valid).toBe(false);
+      expect(
+        res.issues.some((i) => i.severity === 'error' && i.path === 'messages[0].value.creator')
+      ).toBe(true);
+    });
+
+    it('does not mask a non-string value.creator type error', () => {
+      const envelope = {
+        typeUrl: '/tokenization.MsgCreateCollection',
+        value: {
+          creator: 12345 as any,
+          standards: ['BitBadges']
+        }
+      };
+      const res = handleValidateTransaction({
+        transaction: envelope,
+        creatorAddress: CREATOR
+      });
+      expect(res.valid).toBe(false);
+      expect(
+        res.issues.some((i) => i.severity === 'error' && i.path?.includes('creator'))
+      ).toBe(true);
+    });
+  });
 });

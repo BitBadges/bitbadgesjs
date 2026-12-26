@@ -10,7 +10,8 @@ import {
   mintToBurnBalances,
   zeroMaxTransfers,
   metadataFromFlat,
-  tokenMetadataEntry
+  tokenMetadataEntry,
+  normalizeCreatorAddress
 } from './builders/shared.js';
 
 const MAX_UINT64 = (1n << 64n) - 1n;
@@ -129,7 +130,14 @@ export function getPaymentRequestV2Type({ kind, obligations: terms }: PaymentReq
   return payers.size === 1 ? 'installments' : payers.size === terms.length ? 'all' : 'custom';
 }
 
-export type PaymentRequestV2Params = PaymentRequestV2Terms & { uri?: string; name?: string; image?: string; description?: string };
+export type PaymentRequestV2Params = PaymentRequestV2Terms & {
+  uri?: string;
+  name?: string;
+  image?: string;
+  description?: string;
+  /** Optional creator address (bb1... or 0x...) written to value.creator. */
+  creator?: string;
+};
 export type PaymentRequestV2Validation = { valid: boolean; errors: string[]; warnings: string[]; terms?: PaymentRequestV2Terms };
 export type PaymentRequestV2Collection = {
   collectionId?: unknown;
@@ -200,12 +208,13 @@ export function paymentRequestV2Approvals(terms: PaymentRequestV2Terms) {
 const invariants = { noCustomOwnershipTimes: true, maxSupplyPerId: '0', noForcefulPostMintTransfers: true, disablePoolCreation: true };
 
 export function buildPaymentRequestV2(params: PaymentRequestV2Params) {
-  const { uri, name, image, description, ...input } = params;
+  const { uri, name, image, description, creator, ...input } = params;
   const terms = paymentRequestV2TermsSchema.parse(input);
   const metadata = metadataFromFlat({ uri, name, image, description });
   if (!metadata) throw new Error('Payment request metadata requires uri or name, image and description');
   const validTokenIds = [{ start: '1', end: String(terms.obligations.length) }];
   return buildMsg({
+    creator: normalizeCreatorAddress(creator),
     collectionApprovals: paymentRequestV2Approvals(terms),
     standards: [terms.kind === 'invoice' ? 'PaymentRequestV2' : 'PaymentLinkV1'],
     customData: JSON.stringify({ paymentRequest: terms }),

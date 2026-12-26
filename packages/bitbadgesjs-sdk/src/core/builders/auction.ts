@@ -15,7 +15,8 @@ import {
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
-  approvalMetadata
+  approvalMetadata,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface AuctionParams {
@@ -37,9 +38,10 @@ export interface AuctionParams {
 
 export function buildAuction(params: AuctionParams): any {
   params = parseBuilderInput('auction', params);
+  const creator = normalizeCreatorAddress(params.creator);
   const bidDeadlineTs = durationToTimestamp(params.bidDeadline || '7d');
   const acceptEndTs = String(Number(bidDeadlineTs) + Number(parseDuration(params.acceptWindow || '7d')));
-  const sellerAddr = params.seller || params.creator || '';
+  const sellerAddr = params.seller || creator || '';
 
   // Mint the auction NFT (1x token 1) on settlement. The frontend
   // AuctionRegistry calls this `mintToSellerBalances`, but the actual
@@ -133,6 +135,7 @@ export function buildAuction(params: AuctionParams): any {
   }
 
   return buildMsg({
+    creator,
     collectionApprovals,
     standards: ['Auction'],
     collectionPermissions: frozenPermissions(),

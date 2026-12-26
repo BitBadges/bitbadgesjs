@@ -12,7 +12,8 @@ import {
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
-  approvalMetadata
+  approvalMetadata,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface AddressListParams {
@@ -39,7 +40,7 @@ export function buildAddressList(params: AddressListParams): any {
   // list id is uninitialized" / invalid list ID — so fail fast when
   // neither `manager` nor `creator` is provided.
   const manager = (params.manager ?? '').trim();
-  const creator = (params.creator ?? '').trim();
+  const creator = normalizeCreatorAddress(params.creator);
   const initiatedBy = manager || creator;
   if (!initiatedBy) {
     throw new Error(
@@ -103,9 +104,9 @@ export function buildAddressList(params: AddressListParams): any {
   }
 
   return buildMsg({
+    creator,
     collectionApprovals,
     standards: ['Address List'],
-    creator,
     manager,
     collectionPermissions: baselinePermissions(),
     invariants: {
