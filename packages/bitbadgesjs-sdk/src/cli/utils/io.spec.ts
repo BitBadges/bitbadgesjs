@@ -109,8 +109,14 @@ describe('getApiUrl', () => {
   });
 
   it('--testnet returns the testnet URL without needing BITBADGES_TESTNET_OFFLINE override', () => {
+    const prior = process.env.BITBADGES_TESTNET_OFFLINE;
     delete process.env.BITBADGES_TESTNET_OFFLINE;
-    expect(getApiUrl({ testnet: true })).toBe('https://api-testnet.bitbadges.io');
+    try {
+      expect(getApiUrl({ testnet: true })).toBe('https://api-testnet.bitbadges.io');
+    } finally {
+      if (prior === undefined) delete process.env.BITBADGES_TESTNET_OFFLINE;
+      else process.env.BITBADGES_TESTNET_OFFLINE = prior;
+    }
   });
 
   it('default mainnet URL', () => {

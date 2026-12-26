@@ -228,8 +228,11 @@ describe('bb build product-catalog and bb build vault pass bb check out of the b
 
     const checked = runCli(['check', '--depth', 'review', '-'], JSON.stringify(buildEnvelope.data));
     const checkEnvelope = JSON.parse(checked.stdout);
-    const review = checkEnvelope.ok ? checkEnvelope.data : checkEnvelope.error?.meta?.review;
-    const codes = (review?.findings ?? []).map((f: any) => f.code);
+    const review = checkEnvelope.ok ? checkEnvelope.data : checkEnvelope.error?.details?.review;
+    expect(review).toBeDefined();
+    expect(Array.isArray(review.findings)).toBe(true);
+    const codes = review.findings.map((f: any) => f.code);
+    expect(codes).toContain('review.ux.forceful_transfers_allowed');
     expect(codes).not.toContain('review.ux.forceful_override_mismatch');
     expect(codes).not.toContain('review.ux.forceful_transfers_not_locked');
   });

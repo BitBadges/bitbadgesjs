@@ -38,7 +38,9 @@ export function buildAddressList(params: AddressListParams): any {
   // approvals — the chain and `bb check` reject "" with "initiated by
   // list id is uninitialized" / invalid list ID — so fail fast when
   // neither `manager` nor `creator` is provided.
-  const initiatedBy = (params.manager || params.creator || '').trim();
+  const manager = (params.manager ?? '').trim();
+  const creator = (params.creator ?? '').trim();
+  const initiatedBy = manager || creator;
   if (!initiatedBy) {
     throw new Error(
       'Address List requires a manager or creator address. Pass `creator` or `manager` (--creator / --manager <bb1...>) so `initiatedByListId` is initialized on manager-add and manager-remove approvals.'
@@ -103,8 +105,8 @@ export function buildAddressList(params: AddressListParams): any {
   return buildMsg({
     collectionApprovals,
     standards: ['Address List'],
-    creator: params.creator || '',
-    manager: params.manager || '',
+    creator,
+    manager,
     collectionPermissions: baselinePermissions(),
     invariants: {
       noCustomOwnershipTimes: true,

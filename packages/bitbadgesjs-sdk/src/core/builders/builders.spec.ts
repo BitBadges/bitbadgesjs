@@ -948,10 +948,27 @@ describe('address-list builder', () => {
     }
     expect(r.creator).toBe(CREATOR);
   });
-  test('rejects calls omitting both creator and manager (BB-454)', () => {
+  test('rejects calls omitting both creator and manager or passing only whitespace (BB-454)', () => {
     expect(() =>
       buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image' })
     ).toThrow(/manager|creator/i);
+    expect(() =>
+      buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image', manager: '   ', creator: '  ' })
+    ).toThrow(/manager|creator/i);
+  });
+  test('trims manager and creator individually before falling back and forwarding to buildMsg (BB-454)', () => {
+    const built = buildAddressList({
+      name: 'My List',
+      description: 'A test list.',
+      image: 'ipfs://test-image',
+      manager: '   ',
+      creator: `  ${CREATOR}  `
+    });
+    expect(built.value.creator).toBe(CREATOR);
+    expect(built.value.manager).toBe('');
+    for (const approval of built.value.collectionApprovals) {
+      expect(approval.initiatedByListId).toBe(CREATOR);
+    }
   });
   test('deterministic — identical params produce byte-identical msg', () => {
     expect(buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image', creator: CREATOR })).toEqual(
