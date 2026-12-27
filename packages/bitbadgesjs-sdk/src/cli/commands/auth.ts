@@ -11,7 +11,7 @@
 
 import { readStringOrFile } from '../utils/message-options.js';
 import { Command } from 'commander';
-import { resolveApiKey, resolveBaseUrl } from '../utils/api-client.js';
+import { normalizeApiBaseUrl, resolveApiKey, resolveBaseUrl } from '../utils/api-client.js';
 import {
   addIndexerNetworkOptions,
   resolveIndexerNetwork,
@@ -201,7 +201,13 @@ addNetworkOptions(authCommand.command('login'))
   .option('--port <n>', 'With --browser: pin the loopback listener port (default: random). Use this for SSH-forwarded dev setups.')
   .action(async (opts) => {
     const network = resolveNetwork(opts);
-    const baseUrl = resolveBaseUrl({ testnet: opts.testnet, local: opts.local, baseUrl: opts.url });
+    const baseUrl = resolveBaseUrl({
+      network: opts.network,
+      mainnet: opts.mainnet,
+      testnet: opts.testnet,
+      local: opts.local,
+      baseUrl: opts.url,
+    });
     const apiKey = resolveApiKey(opts.apiKey, network);
     const chain = detectChain(opts.address);
 
@@ -332,7 +338,13 @@ addNetworkOptions(authCommand.command('challenge'))
   .option('--no-save-pending', 'Do not persist the challenge cookie locally (advanced).')
   .action(async (opts) => {
     const network = resolveNetwork(opts);
-    const baseUrl = resolveBaseUrl({ testnet: opts.testnet, local: opts.local, baseUrl: opts.url });
+    const baseUrl = resolveBaseUrl({
+      network: opts.network,
+      mainnet: opts.mainnet,
+      testnet: opts.testnet,
+      local: opts.local,
+      baseUrl: opts.url,
+    });
     const apiKey = resolveApiKey(opts.apiKey, network);
     const chain = detectChain(opts.address);
     const challenge = await fetchChallenge(baseUrl, apiKey, chain, opts.address);
@@ -418,7 +430,7 @@ addNetworkOptions(authCommand.command('status'))
       if (opts.check) {
         try {
           const r = await rawPost(
-            `${session.indexerUrl}/auth/status`,
+            `${normalizeApiBaseUrl(session.indexerUrl)}/auth/status`,
             { Cookie: formatCookieHeader(session) },
             {},
           );
@@ -476,7 +488,7 @@ addNetworkOptions(authCommand.command('logout'))
       let serverError: string | null = null;
       try {
         await rawPost(
-          `${session.indexerUrl}/auth/logout`,
+          `${normalizeApiBaseUrl(session.indexerUrl)}/auth/logout`,
           { Cookie: formatCookieHeader(session), 'x-api-key': resolveApiKey(undefined, network) },
           { signOutBlockin: true, signOutEmail: true },
         );

@@ -5,6 +5,11 @@
 
 import { assertNetworkAvailable } from '../../signing/types.js';
 import {
+  normalizeApiBaseUrl,
+  normalizeApiRootUrl,
+  stripTrailingSlashes,
+} from '../../common/apiUrl.js';
+import {
   Network,
   extractSetCookies,
   pickSessionCookie,
@@ -29,32 +34,44 @@ export interface ApiRequestOptions {
   cookieRef?: { network: Network; address: string };
 }
 
+export { normalizeApiBaseUrl, normalizeApiRootUrl };
+
 /**
  * Resolves the base URL for the API from flags/env/config/defaults.
  *
+ * Always returns a normalized `/api/v0`-suffixed base URL (no trailing slash)
+ * regardless of whether `--url`, `BITBADGES_API_URL`, or `config.url` was
+ * given as a bare host or already included `/api/v0`.
+ *
  * Priority:
  *  1. Explicit --url flag
- *  2. --local flag
- *  3. --testnet flag
- *  4. BITBADGES_API_URL environment variable
- *  5. Config file (network / url)
- *  6. Default production URL
+ *  2. --network / --local / --testnet / --mainnet flags
+ *  3. BITBADGES_API_URL environment variable
+ *  4. Config file (network / url)
+ *  5. Default production URL
  */
 export function resolveBaseUrl(options?: {
+  network?: 'mainnet' | 'testnet' | 'local';
+  mainnet?: boolean;
   testnet?: boolean;
   local?: boolean;
   baseUrl?: string;
 }): string {
-  if (options?.baseUrl) return options.baseUrl;
-  if (options?.local) return 'http://localhost:3001/api/v0';
-  if (options?.testnet) {
+  if (options?.baseUrl) return normalizeApiBaseUrl(options.baseUrl);
+  if (options?.network === 'local' || (!options?.network && options?.local)) {
+    return 'http://localhost:3001/api/v0';
+  }
+  if (options?.network === 'testnet' || (!options?.network && options?.testnet)) {
     // Fail fast if testnet is currently disabled. Override via env var.
     assertNetworkAvailable('testnet');
     return 'https://api-testnet.bitbadges.io/api/v0';
   }
-  if (process.env.BITBADGES_API_URL) return process.env.BITBADGES_API_URL;
+  if (options?.network === 'mainnet' || options?.mainnet) {
+    return 'https://api.bitbadges.io/api/v0';
+  }
+  if (process.env.BITBADGES_API_URL) return normalizeApiBaseUrl(process.env.BITBADGES_API_URL);
   const configUrl = getConfigBaseUrl();
-  if (configUrl) return configUrl;
+  if (configUrl) return normalizeApiBaseUrl(configUrl);
   return 'https://api.bitbadges.io/api/v0';
 }
 
@@ -98,7 +115,8 @@ export function resolveApiKey(explicit?: string, network?: 'mainnet' | 'testnet'
 export async function apiRequest(options: ApiRequestOptions): Promise<any> {
   const { method, path, body, apiKey, baseUrl, cookie, cookieRef } = options;
 
-  const url = `${baseUrl}${path}`;
+  const cleanBase = baseUrl ? stripTrailingSlashes(baseUrl) : '';
+  const url = `${cleanBase}${path}`;
 
   const headers: Record<string, string> = {
     'x-api-key': apiKey || '',

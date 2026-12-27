@@ -27,6 +27,7 @@
 import * as fs from 'fs';
 import { Command } from 'commander';
 import { addNetworkOptions, getApiUrl, getApiKeyForNetwork, resolveNetwork } from '../utils/io.js';
+import { normalizeApiBaseUrl } from '../utils/api-client.js';
 import { NETWORK_CONFIGS } from '../../signing/types.js';
 import { createTransactionPayload } from '../../transactions/messages/base.js';
 import { toUint64, type SignerPubKeyType } from '../../transactions/messages/common.js';
@@ -113,15 +114,10 @@ function readAccountPubKeyType(acct: any): string | undefined {
   return undefined;
 }
 
-function normalizeIndexerBase(baseUrl: string): string {
-  const trimmed = baseUrl.replace(/\/$/, '');
-  return /\/api\/v\d+$/.test(trimmed) ? trimmed : `${trimmed}/api/v0`;
-}
-
 async function fetchAccountInfo(baseUrl: string, apiKey: string | undefined, address: string): Promise<FetchedAccountInfo> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) headers['x-api-key'] = apiKey;
-  const res = await fetch(`${normalizeIndexerBase(baseUrl)}/users`, {
+  const res = await fetch(`${normalizeApiBaseUrl(baseUrl)}/users`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ accountsToFetch: [{ address }] }),
@@ -378,7 +374,7 @@ export async function runGenPayload(
     };
   }
   // Broadcast endpoint hint so callers don't have to know our routes.
-  envelope.broadcastEndpoint = `${normalizeIndexerBase(baseUrl)}/broadcast`;
+  envelope.broadcastEndpoint = `${normalizeApiBaseUrl(baseUrl)}/broadcast`;
   const signAlgo = wantCosmosPayloads ? payload.signDirect.hashAlgorithm : undefined;
   const signTypeUrl = wantCosmosPayloads ? signerPubKeyTypeUrl(pubKeyType) : undefined;
   envelope.instructions = [

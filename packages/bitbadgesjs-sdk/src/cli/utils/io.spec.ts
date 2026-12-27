@@ -128,6 +128,30 @@ describe('getApiUrl', () => {
     // mainnet branch consults config; the /api/v0 suffix is stripped.
     expect(getApiUrl({})).toBe('http://config-url');
   });
+
+  it.each([
+    'https://api-testnet.bitbadges.io',
+    'https://api-testnet.bitbadges.io/',
+    'https://api-testnet.bitbadges.io/api/v0',
+    'https://api-testnet.bitbadges.io/api/v0/'
+  ])('normalizes --url %s to bare root without /api/v0 or trailing slash (BB-526)', (url) => {
+    expect(getApiUrl({ url })).toBe('https://api-testnet.bitbadges.io');
+  });
+
+  it.each([
+    'https://api-testnet.bitbadges.io',
+    'https://api-testnet.bitbadges.io/',
+    'https://api-testnet.bitbadges.io/api/v0',
+    'https://api-testnet.bitbadges.io/api/v0/'
+  ])('normalizes BITBADGES_API_URL=%s to bare root without /api/v0 or trailing slash (BB-526)', (envUrl) => {
+    process.env.BITBADGES_API_URL = envUrl;
+    expect(getApiUrl({})).toBe('https://api-testnet.bitbadges.io');
+  });
+
+  it('strips trailing slash and /api/v0/ from config.url (BB-526)', () => {
+    saveConfig({ url: 'https://api-testnet.bitbadges.io/api/v0/' });
+    expect(getApiUrl({})).toBe('https://api-testnet.bitbadges.io');
+  });
 });
 
 describe('getApiKeyForNetwork', () => {
