@@ -17,7 +17,8 @@ import {
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
-  approvalMetadata
+  approvalMetadata,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface ProductItem {
@@ -42,6 +43,8 @@ export interface ProductCatalogParams {
   name?: string;
   description?: string;
   image?: string;
+  /** Optional creator address (bb1... or 0x...) written to value.creator. */
+  creator?: string;
 }
 
 /** A present maxSupply must be a non-negative integer; 0 or omitted = unlimited (documented). */
@@ -191,6 +194,7 @@ export function buildProductCatalog(params: ProductCatalogParams): any {
   }
 
   return buildMsg({
+    creator: normalizeCreatorAddress(params.creator),
     collectionApprovals,
     validTokenIds: [{ start: '1', end: String(products.length || 1) }],
     standards: ['Products'],

@@ -12,7 +12,8 @@ import {
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
-  approvalMetadata
+  approvalMetadata,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface SpendableCreditPurchaseOption {
@@ -37,6 +38,8 @@ export interface SpendableCreditParams {
   name?: string;
   description?: string;
   image?: string;
+  /** Optional creator address (bb1... or 0x...) written to value.creator. */
+  creator?: string;
 }
 
 export function buildSpendableCredit(params: SpendableCreditParams): any {
@@ -80,6 +83,7 @@ export function buildSpendableCredit(params: SpendableCreditParams): any {
     version: '0'
   };
   return buildMsg({
+    creator: normalizeCreatorAddress(params.creator),
     standards: ['Spendable Credit'],
     customData: JSON.stringify({ spendableCredit: { version: 1, provider: params.provider, serviceId: params.serviceId } }),
     collectionMetadata: metadata,

@@ -20,7 +20,8 @@ import {
   metadataFromFlat,
   MetadataMissingError,
   approvalMetadata,
-  stableHashId
+  stableHashId,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface VaultParams {
@@ -34,6 +35,8 @@ export interface VaultParams {
   dailyWithdrawLimit?: number; // max withdrawal per day (display units), 0 = unlimited
   require2fa?: string; // 2FA collection ID — if set, withdrawals require 2FA token ownership
   emergencyRecovery?: string; // bb1... recovery address for emergency migration
+  /** Optional creator address (bb1... or 0x...) written to value.creator. */
+  creator?: string;
 }
 
 export function buildVault(params: VaultParams): any {
@@ -188,6 +191,7 @@ export function buildVault(params: VaultParams): any {
   });
 
   return buildMsg({
+    creator: normalizeCreatorAddress(params.creator),
     collectionApprovals,
     standards: ['Smart Token', 'Vault'],
     invariants,

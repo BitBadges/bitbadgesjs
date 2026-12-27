@@ -15,7 +15,8 @@ import {
   metadataFromFlat,
   MetadataMissingError,
   approvalMetadata,
-  mintLockedCollectionApprovalPermission
+  mintLockedCollectionApprovalPermission,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface SubscriptionPayout {
@@ -46,6 +47,8 @@ export interface SubscriptionParams {
   name?: string;
   description?: string;
   image?: string;
+  /** Optional creator address (bb1... or 0x...) written to value.creator. */
+  creator?: string;
 }
 
 export function buildSubscription(params: SubscriptionParams): any {
@@ -160,6 +163,7 @@ export function buildSubscription(params: SubscriptionParams): any {
   }
 
   return buildMsg({
+    creator: normalizeCreatorAddress(params.creator),
     collectionApprovals,
     standards: ['Subscriptions'],
     validTokenIds: [{ start: '1', end: String(tiers) }],

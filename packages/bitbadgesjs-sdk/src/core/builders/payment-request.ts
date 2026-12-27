@@ -27,7 +27,8 @@ import {
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
-  approvalMetadata
+  approvalMetadata,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface PaymentRequestParams {
@@ -47,6 +48,8 @@ export interface PaymentRequestParams {
    * (in inline mode) or appended to the auto-generated default.
    */
   context?: string;
+  /** Optional creator address (bb1... or 0x...) written to value.creator. */
+  creator?: string;
 }
 
 export function buildPaymentRequest(params: PaymentRequestParams): any {
@@ -152,6 +155,7 @@ export function buildPaymentRequest(params: PaymentRequestParams): any {
   }
 
   return buildMsg({
+    creator: normalizeCreatorAddress(params.creator),
     collectionApprovals,
     standards: ['PaymentRequest'],
     collectionPermissions: frozenPermissions(),

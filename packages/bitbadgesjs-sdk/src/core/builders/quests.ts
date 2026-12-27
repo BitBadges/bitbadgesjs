@@ -15,7 +15,8 @@ import {
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
-  approvalMetadata
+  approvalMetadata,
+  normalizeCreatorAddress
 } from './shared.js';
 
 const MAX_MERKLE_PROOF_LENGTH = 20;
@@ -157,6 +158,8 @@ export interface QuestsParams {
   name?: string;
   description?: string;
   image?: string;
+  /** Optional creator address (bb1... or 0x...) written to value.creator. */
+  creator?: string;
 }
 
 export function buildQuests(params: QuestsParams): any {
@@ -253,6 +256,7 @@ export function buildQuests(params: QuestsParams): any {
   }
 
   return buildMsg({
+    creator: normalizeCreatorAddress(params.creator),
     collectionApprovals,
     standards: ['Quests'],
     collectionPermissions: baselinePermissions(),

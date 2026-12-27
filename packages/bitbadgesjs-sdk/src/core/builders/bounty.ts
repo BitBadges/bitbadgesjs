@@ -20,7 +20,8 @@ import {
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
-  approvalMetadata
+  approvalMetadata,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface BountyParams {
@@ -42,6 +43,8 @@ export interface BountyParams {
   name?: string;
   description?: string;
   image?: string;
+  /** Optional creator address (bb1... or 0x...) written to value.creator. */
+  creator?: string;
 }
 
 export function buildBounty(params: BountyParams): any {
@@ -197,6 +200,7 @@ export function buildBounty(params: BountyParams): any {
   }
 
   return buildMsg({
+    creator: normalizeCreatorAddress(params.creator),
     collectionApprovals,
     standards: ['Bounty'],
     collectionPermissions: frozenPermissions(),

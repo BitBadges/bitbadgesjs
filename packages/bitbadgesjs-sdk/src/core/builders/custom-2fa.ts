@@ -13,7 +13,8 @@ import {
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
-  approvalMetadata
+  approvalMetadata,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface Custom2FAParams {
@@ -36,7 +37,7 @@ export interface Custom2FAParams {
 
 export function buildCustom2FA(params: Custom2FAParams): any {
   params = parseBuilderInput('custom-2fa', params);
-  const managerAddr = params.creator;
+  const managerAddr = normalizeCreatorAddress(params.creator);
   if (!managerAddr) {
     throw new Error(
       'Custom 2FA requires a manager address. Pass --creator <bb1...> (only the manager may mint 2FA tokens).'
@@ -163,6 +164,7 @@ export function buildCustom2FA(params: Custom2FAParams): any {
   }
 
   return buildMsg({
+    creator: managerAddr,
     collectionApprovals,
     standards: ['Custom-2FA'],
     collectionPermissions: perms,

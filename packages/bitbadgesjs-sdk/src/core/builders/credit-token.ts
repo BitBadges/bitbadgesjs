@@ -16,7 +16,8 @@ import {
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
-  approvalMetadata
+  approvalMetadata,
+  normalizeCreatorAddress
 } from './shared.js';
 
 export interface CreditTokenParams {
@@ -29,6 +30,8 @@ export interface CreditTokenParams {
   name?: string;
   description?: string;
   image?: string;
+  /** Optional creator address (bb1... or 0x...) written to value.creator. */
+  creator?: string;
 }
 
 export function buildCreditToken(params: CreditTokenParams): any {
@@ -91,6 +94,7 @@ export function buildCreditToken(params: CreditTokenParams): any {
   });
 
   return buildMsg({
+    creator: normalizeCreatorAddress(params.creator),
     collectionApprovals: [creditMint],
     validTokenIds: [{ start: '1', end: '1' }],
     standards: ['Credit Token'],
