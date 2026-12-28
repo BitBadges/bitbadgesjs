@@ -1,5 +1,8 @@
+import { verifyMessage } from 'ethers';
 import type { SignatureAlgorithm, SignatureAlgorithmName } from '@/common/types.js';
+import type { iETHSignatureProof } from '@/interfaces/types/core.js';
 import { SignatureAlgorithm as ProtoSignatureAlgorithm } from '@/proto/tokenization/challenges_pb.js';
+import { assertValidTransferDigest } from './transfer-digest.js';
 
 export const ML_DSA_65_PUBKEY_BYTES = 1952;
 export const ML_DSA_65_SIGNATURE_BYTES = 3309;
@@ -106,16 +109,74 @@ export type ETHSignatureChallengeMessageContext = {
   approvalLevel: string;
   approvalId: string;
   challengeId: string;
+  /**
+   * Optional 64-char lowercase hex canonical transfer digest (from `computeTransferDigest`).
+   * When set (non-empty), switches to payload-bound `v3` encoding (`ETHSignatureChallengeMessageBound`).
+   */
+  transferDigest?: string;
 };
 
-/** v35+ voucher message to pass to an Ethereum wallet's signMessage method or ML-DSA-65 signer. */
-export function getETHSignatureChallengeMessage(context: ETHSignatureChallengeMessageContext): string {
-  if (!/^[A-Za-z0-9_-]{1,256}$/.test(context.nonce)) {
+export type ETHSignatureChallengeMessageBoundContext = Omit<ETHSignatureChallengeMessageContext, 'transferDigest'> & {
+  /** 64-char lowercase hex canonical transfer digest (from `computeTransferDigest`). */
+  transferDigest: string;
+};
+
+function assertValidETHChallengeNonce(nonce: string): void {
+  if (!/^[A-Za-z0-9_-]{1,256}$/.test(nonce)) {
     throw new Error('Nonce must contain 1–256 ASCII letters, digits, hyphens or underscores.');
   }
+}
+
+/**
+ * Unbound `v2` ETH signature challenge message. Byte-for-byte identical to Go `types.ETHSignatureChallengeMessage`.
+ */
+export function ETHSignatureChallengeMessage(
+  chainID: string,
+  nonce: string,
+  initiator: string,
+  collectionID: string,
+  approver: string,
+  level: string,
+  approvalID: string,
+  challengeID: string
+): string {
+  assertValidETHChallengeNonce(nonce);
   return (
     'BitBadges ETH Signature Challenge v2\n' +
-    encodeETHSignatureFields([
+    encodeETHSignatureFields([chainID, nonce, initiator, collectionID, approver, level, approvalID, challengeID])
+  );
+}
+
+/**
+ * Payload-bound `v3` ETH signature challenge message binding a signature to `transferDigest`.
+ * Byte-for-byte identical to Go `types.ETHSignatureChallengeMessageBound`.
+ */
+export function ETHSignatureChallengeMessageBound(
+  chainID: string,
+  nonce: string,
+  initiator: string,
+  collectionID: string,
+  approver: string,
+  level: string,
+  approvalID: string,
+  challengeID: string,
+  transferDigest: string
+): string {
+  assertValidETHChallengeNonce(nonce);
+  assertValidTransferDigest(transferDigest);
+  return (
+    'BitBadges ETH Signature Challenge v3\n' +
+    encodeETHSignatureFields([chainID, nonce, initiator, collectionID, approver, level, approvalID, challengeID, transferDigest])
+  );
+}
+
+/**
+ * v35+ voucher message to pass to an Ethereum wallet's `signMessage` method or ML-DSA-65 signer.
+ * Emits `v2` when `context.transferDigest` is omitted/empty, or payload-bound `v3` when `context.transferDigest` is provided.
+ */
+export function getETHSignatureChallengeMessage(context: ETHSignatureChallengeMessageContext): string {
+  if (context.transferDigest !== undefined && context.transferDigest !== '') {
+    return ETHSignatureChallengeMessageBound(
       context.chainId,
       context.nonce,
       context.initiatorAddress,
@@ -123,9 +184,78 @@ export function getETHSignatureChallengeMessage(context: ETHSignatureChallengeMe
       context.approverAddress,
       context.approvalLevel,
       context.approvalId,
-      context.challengeId
-    ])
+      context.challengeId,
+      context.transferDigest
+    );
+  }
+  return ETHSignatureChallengeMessage(
+    context.chainId,
+    context.nonce,
+    context.initiatorAddress,
+    context.collectionId,
+    context.approverAddress,
+    context.approvalLevel,
+    context.approvalId,
+    context.challengeId
   );
+}
+
+/**
+ * Payload-bound `v3` voucher message helper requiring a valid 64-char lowercase hex `transferDigest`.
+ */
+export function getETHSignatureChallengeMessageBound(context: ETHSignatureChallengeMessageBoundContext): string {
+  return ETHSignatureChallengeMessageBound(
+    context.chainId,
+    context.nonce,
+    context.initiatorAddress,
+    context.collectionId,
+    context.approverAddress,
+    context.approvalLevel,
+    context.approvalId,
+    context.challengeId,
+    context.transferDigest
+  );
+}
+
+export interface ETHMessageSigner {
+  signMessage(message: string | Uint8Array): Promise<string>;
+}
+
+/**
+ * Signs an ETH signature challenge (unbound `v2` or payload-bound `v3` when `context.transferDigest` is provided)
+ * and returns an `iETHSignatureProof` (`{ nonce, signature }`).
+ */
+export async function signETHSignatureChallenge(
+  signer: ETHMessageSigner,
+  context: ETHSignatureChallengeMessageContext
+): Promise<iETHSignatureProof> {
+  const message = getETHSignatureChallengeMessage(context);
+  const signature = await signer.signMessage(message);
+  return {
+    nonce: context.nonce,
+    signature
+  };
+}
+
+/**
+ * Verifies an ETH secp256k1 challenge signature against `expectedSigner` using the canonical
+ * `v2` (unbound) or `v3` (payload-bound when `context.transferDigest` is set) challenge message.
+ */
+export function verifyETHSignatureChallenge(
+  expectedSigner: string,
+  signature: string,
+  context: ETHSignatureChallengeMessageContext
+): boolean {
+  if (typeof expectedSigner !== 'string' || !expectedSigner || typeof signature !== 'string' || !signature) {
+    return false;
+  }
+  const message = getETHSignatureChallengeMessage(context);
+  try {
+    const recovered = verifyMessage(message, signature);
+    return recovered.toLowerCase() === expectedSigner.toLowerCase();
+  } catch {
+    return false;
+  }
 }
 
 export type MerkleLeafSignatureMessageContext = {

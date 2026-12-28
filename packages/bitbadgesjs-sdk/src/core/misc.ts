@@ -1275,6 +1275,7 @@ export class ETHSignatureChallenge extends CustomTypeClass<ETHSignatureChallenge
   uri: string;
   customData: string;
   algorithm?: SignatureAlgorithm;
+  bindTransferPayload?: boolean;
 
   constructor(ethSignatureChallenge: iETHSignatureChallenge) {
     super();
@@ -1284,6 +1285,9 @@ export class ETHSignatureChallenge extends CustomTypeClass<ETHSignatureChallenge
     this.customData = ethSignatureChallenge.customData;
     if (ethSignatureChallenge.algorithm !== undefined) {
       this.algorithm = ethSignatureChallenge.algorithm;
+    }
+    if (ethSignatureChallenge.bindTransferPayload !== undefined) {
+      this.bindTransferPayload = ethSignatureChallenge.bindTransferPayload;
     }
   }
 
@@ -1302,7 +1306,8 @@ export class ETHSignatureChallenge extends CustomTypeClass<ETHSignatureChallenge
       challengeTrackerId: this.challengeTrackerId,
       uri: this.uri,
       customData: this.customData,
-      ...(this.algorithm !== undefined ? { algorithm: toProtoSignatureAlgorithm(this.algorithm) } : {})
+      ...(this.algorithm !== undefined ? { algorithm: toProtoSignatureAlgorithm(this.algorithm) } : {}),
+      ...(this.bindTransferPayload !== undefined ? { bindTransferPayload: this.bindTransferPayload } : {})
     });
   }
 
@@ -1330,7 +1335,8 @@ export class ETHSignatureChallenge extends CustomTypeClass<ETHSignatureChallenge
       challengeTrackerId: item.challengeTrackerId,
       uri: item.uri,
       customData: item.customData,
-      ...(algorithm !== undefined ? { algorithm } : {})
+      ...(algorithm !== undefined ? { algorithm } : {}),
+      ...(item.bindTransferPayload ? { bindTransferPayload: item.bindTransferPayload } : {})
     });
   }
 }
@@ -1438,6 +1444,7 @@ export class VotingChallenge<T extends NumberType> extends BaseNumberTypeClass<V
   customData?: string;
   resetAfterExecution?: boolean;
   delayAfterQuorum?: T;
+  bindTransferPayload?: boolean;
 
   constructor(votingChallenge: iVotingChallenge<T>) {
     super();
@@ -1448,6 +1455,9 @@ export class VotingChallenge<T extends NumberType> extends BaseNumberTypeClass<V
     this.customData = votingChallenge.customData;
     this.resetAfterExecution = votingChallenge.resetAfterExecution;
     this.delayAfterQuorum = votingChallenge.delayAfterQuorum;
+    if (votingChallenge.bindTransferPayload !== undefined) {
+      this.bindTransferPayload = votingChallenge.bindTransferPayload;
+    }
   }
 
   getNumberFieldNames(): string[] {
@@ -1458,6 +1468,19 @@ export class VotingChallenge<T extends NumberType> extends BaseNumberTypeClass<V
     return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as VotingChallenge<U>;
   }
 
+  toProto(): prototokenization.VotingChallenge {
+    return new prototokenization.VotingChallenge({
+      proposalId: this.proposalId,
+      quorumThreshold: this.quorumThreshold.toString(),
+      voters: this.voters.map((voter) => new prototokenization.Voter({ address: voter.address, weight: voter.weight.toString() })),
+      uri: this.uri ?? '',
+      customData: this.customData ?? '',
+      resetAfterExecution: this.resetAfterExecution ?? false,
+      delayAfterQuorum: this.delayAfterQuorum !== undefined ? this.delayAfterQuorum.toString() : '',
+      ...(this.bindTransferPayload !== undefined ? { bindTransferPayload: this.bindTransferPayload } : {})
+    });
+  }
+
   static fromProto<U extends NumberType>(item: prototokenization.VotingChallenge, convertFunction: (item: NumberType) => U): VotingChallenge<U> {
     return new VotingChallenge<U>({
       proposalId: item.proposalId,
@@ -1466,7 +1489,8 @@ export class VotingChallenge<T extends NumberType> extends BaseNumberTypeClass<V
       uri: item.uri || undefined,
       customData: item.customData || undefined,
       resetAfterExecution: item.resetAfterExecution,
-      delayAfterQuorum: item.delayAfterQuorum ? convertFunction(BigInt(item.delayAfterQuorum)) : undefined
+      delayAfterQuorum: item.delayAfterQuorum ? convertFunction(BigInt(item.delayAfterQuorum)) : undefined,
+      ...(item.bindTransferPayload ? { bindTransferPayload: item.bindTransferPayload } : {})
     });
   }
 }
@@ -1481,6 +1505,7 @@ export class VoteProof<T extends NumberType> extends BaseNumberTypeClass<VotePro
   voter: string;
   yesWeight: T;
   votedAt?: T;
+  transferDigest?: string;
 
   constructor(voteProof: iVoteProof<T>) {
     super();
@@ -1488,6 +1513,9 @@ export class VoteProof<T extends NumberType> extends BaseNumberTypeClass<VotePro
     this.voter = voteProof.voter;
     this.yesWeight = voteProof.yesWeight;
     this.votedAt = voteProof.votedAt;
+    if (voteProof.transferDigest !== undefined) {
+      this.transferDigest = voteProof.transferDigest;
+    }
   }
 
   getNumberFieldNames(): string[] {
@@ -1498,12 +1526,23 @@ export class VoteProof<T extends NumberType> extends BaseNumberTypeClass<VotePro
     return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as VoteProof<U>;
   }
 
+  toProto(): prototokenization.VoteProof {
+    return new prototokenization.VoteProof({
+      proposalId: this.proposalId,
+      voter: this.voter,
+      yesWeight: this.yesWeight.toString(),
+      votedAt: this.votedAt !== undefined ? this.votedAt.toString() : '',
+      ...(this.transferDigest !== undefined ? { transferDigest: this.transferDigest } : {})
+    });
+  }
+
   static fromProto<U extends NumberType>(item: prototokenization.VoteProof, convertFunction: (item: NumberType) => U): VoteProof<U> {
     return new VoteProof<U>({
       proposalId: item.proposalId,
       voter: item.voter,
       yesWeight: convertFunction(item.yesWeight),
-      votedAt: item.votedAt ? convertFunction(BigInt(item.votedAt)) : undefined
+      votedAt: item.votedAt ? convertFunction(BigInt(item.votedAt)) : undefined,
+      ...(item.transferDigest ? { transferDigest: item.transferDigest } : {})
     });
   }
 }

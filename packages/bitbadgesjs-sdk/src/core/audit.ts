@@ -868,6 +868,13 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
       if (crit.mustOwnTokens) flags.push('ownership-gated');
       if (crit.merkleChallenges) flags.push('merkle-gated');
       if (crit.predeterminedBalances) flags.push('predetermined');
+      const hasBoundVoting =
+        Array.isArray(crit.votingChallenges) &&
+        (crit.votingChallenges as Array<Record<string, unknown>>).some((c) => c?.bindTransferPayload === true);
+      const hasBoundEthSig =
+        Array.isArray(crit.ethSignatureChallenges) &&
+        (crit.ethSignatureChallenges as Array<Record<string, unknown>>).some((c) => c?.bindTransferPayload === true);
+      if (hasBoundVoting || hasBoundEthSig) flags.push('payload-bound');
       const flagStr = flags.length > 0 ? ` [${flags.join(', ')}]` : '';
       return `${a.approvalId}: ${a.fromListId} -> ${a.toListId} (by ${a.initiatedByListId})${flagStr}`;
     });

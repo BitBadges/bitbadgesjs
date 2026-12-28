@@ -14,6 +14,7 @@ import {
   ML_DSA_65_PUBKEY_BYTES,
   toProtoSignatureAlgorithm
 } from './eth-signature-message.js';
+import { isValidTransferDigest } from './transfer-digest.js';
 import { SignatureAlgorithm as ProtoSignatureAlgorithm } from '@/proto/tokenization/challenges_pb.js';
 
 // ---------------------------------------------------------------------------
@@ -892,6 +893,30 @@ export function validateApprovalCriteria(approvals: unknown[], path: string, iss
             });
           }
         }
+
+        if (challenge.bindTransferPayload !== undefined && typeof challenge.bindTransferPayload !== 'boolean') {
+          issues.push({
+            severity: 'error',
+            message: 'ethSignatureChallenge bindTransferPayload must be a boolean.',
+            path: `${ecPath}.bindTransferPayload`
+          });
+        }
+      });
+    }
+
+    // Validate bindTransferPayload inside votingChallenges
+    if (Array.isArray(criteria.votingChallenges)) {
+      (criteria.votingChallenges as unknown[]).forEach((vc, vcIdx) => {
+        if (!vc || typeof vc !== 'object') return;
+        const challenge = vc as Record<string, unknown>;
+        const vcPath = `${approvalPath}.approvalCriteria.votingChallenges[${vcIdx}]`;
+        if (challenge.bindTransferPayload !== undefined && typeof challenge.bindTransferPayload !== 'boolean') {
+          issues.push({
+            severity: 'error',
+            message: 'votingChallenge bindTransferPayload must be a boolean.',
+            path: `${vcPath}.bindTransferPayload`
+          });
+        }
       });
     }
 
@@ -1726,6 +1751,19 @@ export function validateTransaction(txBody: any): ValidationResult {
           message: `${message.typeUrl} requires a non-empty "approvalId"`,
           path: `${msgPath}.value.approvalId`
         });
+      }
+    }
+
+    // Validate MsgCastVote
+    if (message.typeUrl === '/tokenization.MsgCastVote') {
+      if (value.transferDigest !== undefined && value.transferDigest !== '') {
+        if (typeof value.transferDigest !== 'string' || !isValidTransferDigest(value.transferDigest)) {
+          issues.push({
+            severity: 'error',
+            message: 'MsgCastVote transferDigest must be a 64-character lowercase hexadecimal SHA-256 digest (^[0-9a-f]{64}$).',
+            path: `${msgPath}.value.transferDigest`
+          });
+        }
       }
     }
 

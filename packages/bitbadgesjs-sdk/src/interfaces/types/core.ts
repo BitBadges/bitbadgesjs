@@ -699,6 +699,12 @@ export interface iETHSignatureChallenge {
    * Defaults to `SIGNATURE_ALGORITHM_UNSPECIFIED` (0) when omitted.
    */
   algorithm?: SignatureAlgorithm;
+
+  /**
+   * If true, signatures must sign `ETHSignatureChallengeMessageBound` (`v3`), binding the
+   * signature to the canonical transfer digest of `(from, to, balances)`.
+   */
+  bindTransferPayload?: boolean;
 }
 
 /**
@@ -771,6 +777,12 @@ export interface iVotingChallenge<T extends NumberType> {
    * Mandatory delay in milliseconds after quorum is reached before the transfer can execute.
    */
   delayAfterQuorum?: T;
+
+  /**
+   * If true, votes and quorum tracking are scoped to the canonical transfer digest of
+   * `(from, to, balances)`. Voters must specify the exact 64-char hex `transferDigest` in `MsgCastVote`.
+   */
+  bindTransferPayload?: boolean;
 }
 
 /**
@@ -808,6 +820,12 @@ export interface iVoteProof<T extends NumberType> {
 
   /** Timestamp (unix ms) when this vote was cast. Set automatically by the chain. */
   votedAt?: T;
+
+  /**
+   * Optional 64-char lowercase hex canonical transfer digest this vote is bound to.
+   * Empty/omitted for unbound voting challenges (`bindTransferPayload = false`).
+   */
+  transferDigest?: string;
 }
 
 /**

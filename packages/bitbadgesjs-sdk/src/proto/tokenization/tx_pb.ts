@@ -3795,6 +3795,14 @@ export class MsgCastVote extends Message<MsgCastVote> {
    */
   yesWeight = "";
 
+  /**
+   * Optional 64-char lowercase hex canonical transfer digest for payload-bound voting challenges.
+   * Required when the target VotingChallenge has bindTransferPayload = true; must be empty when false.
+   *
+   * @generated from field: string transferDigest = 8;
+   */
+  transferDigest = "";
+
   constructor(data?: PartialMessage<MsgCastVote>) {
     super();
     proto3.util.initPartial(data, this);
@@ -3810,6 +3818,7 @@ export class MsgCastVote extends Message<MsgCastVote> {
     { no: 5, name: "approvalId", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "proposalId", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 7, name: "yesWeight", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 8, name: "transferDigest", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): MsgCastVote {
