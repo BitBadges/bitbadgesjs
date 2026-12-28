@@ -3,6 +3,7 @@
  */
 
 import type { Finding, ReviewContext } from '../review-types.js';
+import { AddressList } from '../addressLists.js';
 
 export type UxCheck = (value: any, context: ReviewContext) => Finding[];
 
@@ -97,4 +98,25 @@ export function isCollectionApprovalBlanketLocked(entry: any): boolean {
 export function isTransferabilityPermanentlyLocked(value: any): boolean {
   const entries: any[] = value?.collectionPermissions?.canUpdateCollectionApprovals || [];
   return entries.some(isCollectionApprovalBlanketLocked);
+}
+
+/**
+ * True only when `listId` resolves to a reserved non-empty whitelist of
+ * explicit non-Mint addresses. Any wildcard, negated/blacklist expression,
+ * Mint entry, empty list, or non-reserved/unknown list ID fails closed
+ * and returns `false`.
+ */
+export function isExplicitNonMintWhitelist(listId: string): boolean {
+  const trimmed = typeof listId === 'string' ? listId.trim() : '';
+  if (trimmed === '') return false;
+  try {
+    const list = AddressList.getReservedAddressList(trimmed);
+    return (
+      list.whitelist === true &&
+      list.addresses.length > 0 &&
+      list.addresses.every((addr) => addr !== '' && addr !== 'Mint')
+    );
+  } catch {
+    return false;
+  }
 }

@@ -8,6 +8,7 @@ import {
   BURN_ADDRESS,
   buildMsg,
   baselinePermissions,
+  alwaysLockedCollectionApprovalPermission,
   defaultBalances,
   tokenMetadataEntry,
   metadataFromFlat,
@@ -108,9 +109,18 @@ export function buildAddressList(params: AddressListParams): any {
     collectionApprovals,
     standards: ['Address List'],
     manager,
-    collectionPermissions: baselinePermissions(),
+    // Lock collection-approval mutations so the manager can add/remove members
+    // via `manager-add` / `manager-remove` forever, without being able to add
+    // backdoor public-mint or non-burn forceful-transfer approvals post-creation.
+    collectionPermissions: {
+      ...baselinePermissions(),
+      canUpdateCollectionApprovals: [alwaysLockedCollectionApprovalPermission()]
+    },
     invariants: {
       noCustomOwnershipTimes: true,
+      // Explicitly false because `manager-remove` requires forceful burn of
+      // membership tokens without the removed holder's signature.
+      noForcefulPostMintTransfers: false,
       disablePoolCreation: true
     },
     defaultBalances: defaultBalances({ autoApproveAllIncomingTransfers: true }),

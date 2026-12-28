@@ -152,8 +152,163 @@ describe('UX checks — representative sample', () => {
       ctx
     );
     // Matches old frontend: overrides + no invariant -> single finding, no separate invariant check
-    expect(findByCode(findings, 'review.ux.forceful_transfers_allowed')).toBeDefined();
+    const finding = findByCode(findings, 'review.ux.forceful_transfers_allowed');
+    expect(finding).toBeDefined();
+    expect(finding?.severity).toBe('critical');
     expect(findByCode(findings, 'review.ux.forceful_invariant_not_set')).toBeUndefined();
+  });
+
+  it('downgrades forceful_transfers_allowed to warning ONLY for canonical manager-restricted Address List burn removals (BB-555)', () => {
+    const BURN = 'bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7gvmv';
+    const MANAGER = 'bb1xvenxvenxvenxvenxvenxvenxvenxvenlrd2nm';
+    const canonicalRemove = {
+      approvalId: 'manager-remove',
+      fromListId: '!Mint',
+      toListId: BURN,
+      initiatedByListId: MANAGER,
+      tokenIds: [{ start: 1n, end: 1n }],
+      approvalCriteria: {
+        overridesFromOutgoingApprovals: true,
+        overridesToIncomingApprovals: false
+      }
+    };
+
+    // Canonical Address List manager-remove -> downgraded to warning with trust assumption
+    const canonical = runUxChecks(
+      { standards: ['Address List'], collectionApprovals: [canonicalRemove], invariants: {} },
+      ctx
+    );
+    const downgraded = findByCode(canonical, 'review.ux.forceful_transfers_allowed');
+    expect(downgraded?.severity).toBe('warning');
+    expect(downgraded?.detail.en).toMatch(/Trust assumption/i);
+
+    // Non-Address-List collection with identical burn approval -> stays critical
+    const nonStandard = runUxChecks(
+      { standards: ['NFTs'], collectionApprovals: [canonicalRemove], invariants: {} },
+      ctx
+    );
+    expect(findByCode(nonStandard, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
+
+    // Multi-standard collection declaring Address List alongside another standard -> stays critical
+    const multiStandard = runUxChecks(
+      {
+        standards: ['Address List', 'Fungible Tokens'],
+        collectionApprovals: [canonicalRemove],
+        invariants: {}
+      },
+      ctx
+    );
+    expect(findByCode(multiStandard, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
+
+    // Address List where removal sends to manager instead of burn -> stays critical
+    const nonBurnTarget = runUxChecks(
+      {
+        standards: ['Address List'],
+        collectionApprovals: [{ ...canonicalRemove, toListId: MANAGER }],
+        invariants: {}
+      },
+      ctx
+    );
+    expect(findByCode(nonBurnTarget, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
+
+    // Address List where removal targets non-token-1 or missing tokenIds -> stays critical
+    for (const tokenIds of [
+      [{ start: 1n, end: 10n }],
+      [{ start: 2n, end: 2n }],
+      [{ start: 1n, end: 1n }, { start: 2n, end: 2n }],
+      [],
+      undefined
+    ]) {
+      const nonTokenOne = runUxChecks(
+        {
+          standards: ['Address List'],
+          collectionApprovals: [{ ...canonicalRemove, tokenIds }],
+          invariants: {}
+        },
+        ctx
+      );
+      expect(findByCode(nonTokenOne, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
+    }
+
+    // Address List where initiation is not an explicit non-Mint whitelist -> stays critical
+    for (const initiatedByListId of [
+      'All',
+      'AllWithMint',
+      'AllWithoutMint',
+      '!(Mint)',
+      '!None',
+      `!${MANAGER}`,
+      '!Mint',
+      'Mint',
+      'None',
+      'custom-list-id',
+      ''
+    ]) {
+      const nonWhitelistInitiator = runUxChecks(
+        {
+          standards: ['Address List'],
+          collectionApprovals: [{ ...canonicalRemove, initiatedByListId }],
+          invariants: {}
+        },
+        ctx
+      );
+      expect(findByCode(nonWhitelistInitiator, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
+    }
+
+    // Address List with incoming override or coinTransfers on removal -> stays critical
+    const incomingOverride = runUxChecks(
+      {
+        standards: ['Address List'],
+        collectionApprovals: [
+          {
+            ...canonicalRemove,
+            approvalCriteria: { overridesFromOutgoingApprovals: true, overridesToIncomingApprovals: true }
+          }
+        ],
+        invariants: {}
+      },
+      ctx
+    );
+    expect(findByCode(incomingOverride, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
+
+    const withCoinTransfer = runUxChecks(
+      {
+        standards: ['Address List'],
+        collectionApprovals: [
+          {
+            ...canonicalRemove,
+            approvalCriteria: {
+              overridesFromOutgoingApprovals: true,
+              overridesToIncomingApprovals: false,
+              coinTransfers: [{ to: MANAGER, coins: [{ amount: '1', denom: 'ubadge' }] }]
+            }
+          }
+        ],
+        invariants: {}
+      },
+      ctx
+    );
+    expect(findByCode(withCoinTransfer, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
+
+    // Address List with canonical manager-remove PLUS a sneaky second forceful transfer -> stays critical
+    const mixedForceful = runUxChecks(
+      {
+        standards: ['Address List'],
+        collectionApprovals: [
+          canonicalRemove,
+          {
+            approvalId: 'sneaky-seize',
+            fromListId: '!Mint',
+            toListId: MANAGER,
+            initiatedByListId: MANAGER,
+            approvalCriteria: { overridesFromOutgoingApprovals: true }
+          }
+        ],
+        invariants: {}
+      },
+      ctx
+    );
+    expect(findByCode(mixedForceful, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
   });
 
   it('forceful mismatch fires as the only finding when overrides exist AND invariant set', () => {

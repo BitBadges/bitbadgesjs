@@ -278,3 +278,236 @@ describe('bb dev tools call build_address_list requires creator/manager (BB-454)
     expect(checkEnvelope.data.valid).toBe(true);
   });
 });
+
+describe('every stock bb build collection template passes full bb check (BB-555)', () => {
+  const OTHER_ADDR_1 = 'bb1kjdjstflxpueykn92m2lfa9ap8wlp5rx805spc';
+  const OTHER_ADDR_2 = 'bb1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zql3w7';
+  const META_FLAGS = [
+    '--name',
+    'QA',
+    '--description',
+    'qa',
+    '--image',
+    'https://bitbadges.io/images/bitbadgeslogo.png',
+    '--creator',
+    TEST_CREATOR
+  ];
+
+  const stockCollectionTemplates: Array<{ name: string; args: string[] }> = [
+    {
+      name: 'address-list',
+      args: ['build', 'address-list', ...META_FLAGS, '--json-only']
+    },
+    {
+      name: 'custom-2fa',
+      args: ['build', 'custom-2fa', ...META_FLAGS, '--json-only']
+    },
+    {
+      name: 'custom-2fa (--burnable --transferable)',
+      args: ['build', 'custom-2fa', '--burnable', '--transferable', ...META_FLAGS, '--json-only']
+    },
+    {
+      name: 'vault',
+      args: ['build', 'vault', '--backing-coin', 'BADGE', '--symbol', 'vBADGE', ...META_FLAGS, '--json-only']
+    },
+    {
+      name: 'subscription',
+      args: [
+        'build',
+        'subscription',
+        '--interval',
+        'monthly',
+        '--price',
+        '1',
+        '--denom',
+        'BADGE',
+        '--recipient',
+        TEST_CREATOR,
+        ...META_FLAGS,
+        '--json-only'
+      ]
+    },
+    {
+      name: 'bounty',
+      args: [
+        'build',
+        'bounty',
+        '--amount',
+        '1',
+        '--denom',
+        'BADGE',
+        '--verifier',
+        TEST_CREATOR,
+        '--recipient',
+        OTHER_ADDR_1,
+        '--submitter',
+        OTHER_ADDR_2,
+        '--expiration',
+        '7d',
+        ...META_FLAGS,
+        '--json-only'
+      ]
+    },
+    {
+      name: 'payment-request',
+      args: [
+        'build',
+        'payment-request',
+        '--amount',
+        '1',
+        '--denom',
+        'BADGE',
+        '--payer',
+        OTHER_ADDR_1,
+        '--recipient',
+        TEST_CREATOR,
+        '--expiration',
+        '7d',
+        ...META_FLAGS,
+        '--json-only'
+      ]
+    },
+    {
+      name: 'payment-request-v2',
+      args: [
+        'build',
+        'payment-request-v2',
+        '--json',
+        JSON.stringify({
+          version: 2,
+          kind: 'invoice',
+          obligations: [
+            {
+              id: 'inv-1',
+              payer: { kind: 'addresses', addresses: [OTHER_ADDR_1] },
+              payouts: [{ recipient: TEST_CREATOR, denom: 'ubadge', amount: '1000000' }],
+              startTime: '1',
+              endTime: '9999999999999'
+            }
+          ]
+        }),
+        ...META_FLAGS,
+        '--json-only'
+      ]
+    },
+    {
+      name: 'crowdfund',
+      args: [
+        'build',
+        'crowdfund',
+        '--goal',
+        '10',
+        '--denom',
+        'BADGE',
+        '--crowdfunder',
+        TEST_CREATOR,
+        '--deadline',
+        '7d',
+        ...META_FLAGS,
+        '--json-only'
+      ]
+    },
+    {
+      name: 'auction',
+      args: [
+        'build',
+        'auction',
+        '--seller',
+        TEST_CREATOR,
+        '--bid-deadline',
+        '24h',
+        '--accept-window',
+        '24h',
+        ...META_FLAGS,
+        '--json-only'
+      ]
+    },
+    {
+      name: 'product-catalog',
+      args: [
+        'build',
+        'product-catalog',
+        '--store-address',
+        TEST_CREATOR,
+        '--products',
+        JSON.stringify([
+          {
+            name: 'Widget',
+            price: 1,
+            denom: 'BADGE',
+            image: 'https://bitbadges.io/images/bitbadgeslogo.png',
+            description: 'Test'
+          }
+        ]),
+        ...META_FLAGS,
+        '--json-only'
+      ]
+    },
+    {
+      name: 'prediction-market',
+      args: ['build', 'prediction-market', '--verifier', TEST_CREATOR, '--denom', 'BADGE', ...META_FLAGS, '--json-only']
+    },
+    {
+      name: 'smart-token',
+      args: ['build', 'smart-token', '--backing-coin', 'BADGE', '--symbol', 'sBADGE', ...META_FLAGS, '--json-only']
+    },
+    {
+      name: 'spendable-credit',
+      args: [
+        'build',
+        'spendable-credit',
+        '--payment-denom',
+        'BADGE',
+        '--provider',
+        TEST_CREATOR,
+        '--service-id',
+        'svc1',
+        '--price-per-pack',
+        '1000000',
+        '--credits-per-pack',
+        '10',
+        ...META_FLAGS,
+        '--json-only'
+      ]
+    },
+    {
+      name: 'credit-token',
+      args: [
+        'build',
+        'credit-token',
+        '--payment-denom',
+        'BADGE',
+        '--recipient',
+        TEST_CREATOR,
+        ...META_FLAGS,
+        '--json-only'
+      ]
+    }
+  ];
+
+  it.each(stockCollectionTemplates)('bb build $name passes full bb check (exit 0, 0 critical)', ({ args }) => {
+    const built = runCli(args);
+    expect(built.status).toBe(0);
+    const buildEnvelope = JSON.parse(built.stdout);
+    expect(buildEnvelope.ok).toBe(true);
+
+    const checked = runCli(['check', '-'], JSON.stringify(buildEnvelope.data));
+    expect(checked.status).toBe(0);
+    const checkEnvelope = JSON.parse(checked.stdout);
+    expect(checkEnvelope.ok).toBe(true);
+    expect(checkEnvelope.data.validate.valid).toBe(true);
+    expect(checkEnvelope.data.review.summary.critical).toBe(0);
+  });
+
+  it('address-list surfaces manager add/remove trust assumptions as warnings, not criticals', () => {
+    const built = runCli(['build', 'address-list', ...META_FLAGS, '--json-only']);
+    expect(built.status).toBe(0);
+    const checked = runCli(['check', '-'], JSON.stringify(JSON.parse(built.stdout).data));
+    expect(checked.status).toBe(0);
+    const findings = JSON.parse(checked.stdout).data.review.findings as Array<{ code: string; severity: string }>;
+    expect(findings.find((f) => f.code === 'review.audit.supply.mint_approval_manager_add_has_no_supply_limits')?.severity).toBe(
+      'warning'
+    );
+    expect(findings.find((f) => f.code === 'review.ux.forceful_transfers_allowed')?.severity).toBe('warning');
+  });
+});

@@ -6,7 +6,13 @@
 
 import type { Finding } from '../review-types.js';
 import type { UxCheck } from './shared.js';
-import { MAX_UINT, getApprovals, getAllApprovals, isTransferabilityPermanentlyLocked } from './shared.js';
+import {
+  MAX_UINT,
+  getApprovals,
+  getAllApprovals,
+  isTransferabilityPermanentlyLocked,
+  isExplicitNonMintWhitelist
+} from './shared.js';
 
 export const approvalsChecks: UxCheck[] = [
   // P5-1: fromListId "All" on non-mint approvals accidentally allows minting
@@ -110,19 +116,67 @@ export const approvalsChecks: UxCheck[] = [
         .slice(0, 5)
         .join(', ');
       const more = forcefulApprovals.length > 5 ? ` (+${forcefulApprovals.length - 5} more)` : '';
-      out.push({
-        code: 'review.ux.forceful_transfers_allowed',
-        severity: 'critical',
-        source: 'ux',
-        category: 'approvals',
-        title: { en: 'Forceful transfer overrides enabled' },
-        detail: {
-          en: `${forcefulApprovals.length} non-mint approval(s) override outgoing or incoming consent: ${names}${more}. Tokens under these approvals can be moved without the holder's permission. This is a legitimate design choice for some flows (subscription revoke, auction settlement, prediction market resolution) — verify each listed approval is intentional.`
-        },
-        recommendation: {
-          en: 'Verify each listed approval is intentional. If any should not allow forceful transfers, remove its override flags.'
-        }
-      });
+      const BURN_ADDRESS = 'bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7gvmv';
+      const standards: string[] = Array.isArray(value?.standards) ? value.standards : [];
+      // Canonical Address List removal (`manager-remove`): removing a member
+      // requires burning token ID 1 without the removed holder's signature, so
+      // `noForcefulPostMintTransfers` cannot be set on-chain. Downgrade to
+      // warning ONLY when the collection's sole declared standard is
+      // "Address List" AND every forceful approval is a single-token-1,
+      // explicit-whitelist-initiated, burn-only, outgoing-only removal with
+      // no coin transfers. Any other forceful approval (or any multi-standard
+      // or non-Address-List collection) stays critical.
+      const isCanonicalAddressListRemoveOnly =
+        standards.length === 1 &&
+        standards[0] === 'Address List' &&
+        forcefulApprovals.every((a: any) => {
+          const crit = a?.approvalCriteria || {};
+          const initiatedBy = typeof a?.initiatedByListId === 'string' ? a.initiatedByListId : '';
+          const hasCoinTransfers = Array.isArray(crit.coinTransfers) && crit.coinTransfers.length > 0;
+          const isSingleTokenOne =
+            Array.isArray(a?.tokenIds) &&
+            a.tokenIds.length === 1 &&
+            String(a.tokenIds[0]?.start) === '1' &&
+            String(a.tokenIds[0]?.end) === '1';
+          return (
+            a?.toListId === BURN_ADDRESS &&
+            crit.overridesFromOutgoingApprovals === true &&
+            crit.overridesToIncomingApprovals !== true &&
+            isExplicitNonMintWhitelist(initiatedBy) &&
+            isSingleTokenOne &&
+            !hasCoinTransfers
+          );
+        });
+
+      if (isCanonicalAddressListRemoveOnly) {
+        out.push({
+          code: 'review.ux.forceful_transfers_allowed',
+          severity: 'warning',
+          source: 'ux',
+          category: 'approvals',
+          title: { en: 'Forceful transfer overrides enabled' },
+          detail: {
+            en: `${forcefulApprovals.length} Address List removal approval(s) (${names}${more}) allow the designated manager to forcefully burn membership tokens (to ${BURN_ADDRESS}) without holder consent. This is intentional for the Address List standard so the manager can revoke list membership. Trust assumption: the designated manager can remove any member at any time.`
+          },
+          recommendation: {
+            en: `Verify initiatedByListId on ${names}${more} is the intended list manager and document this trust assumption for list consumers.`
+          }
+        });
+      } else {
+        out.push({
+          code: 'review.ux.forceful_transfers_allowed',
+          severity: 'critical',
+          source: 'ux',
+          category: 'approvals',
+          title: { en: 'Forceful transfer overrides enabled' },
+          detail: {
+            en: `${forcefulApprovals.length} non-mint approval(s) override outgoing or incoming consent: ${names}${more}. Tokens under these approvals can be moved without the holder's permission. This is a legitimate design choice for some flows (subscription revoke, auction settlement, prediction market resolution) — verify each listed approval is intentional.`
+          },
+          recommendation: {
+            en: 'Verify each listed approval is intentional. If any should not allow forceful transfers, remove its override flags.'
+          }
+        });
+      }
     }
 
     if (hasOverrides && invariantBlocksForceful) {

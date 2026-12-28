@@ -762,8 +762,10 @@ describe('custom-2fa builder', () => {
   test('allowPurgeIfExpired', () => {
     expect(r.collectionApprovals[0].approvalCriteria.autoDeletionOptions.allowPurgeIfExpired).toBe(true);
   });
-  test('disablePoolCreation', () => {
+  test('disablePoolCreation and noForcefulPostMintTransfers are locked true; collectionApprovals locked (BB-555)', () => {
     expect(r.invariants.disablePoolCreation).toBe(true);
+    expect(r.invariants.noForcefulPostMintTransfers).toBe(true);
+    expect(r.collectionPermissions.canUpdateCollectionApprovals.length).toBeGreaterThan(0);
   });
   test('burnable adds burn approval', () => {
     expect(val(buildCustom2FA({ ...META2FA, creator: 'bb1manager', burnable: true })).collectionApprovals.length).toBe(2);
@@ -974,6 +976,10 @@ describe('address-list builder', () => {
     expect(buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image', creator: CREATOR })).toEqual(
       buildAddressList({ name: 'My List', description: 'A test list.', image: 'ipfs://test-image', creator: CREATOR })
     );
+  });
+  test('locks canUpdateCollectionApprovals while keeping noForcefulPostMintTransfers false for manager-remove (BB-555)', () => {
+    expect(r.collectionPermissions.canUpdateCollectionApprovals.length).toBeGreaterThan(0);
+    expect(r.invariants.noForcefulPostMintTransfers).toBe(false);
   });
   test('passes verification with zero violations (any standard)', () => {
     expectCleanVerification(msg);
