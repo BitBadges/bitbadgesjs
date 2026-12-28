@@ -119,6 +119,31 @@ describe('auditCollection: Address List standard-aware uncapped mint rule (BB-55
     expect(finding?.severity).toBe('critical');
   });
 
+  it.each([
+    'AllWithMint',
+    'AllWithoutMint',
+    '!(Mint)',
+    '!None',
+    `!${MANAGER}`,
+    '!Mint',
+    'Mint',
+    'None',
+    'custom-list-id',
+    ''
+  ])('keeps severity critical for non-explicit-whitelist initiatedByListId %j', (initiatedByListId) => {
+    const result = auditCollection({ collection: makeCol({ approval: { initiatedByListId } }) });
+    const finding = result.findings.find((f) => f.title === 'Mint approval "manager-add" has no supply limits');
+    expect(finding?.severity).toBe('critical');
+  });
+
+  it('keeps severity critical for multi-standard collections declaring Address List alongside another standard', () => {
+    const result = auditCollection({
+      collection: makeCol({ standards: ['Address List', 'Fungible Tokens'] })
+    });
+    const finding = result.findings.find((f) => f.title === 'Mint approval "manager-add" has no supply limits');
+    expect(finding?.severity).toBe('critical');
+  });
+
   it('keeps severity critical when Address List mint approval covers non-token-1 range', () => {
     const result = auditCollection({
       collection: makeCol({ approval: { tokenIds: [{ start: '1', end: '10' }] } })

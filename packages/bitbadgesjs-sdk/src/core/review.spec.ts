@@ -166,6 +166,7 @@ describe('UX checks — representative sample', () => {
       fromListId: '!Mint',
       toListId: BURN,
       initiatedByListId: MANAGER,
+      tokenIds: [{ start: 1n, end: 1n }],
       approvalCriteria: {
         overridesFromOutgoingApprovals: true,
         overridesToIncomingApprovals: false
@@ -188,6 +189,17 @@ describe('UX checks — representative sample', () => {
     );
     expect(findByCode(nonStandard, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
 
+    // Multi-standard collection declaring Address List alongside another standard -> stays critical
+    const multiStandard = runUxChecks(
+      {
+        standards: ['Address List', 'Fungible Tokens'],
+        collectionApprovals: [canonicalRemove],
+        invariants: {}
+      },
+      ctx
+    );
+    expect(findByCode(multiStandard, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
+
     // Address List where removal sends to manager instead of burn -> stays critical
     const nonBurnTarget = runUxChecks(
       {
@@ -199,16 +211,49 @@ describe('UX checks — representative sample', () => {
     );
     expect(findByCode(nonBurnTarget, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
 
-    // Address List where anyone ('All') can forcefully burn -> stays critical
-    const publicInitiator = runUxChecks(
-      {
-        standards: ['Address List'],
-        collectionApprovals: [{ ...canonicalRemove, initiatedByListId: 'All' }],
-        invariants: {}
-      },
-      ctx
-    );
-    expect(findByCode(publicInitiator, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
+    // Address List where removal targets non-token-1 or missing tokenIds -> stays critical
+    for (const tokenIds of [
+      [{ start: 1n, end: 10n }],
+      [{ start: 2n, end: 2n }],
+      [{ start: 1n, end: 1n }, { start: 2n, end: 2n }],
+      [],
+      undefined
+    ]) {
+      const nonTokenOne = runUxChecks(
+        {
+          standards: ['Address List'],
+          collectionApprovals: [{ ...canonicalRemove, tokenIds }],
+          invariants: {}
+        },
+        ctx
+      );
+      expect(findByCode(nonTokenOne, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
+    }
+
+    // Address List where initiation is not an explicit non-Mint whitelist -> stays critical
+    for (const initiatedByListId of [
+      'All',
+      'AllWithMint',
+      'AllWithoutMint',
+      '!(Mint)',
+      '!None',
+      `!${MANAGER}`,
+      '!Mint',
+      'Mint',
+      'None',
+      'custom-list-id',
+      ''
+    ]) {
+      const nonWhitelistInitiator = runUxChecks(
+        {
+          standards: ['Address List'],
+          collectionApprovals: [{ ...canonicalRemove, initiatedByListId }],
+          invariants: {}
+        },
+        ctx
+      );
+      expect(findByCode(nonWhitelistInitiator, 'review.ux.forceful_transfers_allowed')?.severity).toBe('critical');
+    }
 
     // Address List with incoming override or coinTransfers on removal -> stays critical
     const incomingOverride = runUxChecks(

@@ -9,6 +9,7 @@
 import { normalizeForReview } from './review-normalize.js';
 import { parseInlineCustomData } from '../api-indexer/metadata/inlineCustomData.js';
 import { generateAliasAddressForIBCBackedDenom } from './aliases.js';
+import { isExplicitNonMintWhitelist } from './review-ux/shared.js';
 
 const MAX_UINT64 = 18446744073709551615n;
 
@@ -416,24 +417,23 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
 
         if (!hasAmountLimit && !hasTransferLimit && !hasPredetermined) {
           // Canonical Address List membership collections intentionally allow
-          // the designated manager (non-wildcard initiatedByListId) to add an
-          // unbounded number of members (token ID 1) over the life of the list.
-          // Downgrade to warning with an explicit trust assumption ONLY when
-          // the collection declares the "Address List" standard and the mint
-          // approval matches that restricted single-token shape; all other
-          // collections (and any public/unrestricted Address List mint) stay
-          // critical.
-          const isRestrictedInitiator =
-            initiatedBy.trim() !== '' && initiatedBy !== 'All' && initiatedBy !== '!Mint';
+          // the designated manager (explicit non-Mint whitelist initiatedByListId)
+          // to add an unbounded number of members (token ID 1) over the life of
+          // the list. Downgrade to warning with an explicit trust assumption ONLY
+          // when the collection's sole declared standard is "Address List" and
+          // the mint approval matches that restricted single-token shape; all
+          // other collections stay critical.
+          const isSoleAddressListStandard =
+            colStandards.length === 1 && colStandards[0] === 'Address List';
           const isSingleTokenOne =
             Array.isArray(approval.tokenIds) &&
             approval.tokenIds.length === 1 &&
             approval.tokenIds[0]?.start === 1n &&
             approval.tokenIds[0]?.end === 1n;
           const isCanonicalAddressListAdd =
-            colStandards.includes('Address List') &&
+            isSoleAddressListStandard &&
             toId === 'All' &&
-            isRestrictedInitiator &&
+            isExplicitNonMintWhitelist(initiatedBy) &&
             isSingleTokenOne;
 
           if (isCanonicalAddressListAdd) {

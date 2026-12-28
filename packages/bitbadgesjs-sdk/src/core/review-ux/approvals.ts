@@ -6,7 +6,13 @@
 
 import type { Finding } from '../review-types.js';
 import type { UxCheck } from './shared.js';
-import { MAX_UINT, getApprovals, getAllApprovals, isTransferabilityPermanentlyLocked } from './shared.js';
+import {
+  MAX_UINT,
+  getApprovals,
+  getAllApprovals,
+  isTransferabilityPermanentlyLocked,
+  isExplicitNonMintWhitelist
+} from './shared.js';
 
 export const approvalsChecks: UxCheck[] = [
   // P5-1: fromListId "All" on non-mint approvals accidentally allows minting
@@ -115,23 +121,29 @@ export const approvalsChecks: UxCheck[] = [
       // Canonical Address List removal (`manager-remove`): removing a member
       // requires burning token ID 1 without the removed holder's signature, so
       // `noForcefulPostMintTransfers` cannot be set on-chain. Downgrade to
-      // warning ONLY when the collection declares "Address List" AND every
-      // forceful approval is a manager-restricted, burn-only, outgoing-only
-      // removal with no coin transfers. Any other forceful approval (or any
-      // non-Address-List collection) stays critical.
+      // warning ONLY when the collection's sole declared standard is
+      // "Address List" AND every forceful approval is a single-token-1,
+      // explicit-whitelist-initiated, burn-only, outgoing-only removal with
+      // no coin transfers. Any other forceful approval (or any multi-standard
+      // or non-Address-List collection) stays critical.
       const isCanonicalAddressListRemoveOnly =
-        standards.includes('Address List') &&
+        standards.length === 1 &&
+        standards[0] === 'Address List' &&
         forcefulApprovals.every((a: any) => {
           const crit = a?.approvalCriteria || {};
-          const initiatedBy = typeof a?.initiatedByListId === 'string' ? a.initiatedByListId.trim() : '';
+          const initiatedBy = typeof a?.initiatedByListId === 'string' ? a.initiatedByListId : '';
           const hasCoinTransfers = Array.isArray(crit.coinTransfers) && crit.coinTransfers.length > 0;
+          const isSingleTokenOne =
+            Array.isArray(a?.tokenIds) &&
+            a.tokenIds.length === 1 &&
+            String(a.tokenIds[0]?.start) === '1' &&
+            String(a.tokenIds[0]?.end) === '1';
           return (
             a?.toListId === BURN_ADDRESS &&
             crit.overridesFromOutgoingApprovals === true &&
             crit.overridesToIncomingApprovals !== true &&
-            initiatedBy !== '' &&
-            initiatedBy !== 'All' &&
-            initiatedBy !== '!Mint' &&
+            isExplicitNonMintWhitelist(initiatedBy) &&
+            isSingleTokenOne &&
             !hasCoinTransfers
           );
         });
