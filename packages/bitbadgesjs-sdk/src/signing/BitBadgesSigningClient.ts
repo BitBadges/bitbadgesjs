@@ -110,8 +110,8 @@ export class BitBadgesSigningClient {
 
     // Resolve network configuration from preset or custom values
     const network: NetworkMode = options.network || 'mainnet';
-    // Fail fast if the selected network is currently disabled (e.g. testnet
-    // shutdown). Override via BITBADGES_TESTNET_OFFLINE=false for local dev.
+    // Fail fast if the selected network preset is marked disabled.
+    // Override via BITBADGES_TESTNET_OFFLINE=false for local dev.
     assertNetworkAvailable(network);
     const baseConfig = NETWORK_CONFIGS[network];
 

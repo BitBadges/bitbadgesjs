@@ -6,7 +6,7 @@ import { UintRangeArray } from '@/core/uintRanges.js';
 import { getConverterFunction } from '@/common/base.js';
 
 /**
- * This function returns the [Metadata ID](https://docs.bitbadges.io/for-developers/bitbadges-sdk/common-snippets/metadata-ids)
+ * This function returns the [Metadata ID](https://docs.bitbadges.io/sdk/snippets/token-metadata)
  * for a specific token ID. Returns -1 if not found.
  *
  * @remarks
@@ -62,7 +62,7 @@ export const getMetadataIdForTokenId = <T extends NumberType>(tokenId: T, tokenM
 };
 
 /**
- * This function returns the [Metadata IDs](https://docs.bitbadges.io/for-developers/bitbadges-sdk/common-snippets/metadata-ids)
+ * This function returns the [Metadata IDs](https://docs.bitbadges.io/sdk/snippets/token-metadata)
  * for a specific token URI. Returns an empty array if not found.
  *
  * @remarks
@@ -151,7 +151,7 @@ export const getMetadataIdsForUri = <T extends NumberType>(uri: string, tokenMet
 };
 
 /**
- * This returns the max [Metadata ID](https://docs.bitbadges.io/for-developers/bitbadges-sdk/common-snippets/metadata-ids)
+ * This returns the max [Metadata ID](https://docs.bitbadges.io/sdk/snippets/token-metadata)
  * for a collection.
  *
  * @category Metadata IDs
@@ -175,7 +175,7 @@ export function getMaxMetadataId<T extends NumberType>(tokenMetadata: TokenMetad
 }
 
 /**
- * This returns the URIs for a specific [Metadata ID](https://docs.bitbadges.io/for-developers/bitbadges-sdk/common-snippets/metadata-ids).
+ * This returns the URIs for a specific [Metadata ID](https://docs.bitbadges.io/sdk/snippets/token-metadata).
  * Returns an empty array if not found.
  *
  * @remarks
@@ -241,7 +241,7 @@ export function getUrisForMetadataIds<T extends NumberType>(metadataIds: T[], co
 }
 
 /**
- * This return the token IDs for a specific [Metadata ID](https://docs.bitbadges.io/for-developers/bitbadges-sdk/common-snippets/metadata-ids).
+ * This return the token IDs for a specific [Metadata ID](https://docs.bitbadges.io/sdk/snippets/token-metadata).
  * Returns an empty array if not found.
  *
  * @remarks

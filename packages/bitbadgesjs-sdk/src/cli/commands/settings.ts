@@ -102,8 +102,8 @@ addOutputOptions(
   }
 
   // Fail fast if the user tries to persist a currently-disabled network
-  // (e.g. testnet is temporarily offline). This catches misconfiguration
-  // at config-write time rather than at every later command.
+  // preset. This catches misconfiguration at config-write time rather
+  // than at every later command.
   if (key === 'network') {
     try {
       assertNetworkAvailable(value);

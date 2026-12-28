@@ -257,8 +257,8 @@ export interface iEstimateSwapSuccessResponse {
     /** The amount of tokens being swapped in (token in). */
     tokenInAmount: string;
     /**
-     * Messages for multi-chain routing.
-     * Contains either a multi-chain message (for Cosmos chains) or an EVM transaction (for EVM chains).
+     * Messages for cross-chain routing.
+     * Contains either a Cosmos cross-chain message (`multi_chain_msg`) or an EVM transaction (`evm_tx`).
      * These messages are used to execute the swap across different chains if needed.
      */
     skipGoMsgs: SkipGoMessage[];

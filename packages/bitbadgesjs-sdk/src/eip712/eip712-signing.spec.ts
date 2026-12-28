@@ -20,7 +20,7 @@ import { hashTypedData } from './hash.js';
 import { recoverEvmPublicKey, stripRecoveryByte } from './recover.js';
 
 const EIP155_CHAIN_ID = 50025;
-const COSMOS_CHAIN_ID = 'bitbadges-2';
+const COSMOS_CHAIN_ID = 'bitbadges-testnet-1';
 const FEE = { amount: '1000', denom: 'ubadge', gas: 200000 };
 
 function sampleMsgSendTyped() {

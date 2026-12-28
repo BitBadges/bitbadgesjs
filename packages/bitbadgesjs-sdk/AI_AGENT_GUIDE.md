@@ -37,7 +37,7 @@ For other MCP clients, point at the `bitbadges-builder` executable installed alo
 
 ### Full docs
 
-<https://docs.bitbadges.io/for-developers/ai-agents/builder-tools>
+<https://docs.bitbadges.io/agents/mcp-tools>
 
 ### When to fall back to the classes below
 
@@ -484,7 +484,7 @@ bitbadges-cli api accounts get-account --body '{"address":"bb1..."}' --with-sess
 2FA accounts pass `--2fa <totp>` (or `--2fa-backup <code>`) to `auth
 login`. Switch active address with `auth use <addr>`; inspect with
 `auth status [--check]` and `auth whoami`. Full reference:
-<https://docs.bitbadges.io/for-developers/cli/auth-commands>.
+<https://docs.bitbadges.io/cli/auth>.
 
 #### Confirming a tx landed: `tx status` / `tx wait`
 
@@ -1226,7 +1226,7 @@ const col3 = await api.getCollections({ collectionsToFetch: [{ collectionId: '3'
 ### Official Documentation
 
 - **SDK GitHub**: https://github.com/bitbadges/bitbadgesjs
-- **API Documentation**: https://docs.bitbadges.io/for-developers/bitbadges-api/api
+- **API Documentation**: https://docs.bitbadges.io/api
 - **Reference Implementations**:
   - [BitBadges Frontend](https://github.com/BitBadges/bitbadges-frontend)
   - [BitBadges Indexer](https://github.com/BitBadges/bitbadges-indexer)

@@ -17,7 +17,7 @@ import { BaseTypedArray } from '@/common/typed-arrays.js';
  *
  * @category Balances
  *
- * @see [BitBadges Documentation - Balances](https://docs.bitbadges.io/for-developers/core-concepts/balances)
+ * @see [BitBadges Documentation - Balances](https://docs.bitbadges.io/token-standard/concepts/balances)
  */
 export class Balance<T extends NumberType> extends BaseNumberTypeClass<Balance<T>> implements iBalance<T> {
   amount: T;

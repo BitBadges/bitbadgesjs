@@ -38,7 +38,7 @@ export function maybePrintFirstRunBanner(argv: readonly string[]): void {
       '  bb simulate tx.json --creator <signer>  # use the intended network\n' +
       '  bb deploy --browser --msg-file tx.json --expected-address <signer>\n' +
       'Replace angle-bracket placeholders; select the same network for every step.\n' +
-      'Docs: https://docs.bitbadges.io/for-developers/ai-agents\n' +
+      'Docs: https://docs.bitbadges.io/agents\n' +
       '\n' +
       'Tip — install tab completion for faster discovery:\n' +
       '  bb completion bash >> ~/.bashrc        # bash\n' +

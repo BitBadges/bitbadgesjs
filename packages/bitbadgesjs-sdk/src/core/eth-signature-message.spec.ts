@@ -42,7 +42,7 @@ describe('v35 ETH signature challenge message', () => {
   it('separates ambiguous identifiers and chain IDs', () => {
     const message = getETHSignatureChallengeMessage(context);
     expect(getETHSignatureChallengeMessage({ ...context, approvalId: 'a', challengeId: 'b-c' })).not.toBe(message);
-    expect(getETHSignatureChallengeMessage({ ...context, chainId: 'bitbadges-2' })).not.toBe(message);
+    expect(getETHSignatureChallengeMessage({ ...context, chainId: 'bitbadges-testnet-1' })).not.toBe(message);
   });
 
   it('rejects invalid nonce encodings', () => {

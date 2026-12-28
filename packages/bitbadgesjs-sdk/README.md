@@ -61,7 +61,7 @@ typed errors, cost reporting, image placeholder substitution, health checks,
 and a `/internals` escape hatch for DIY loops.
 
 Examples: [`examples/builder-agent/`](https://github.com/BitBadges/bitbadgesjs/tree/main/packages/bitbadgesjs-sdk/examples/builder-agent). Full guide:
-<https://docs.bitbadges.io/for-developers/ai-agents/programmatic-agent>
+<https://docs.bitbadges.io/agents/programmatic-agent>
 
 ### 2. MCP builder (Claude Desktop / Cursor / Claude Code)
 
@@ -73,7 +73,7 @@ claude mcp add bitbadges-builder -- bitbadges-builder
 ```
 
 Full walkthrough, tool reference, and skill instructions:
-<https://docs.bitbadges.io/for-developers/ai-agents/builder-tools>
+<https://docs.bitbadges.io/agents/mcp-tools>
 
 ### 3. Hand-rolled transactions via SDK classes
 
@@ -121,7 +121,7 @@ Other subcommands: `auth status [--check]`, `auth use <addr>`,
 `--2fa <totp>` (or `--2fa-backup <code>`) to `auth login`. Multi-account
 support is built in — store as many addresses as you want, switch via
 `auth use`. Full reference:
-<https://docs.bitbadges.io/for-developers/cli/auth-commands>
+<https://docs.bitbadges.io/cli/auth>
 
 ## CLI verbs for the agent loop
 
@@ -269,7 +269,7 @@ The SDK ships preset network configs (`mainnet`, `testnet`, `local`) used by `Bi
 - `testnet` — Cosmos chain ID `bitbadges-testnet-1`, EVM chain ID `50025`, API `https://api-testnet.bitbadges.io`
 - `local` — Cosmos chain ID `bitbadges-1`, EVM chain ID `90123`, API `http://localhost:3001`
 
-See [docs.bitbadges.io](https://docs.bitbadges.io/for-developers/bitbadges-blockchain/testnet-mode) for full details.
+See [docs.bitbadges.io](https://docs.bitbadges.io/chain/testnet) for full details.
 
 ## Core Concepts
 
@@ -444,7 +444,7 @@ This shouldn't occur - the SDK checks for `process` existence. If it does, ensur
 ## Additional Resources
 
 - **Detailed Patterns & Examples**: See [AI_AGENT_GUIDE.md](https://github.com/BitBadges/bitbadgesjs/blob/main/packages/bitbadgesjs-sdk/AI_AGENT_GUIDE.md) for comprehensive patterns
-- **API Documentation**: https://docs.bitbadges.io/for-developers/bitbadges-api/api
+- **API Documentation**: https://docs.bitbadges.io/api
 - **GitHub**: https://github.com/bitbadges/bitbadgesjs
 - **Broadcast Helper**: https://bitbadges.io/dev/broadcast
 

@@ -68,7 +68,7 @@ it.each(['memo', 'amount', 'sequence', 'fee', 'publicKey', 'signature', 'extensi
 );
 it.each(['cosmos', 'evm', 'account'])('rejects wrong trusted %s context', async (field) => {
   const opts = options();
-  if (field === 'cosmos') opts.cosmosChainId = 'bitbadges-2';
+  if (field === 'cosmos') opts.cosmosChainId = 'bitbadges-testnet-1';
   if (field === 'evm') opts.eip155ChainId = 50025;
   if (field === 'account') opts.getAccountNumber.mockResolvedValue(accountNumber + 1n);
   await expect(verifyEip712Tx(fixture().toBinary(), opts)).rejects.toThrow();
