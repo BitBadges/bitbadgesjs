@@ -72,8 +72,9 @@ function normalizeTransferDigestAddress(address: string, role: 'from' | 'to'): s
   }
 
   if (address.startsWith('0x') || address.startsWith('0X')) {
-    const converted = convertToCosmosAddress(address);
-    if (!converted) {
+    const normalizedHex = `0x${address.slice(2)}`;
+    const converted = convertToCosmosAddress(normalizedHex);
+    if (!converted || converted.length !== 41) {
       throw new Error(`Invalid EVM ${role} address for transfer digest: ${address}`);
     }
     return converted.toLowerCase();

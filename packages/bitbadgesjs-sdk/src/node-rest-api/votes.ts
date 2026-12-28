@@ -20,10 +20,19 @@ export interface GetVoteQueryParams extends GetVotesQueryParams {
  * Generates the gRPC-Gateway REST endpoint for `tokenization.Query/GetVote`,
  * forwarding the optional `transferDigest` query parameter when provided.
  *
+ * Note: requires a non-empty `approverAddress` because empty path segments (`//`)
+ * cannot be routed cleanly over Cosmos LCD/gRPC-Gateway. For collection-level approvals
+ * (`approverAddress === ""`), use {@link buildQueryGetVoteRequest} over gRPC/ABCI instead.
+ *
  * @category Node REST API
  */
 export function generateEndpointGetVote(params: GetVoteQueryParams): string {
-  const approver = encodeURIComponent(params.approverAddress ?? '');
+  if (!params.approverAddress) {
+    throw new Error(
+      'generateEndpointGetVote requires a non-empty approverAddress for REST path routing; for collection-level approvals (empty approverAddress), use buildQueryGetVoteRequest over gRPC/ABCI instead'
+    );
+  }
+  const approver = encodeURIComponent(params.approverAddress);
   const base =
     `/bitbadges/bitbadgeschain/tokenization/get_vote` +
     `/${encodeURIComponent(params.collectionId.toString())}` +
@@ -43,10 +52,19 @@ export function generateEndpointGetVote(params: GetVoteQueryParams): string {
  * Generates the gRPC-Gateway REST endpoint for `tokenization.Query/GetVotes`,
  * forwarding the optional `transferDigest` query parameter when provided.
  *
+ * Note: requires a non-empty `approverAddress` because empty path segments (`//`)
+ * cannot be routed cleanly over Cosmos LCD/gRPC-Gateway. For collection-level approvals
+ * (`approverAddress === ""`), use {@link buildQueryGetVotesRequest} over gRPC/ABCI instead.
+ *
  * @category Node REST API
  */
 export function generateEndpointGetVotes(params: GetVotesQueryParams): string {
-  const approver = encodeURIComponent(params.approverAddress ?? '');
+  if (!params.approverAddress) {
+    throw new Error(
+      'generateEndpointGetVotes requires a non-empty approverAddress for REST path routing; for collection-level approvals (empty approverAddress), use buildQueryGetVotesRequest over gRPC/ABCI instead'
+    );
+  }
+  const approver = encodeURIComponent(params.approverAddress);
   const base =
     `/bitbadges/bitbadgeschain/tokenization/get_votes` +
     `/${encodeURIComponent(params.collectionId.toString())}` +

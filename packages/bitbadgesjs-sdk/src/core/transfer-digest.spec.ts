@@ -283,12 +283,32 @@ describe('Canonical Transfer Digest (BB-483 — byte-for-byte Go parity)', () =>
 
       const dFromEth = computeTransferDigest(senderEth, recipientEth, sampleBalances);
       const dFromLowerEth = computeTransferDigest(senderEth.toLowerCase(), recipientEth.toLowerCase(), sampleBalances);
+      const dFromUpperPrefixAndBody = computeTransferDigest(senderEth.toUpperCase(), recipientEth.toUpperCase(), sampleBalances);
+      const dFromUpperPrefixLowerBody = computeTransferDigest(
+        '0X' + senderEth.slice(2).toLowerCase(),
+        '0X' + recipientEth.slice(2).toLowerCase(),
+        sampleBalances
+      );
+      const dFromLowerPrefixUpperBody = computeTransferDigest(
+        '0x' + senderEth.slice(2).toUpperCase(),
+        '0x' + recipientEth.slice(2).toUpperCase(),
+        sampleBalances
+      );
       const dFromBb = computeTransferDigest(senderBb, recipientBb, sampleBalances);
       const dFromUpperBb = computeTransferDigest(senderBb.toUpperCase(), recipientBb.toUpperCase(), sampleBalances);
 
       expect(dFromEth).toBe(dFromBb);
       expect(dFromLowerEth).toBe(dFromBb);
+      expect(dFromUpperPrefixAndBody).toBe(dFromBb);
+      expect(dFromUpperPrefixLowerBody).toBe(dFromBb);
+      expect(dFromLowerPrefixUpperBody).toBe(dFromBb);
       expect(dFromUpperBb).toBe(dFromBb);
+
+      // Ensure uppercase 0X... never collides with the empty-bytes bech32 encoding (bb10d0efl)
+      expect(transferDigestPreimage(senderEth.toUpperCase(), recipientEth.toUpperCase(), sampleBalances)).not.toContain('bb10d0efl');
+      expect(
+        transferDigestPreimage('0X' + senderEth.slice(2).toLowerCase(), '0X' + recipientEth.slice(2).toLowerCase(), sampleBalances)
+      ).not.toContain('bb10d0efl');
 
       // Mint -> 0x recipient matches Mint -> bb1 recipient
       expect(computeTransferDigest('Mint', recipientEth, sampleBalances)).toBe(
@@ -500,11 +520,8 @@ describe('Payload-bound proto, SDK classes, MsgCastVote, queries, and audit/vali
           })
         ]
       });
-      const protoBytes = crit.toProto().toBinary();
-      const restored =
-        CriteriaClass === ApprovalCriteria
-          ? ApprovalCriteria.fromProto(protoChallenges.VotingChallenge ? (crit.toProto().constructor as any).fromBinary(protoBytes) : (null as any), BigIntify)
-          : (CriteriaClass as any).fromProto((crit.toProto().constructor as any).fromBinary(protoBytes), BigIntify);
+      const protoMsg = crit.toProto();
+      const restored = (CriteriaClass as any).fromProto((protoMsg.constructor as any).fromBinary(protoMsg.toBinary()), BigIntify);
       expect(restored.votingChallenges?.[0].bindTransferPayload).toBe(true);
       expect(restored.ethSignatureChallenges?.[0].bindTransferPayload).toBe(true);
     }
@@ -631,39 +648,57 @@ describe('Payload-bound proto, SDK classes, MsgCastVote, queries, and audit/vali
   });
 
   it('forwards optional transferDigest in QueryGetVoteRequest (field 7), QueryGetVotesRequest (field 6), and REST helpers', () => {
-    const baseVoteParams = {
+    const approverAddr = 'bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu';
+    const userLevelVoteParams = {
+      collectionId: '1',
+      approvalLevel: 'outgoing',
+      approverAddress: approverAddr,
+      approvalId: 'app-1',
+      proposalId: 'prop-1',
+      voterAddress: approverAddr
+    };
+    const collectionLevelVoteParams = {
       collectionId: '1',
       approvalLevel: 'collection',
       approverAddress: '',
       approvalId: 'app-1',
       proposalId: 'prop-1',
-      voterAddress: 'bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu'
+      voterAddress: approverAddr
     };
 
-    expect(generateEndpointGetVote(baseVoteParams)).toBe(
-      '/bitbadges/bitbadgeschain/tokenization/get_vote/1/collection//app-1/prop-1/bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu'
+    expect(generateEndpointGetVote(userLevelVoteParams)).toBe(
+      `/bitbadges/bitbadgeschain/tokenization/get_vote/1/outgoing/${approverAddr}/app-1/prop-1/${approverAddr}`
     );
-    expect(generateEndpointGetVote({ ...baseVoteParams, transferDigest: sampleDigest })).toBe(
-      `/bitbadges/bitbadgeschain/tokenization/get_vote/1/collection//app-1/prop-1/bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu?transferDigest=${sampleDigest}`
-    );
-
-    expect(generateEndpointGetVotes(baseVoteParams)).toBe(
-      '/bitbadges/bitbadgeschain/tokenization/get_votes/1/collection//app-1/prop-1'
-    );
-    expect(generateEndpointGetVotes({ ...baseVoteParams, transferDigest: sampleDigest })).toBe(
-      `/bitbadges/bitbadgeschain/tokenization/get_votes/1/collection//app-1/prop-1?transferDigest=${sampleDigest}`
+    expect(generateEndpointGetVote({ ...userLevelVoteParams, transferDigest: sampleDigest })).toBe(
+      `/bitbadges/bitbadgeschain/tokenization/get_vote/1/outgoing/${approverAddr}/app-1/prop-1/${approverAddr}?transferDigest=${sampleDigest}`
     );
 
-    const getVoteReq = buildQueryGetVoteRequest({ ...baseVoteParams, transferDigest: sampleDigest });
+    expect(generateEndpointGetVotes(userLevelVoteParams)).toBe(
+      `/bitbadges/bitbadgeschain/tokenization/get_votes/1/outgoing/${approverAddr}/app-1/prop-1`
+    );
+    expect(generateEndpointGetVotes({ ...userLevelVoteParams, transferDigest: sampleDigest })).toBe(
+      `/bitbadges/bitbadgeschain/tokenization/get_votes/1/outgoing/${approverAddr}/app-1/prop-1?transferDigest=${sampleDigest}`
+    );
+
+    // Empty approverAddress (collection-level) must throw on REST path helpers and direct callers to gRPC/ABCI builders
+    expect(() => generateEndpointGetVote(collectionLevelVoteParams)).toThrow(/buildQueryGetVoteRequest/);
+    expect(() => generateEndpointGetVote({ ...collectionLevelVoteParams, approverAddress: undefined })).toThrow(/buildQueryGetVoteRequest/);
+    expect(() => generateEndpointGetVotes(collectionLevelVoteParams)).toThrow(/buildQueryGetVotesRequest/);
+    expect(() => generateEndpointGetVotes({ ...collectionLevelVoteParams, approverAddress: undefined })).toThrow(/buildQueryGetVotesRequest/);
+
+    // Protobuf request builders support both empty (collection-level) and non-empty approverAddress
+    const getVoteReq = buildQueryGetVoteRequest({ ...collectionLevelVoteParams, transferDigest: sampleDigest });
     expect(protoQuery.QueryGetVoteRequest.fromBinary(getVoteReq.toBinary()).transferDigest).toBe(sampleDigest);
+    expect(protoQuery.QueryGetVoteRequest.fromBinary(getVoteReq.toBinary()).approverAddress).toBe('');
 
-    const getVotesReq = buildQueryGetVotesRequest({ ...baseVoteParams, transferDigest: sampleDigest });
+    const getVotesReq = buildQueryGetVotesRequest({ ...collectionLevelVoteParams, transferDigest: sampleDigest });
     expect(protoQuery.QueryGetVotesRequest.fromBinary(getVotesReq.toBinary()).transferDigest).toBe(sampleDigest);
+    expect(protoQuery.QueryGetVotesRequest.fromBinary(getVotesReq.toBinary()).approverAddress).toBe('');
 
-    expect(() => generateEndpointGetVote({ ...baseVoteParams, transferDigest: 'bad' })).toThrow();
-    expect(() => generateEndpointGetVotes({ ...baseVoteParams, transferDigest: 'bad' })).toThrow();
-    expect(() => buildQueryGetVoteRequest({ ...baseVoteParams, transferDigest: 'bad' })).toThrow();
-    expect(() => buildQueryGetVotesRequest({ ...baseVoteParams, transferDigest: 'bad' })).toThrow();
+    expect(() => generateEndpointGetVote({ ...userLevelVoteParams, transferDigest: 'bad' })).toThrow();
+    expect(() => generateEndpointGetVotes({ ...userLevelVoteParams, transferDigest: 'bad' })).toThrow();
+    expect(() => buildQueryGetVoteRequest({ ...collectionLevelVoteParams, transferDigest: 'bad' })).toThrow();
+    expect(() => buildQueryGetVotesRequest({ ...collectionLevelVoteParams, transferDigest: 'bad' })).toThrow();
   });
 
   it('flags payload-bound approvals in auditCollection approvalSummary', () => {
