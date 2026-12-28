@@ -46,9 +46,8 @@ CI Run Tests: Node 22 + Bun 1.4.5, then `bun install --frozen-lockfile`, `bun te
 ## Release Checklist
 
 1. Bump `"version"` in `packages/bitbadgesjs-sdk/package.json` on `main`.
-2. Push a matching `vX.Y.Z` tag (or publish a GitHub Release with that tag) to trigger `.github/workflows/publish.yml`.
-3. Approve the `npm-publish` environment deployment and confirm `bitbadges@X.Y.Z` is live on npm.
-4. Bump `SDK_VERSION` in `BitBadges/bitbadgeschain` `install.sh` to `X.Y.Z` so `install.bitbadges.io` installs the new SDK CLI.
+2. Push a matching `vX.Y.Z` tag (or publish a GitHub Release with that tag) to trigger `.github/workflows/publish.yml` (publishes directly via npm OIDC with no manual gate).
+3. Confirm `bitbadges@X.Y.Z` is live on npm and `SDK_VERSION` in `BitBadges/bitbadgeschain` `install.sh` is updated to `X.Y.Z`.
 
 ## Related Repos
 
