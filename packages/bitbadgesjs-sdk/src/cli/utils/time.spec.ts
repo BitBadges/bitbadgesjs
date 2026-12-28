@@ -18,8 +18,29 @@ describe('parseTimeFlag', () => {
     expect(parseTimeFlag('1748140800000', '--expiry')).toBe(1_748_140_800_000n);
   });
 
-  it('accepts raw ms-since-epoch at the 10-digit boundary', () => {
-    expect(parseTimeFlag('1700000000', '--expiry')).toBe(1_700_000_000n);
+  it('rejects 10-digit Unix epoch-seconds with WARN_EPOCH_SECONDS_INSTEAD_OF_MS and ms conversion hint', () => {
+    try {
+      parseTimeFlag('1700000000', '--expiry');
+      throw new Error('expected throw');
+    } catch (e: any) {
+      expect(e.code).toBe('invalid_input');
+      expect(e.warningCode).toBe('WARN_EPOCH_SECONDS_INSTEAD_OF_MS');
+      expect(e.message).toContain('WARN_EPOCH_SECONDS_INSTEAD_OF_MS');
+      expect(e.message).toContain('1700000000000');
+      expect(e.message).toContain('--expiry');
+      expect(e.details?.suggestedMs).toBe('1700000000000');
+      expect(e.hint).toContain('1700000000000');
+    }
+  });
+
+  it('rejects epoch-seconds values suffixed with ms (e.g. 1800000000ms) instead of adding ~20.8 days', () => {
+    expect(() => parseTimeFlag('1800000000ms', '--expiry')).toThrow(/WARN_EPOCH_SECONDS_INSTEAD_OF_MS/);
+    expect(() => parseTimeFlag('1800000000ms', '--expiry')).toThrow(/1800000000000/);
+  });
+
+  it('accepts valid short relative millisecond durations (< 1_000_000_000ms)', () => {
+    expect(parseTimeFlag('60000ms', '--expiry')).toBe(1_700_000_000_000n + 60_000n);
+    expect(parseTimeFlag('86400000ms', '--expiry')).toBe(1_700_000_000_000n + 86_400_000n);
   });
 
   it('parses 24h duration as delta from now', () => {

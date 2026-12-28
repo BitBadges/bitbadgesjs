@@ -13,7 +13,8 @@ import {
   metadataFromFlat,
   MetadataMissingError,
   approvalMetadata,
-  normalizeCreatorAddress
+  normalizeCreatorAddress,
+  assertNotEpochSeconds
 } from './shared.js';
 
 export interface SpendableCreditPurchaseOption {
@@ -58,6 +59,9 @@ export function buildSpendableCredit(params: SpendableCreditParams): any {
     if (!/^[1-9][0-9]*$/.test(value) || BigInt(value) > BigInt(MAX_UINT64)) throw new Error(`${field} must be a positive uint64 integer.`);
   };
   positive(params.expiresAt ?? MAX_UINT64, 'expiresAt');
+  if (params.expiresAt !== undefined) {
+    assertNotEpochSeconds(params.expiresAt, { mode: 'timestamp', flag: '--expires-at' });
+  }
   const normalized = options.map((option) => {
     positive(option.pricePerPack, 'pricePerPack');
     positive(option.creditsPerPack, 'creditsPerPack');

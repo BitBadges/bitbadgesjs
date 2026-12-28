@@ -25,10 +25,14 @@ import {
 } from './shared.js';
 
 export interface BountyParams {
-  amount: number; // display units
-  denom: string; // USDC, BADGE, etc.
-  verifier: string; // bb1... address
-  recipient: string; // bb1... address
+  /** Bounty payout amount in DISPLAY units (e.g. 1.5 for 1.5 BADGE = 1500000000 ubadge, or 10 for 10 USDC = 10000000 base units). Always display units — do NOT pass micro/base units. */
+  amount: number;
+  /** Payment coin symbol (BADGE, USDC, ATOM, OSMO) or canonical BitBadges denom (ubadge, ibc/...). Note: `amount` is ALWAYS interpreted in display units for this coin. */
+  denom: string;
+  /** Verifier address (bb1...) who votes to accept or deny the bounty. */
+  verifier: string;
+  /** Recipient address (bb1...) who receives the bounty payout on accept. Must differ from `submitter`. */
+  recipient: string;
   /**
    * Submitter address (bb1...) — receives the refund on deny / expire.
    * Required: the chain rejects empty `to` when `overrideToWithInitiator`
@@ -37,7 +41,8 @@ export interface BountyParams {
    * to the verifier who triggers them).
    */
   submitter: string;
-  expiration?: string; // duration shorthand, default "30d"
+  /** Expiration: duration shorthand from now (e.g. "30d", "7d", "24h"; default "30d") or 13-digit Unix ms timestamp (NOT 10-digit Unix seconds). */
+  expiration?: string;
   /** Pre-hosted collection metadata URI. If provided, name/image/description are ignored. */
   uri?: string;
   name?: string;

@@ -318,4 +318,166 @@ describe('build CLI agent ergonomics (BB-312)', () => {
     expect(env.ok).toBe(false);
     expect(env.error.code).toBe('validation_failed');
   });
+
+  it('bb build auction rejects epoch-seconds deadlines (bare or ms-suffixed) with WARN_EPOCH_SECONDS_INSTEAD_OF_MS and accepts valid ms/durations', () => {
+    for (const bad of ['1800000000', '1800000000ms']) {
+      const res = runCliTs([
+        'build',
+        'auction',
+        '--bid-deadline',
+        bad,
+        '--seller',
+        validBb1,
+        '--uri',
+        'ipfs://meta',
+        '--json-only'
+      ]);
+      expect(res.status).not.toBe(0);
+      const env = JSON.parse(res.stdout);
+      expect(env.ok).toBe(false);
+      expect(env.error.code).toBe('invalid_input');
+      expect(env.error.message).toContain('WARN_EPOCH_SECONDS_INSTEAD_OF_MS');
+      expect(env.error.details.warningCode).toBe('WARN_EPOCH_SECONDS_INSTEAD_OF_MS');
+      expect(env.error.details.suggestedMs).toBe('1800000000000');
+      expect(env.hint).toContain('1800000000000');
+    }
+
+    // Valid 13-digit ms timestamp works
+    const okMs = runCliTs([
+      'build',
+      'auction',
+      '--bid-deadline',
+      '1800000000000',
+      '--accept-window',
+      '24h',
+      '--seller',
+      validBb1,
+      '--uri',
+      'ipfs://meta',
+      '--json-only'
+    ]);
+    expect(okMs.status).toBe(0);
+    const okMsEnv = JSON.parse(okMs.stdout);
+    expect(okMsEnv.ok).toBe(true);
+    const mint = okMsEnv.data.value.collectionApprovals.find((a: any) => a.approvalId === 'auction-mint-to-winner');
+    expect(mint.transferTimes[0].start).toBe('1800000000000');
+    expect(mint.transferTimes[0].end).toBe(String(1_800_000_000_000 + 86_400_000));
+  });
+
+  it('bb build bounty enforces clear unit validation (--denom ubadge ambiguity, --base-units, embedded unit strings, invalid denom) and documents units in --help & --help-json', () => {
+    const verifier = validBb1;
+    const recipient = 'bb1xvenxvenxvenxvenxvenxvenxvenxvenlrd2nm';
+    const submitter = 'bb1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zql3w7';
+
+    // Raw chain base denom without --base-units is rejected as ambiguous
+    const ambiguous = runCliTs([
+      'build',
+      'bounty',
+      '--amount',
+      '1000000000',
+      '--denom',
+      'ubadge',
+      '--verifier',
+      verifier,
+      '--recipient',
+      recipient,
+      '--submitter',
+      submitter,
+      '--uri',
+      'ipfs://meta',
+      '--json-only'
+    ]);
+    expect(ambiguous.status).not.toBe(0);
+    const ambEnv = JSON.parse(ambiguous.stdout);
+    expect(ambEnv.ok).toBe(false);
+    expect(ambEnv.error.code).toBe('invalid_input');
+    expect(ambEnv.error.message).toContain('Ambiguous units');
+    expect(ambEnv.hint).toContain('--base-units');
+    expect(ambEnv.hint).toContain('--denom BADGE');
+
+    // Explicit --base-units with ubadge produces exact base units
+    const baseOk = runCliTs([
+      'build',
+      'bounty',
+      '--amount',
+      '1500000000',
+      '--denom',
+      'ubadge',
+      '--base-units',
+      '--verifier',
+      verifier,
+      '--recipient',
+      recipient,
+      '--submitter',
+      submitter,
+      '--uri',
+      'ipfs://meta',
+      '--json-only'
+    ]);
+    expect(baseOk.status).toBe(0);
+    const baseEnv = JSON.parse(baseOk.stdout);
+    expect(baseEnv.ok).toBe(true);
+    expect(baseEnv.data.value.mintEscrowCoinsToTransfer).toEqual([{ amount: '1500000000', denom: 'ubadge' }]);
+
+    // Embedded unit string in --amount is rejected cleanly
+    const embedded = runCliTs([
+      'build',
+      'bounty',
+      '--amount',
+      '10 USDC',
+      '--denom',
+      'USDC',
+      '--verifier',
+      verifier,
+      '--recipient',
+      recipient,
+      '--submitter',
+      submitter,
+      '--uri',
+      'ipfs://meta',
+      '--json-only'
+    ]);
+    expect(embedded.status).not.toBe(0);
+    const embEnv = JSON.parse(embedded.stdout);
+    expect(embEnv.ok).toBe(false);
+    expect(embEnv.error.code).toBe('invalid_input');
+    expect(embEnv.error.message).toContain('do not include coin/unit names');
+
+    // Invalid micro-denom uusdc is rejected with unknown_token
+    const badDenom = runCliTs([
+      'build',
+      'bounty',
+      '--amount',
+      '10',
+      '--denom',
+      'uusdc',
+      '--verifier',
+      verifier,
+      '--recipient',
+      recipient,
+      '--submitter',
+      submitter,
+      '--uri',
+      'ipfs://meta',
+      '--json-only'
+    ]);
+    expect(badDenom.status).not.toBe(0);
+    const denomEnv = JSON.parse(badDenom.stdout);
+    expect(denomEnv.ok).toBe(false);
+    expect(denomEnv.error.code).toBe('unknown_token');
+
+    // --help and --help-json clearly document DISPLAY units and --base-units
+    const helpRes = runCliTs(['build', 'bounty', '--help']);
+    expect(helpRes.status).toBe(0);
+    expect(helpRes.stdout).toContain('DISPLAY units');
+    expect(helpRes.stdout).toContain('--base-units');
+
+    const helpJsonRes = runCliTs(['build', 'bounty', '--help-json']);
+    expect(helpJsonRes.status).toBe(0);
+    const helpTree = JSON.parse(helpJsonRes.stdout);
+    const bountyOpts = helpTree.commands[0].options as Array<{ flags: string; description: string }>;
+    const amountOpt = bountyOpts.find((o) => o.flags.includes('--amount'));
+    expect(amountOpt?.description).toContain('DISPLAY units');
+    expect(bountyOpts.some((o) => o.flags.includes('--base-units'))).toBe(true);
+  });
 });

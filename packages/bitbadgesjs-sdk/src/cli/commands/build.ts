@@ -58,7 +58,7 @@ export function validateCreatorFlag(raw: string | undefined): string | undefined
 export function parseNumericFlag(
   raw: string | number | undefined,
   flagName: string,
-  options: { required?: boolean; missingHint?: string } = {}
+  options: { required?: boolean; missingHint?: string; nonNegative?: boolean } = {}
 ): number | undefined {
   if (raw === undefined) {
     if (options.required) {
@@ -73,11 +73,36 @@ export function parseNumericFlag(
   if (str === '') {
     throw bbError(BBErrorCode.INVALID_INPUT, `Invalid numeric value "" for ${flagName}. Expected a finite number.`);
   }
+  const embeddedUnitMatch = str.match(/^(-?\d+(?:\.\d+)?)\s*([a-zA-Z/][a-zA-Z0-9_.:/-]*)$/);
+  if (embeddedUnitMatch) {
+    throw bbError(
+      BBErrorCode.INVALID_INPUT,
+      `Ambiguous value "${raw}" for ${flagName}: do not include coin/unit names inside ${flagName}. Pass a plain number (${embeddedUnitMatch[1]}) and specify the coin via --denom.`,
+      `Use ${flagName} ${embeddedUnitMatch[1]} with --denom <symbol|denom>.`
+    );
+  }
   const n = Number(str);
   if (!Number.isFinite(n)) {
     throw bbError(BBErrorCode.INVALID_INPUT, `Invalid numeric value "${raw}" for ${flagName}. Expected a finite number.`);
   }
+  if (options.nonNegative && n < 0) {
+    throw bbError(
+      BBErrorCode.INVALID_INPUT,
+      `Invalid value "${raw}" for ${flagName}: expected a non-negative number.`
+    );
+  }
   return n;
+}
+
+function isRawChainBaseDenom(rawDenom: string): boolean {
+  const trimmed = rawDenom.trim();
+  return (
+    trimmed === 'ubadge' ||
+    trimmed.startsWith('ibc/') ||
+    trimmed.startsWith('factory/') ||
+    trimmed.startsWith('badges:') ||
+    trimmed.startsWith('badgeslp:')
+  );
 }
 
 // ── Output helper ────────────────────────────────────────────────────────────
@@ -619,26 +644,77 @@ sharedOpts(
 sharedOpts(
   buildCommand
     .command('bounty')
-    .description('Create a bounty escrow collection. Metadata: pass --uri OR --name + --image + --description.')
-    .requiredOption('--amount <n>', 'Bounty amount (display units)')
-    .requiredOption('--denom <symbol|denom>', 'Coin. BADGE, USDC, … or canonical denom (ubadge, ibc/...)')
+    .description(
+      'Create a bounty escrow collection. Metadata: pass --uri OR --name + --image + --description. ' +
+        'Units: --amount is in DISPLAY units by default (e.g. 1.5 BADGE = 1500000000 ubadge, 10 USDC = 10000000 base units); pass --base-units to supply raw integer base units.'
+    )
+    .requiredOption(
+      '--amount <n>',
+      'Bounty payout amount in DISPLAY units (e.g. 10 for 10 USDC = 10000000 base units, or 1.5 for 1.5 BADGE = 1500000000 ubadge). Use --base-units to pass raw integer base units instead.'
+    )
+    .requiredOption(
+      '--denom <symbol|denom>',
+      'Payment coin symbol (BADGE, USDC, ATOM, OSMO) for display units, or canonical BitBadges denom (ubadge, ibc/...) with --base-units. Rejects origin-chain micro-denoms like uusdc/uatom.'
+    )
+    .option(
+      '--base-units',
+      'Treat --amount as raw integer base units (e.g. --amount 1500000000 --denom ubadge --base-units) instead of display units.'
+    )
     .requiredOption('--verifier <address>', 'Verifier address (bb1...)')
     .requiredOption('--recipient <address>', 'Recipient address (bb1...)')
     .requiredOption('--submitter <address>', 'Submitter address (bb1...) — receives the refund on deny / expire. Typically the bounty creator.')
-    .option('--expiration <duration>', 'Expiration duration', '30d')
+    .option(
+      '--expiration <duration|ms>',
+      'Expiration: duration shorthand (e.g. 30d, 7d, 24h, monthly) or 13-digit Unix ms timestamp (NOT 10-digit Unix seconds)',
+      '30d'
+    )
 ).action(async (opts) => {
   const { buildBounty } = await import('../../core/builders/bounty.js');
   if (opts.json) {
     emit(buildBounty(readJsonInput(opts.json)), opts);
     return;
   }
-  const denom = requireBbDenom(opts.denom, '--denom');
+  const { resolveCoin } = await import('../../core/builders/shared.js');
+  const rawDenom = String(opts.denom ?? '').trim();
+  const denom = requireBbDenom(rawDenom, '--denom');
+  const coin = resolveCoin(denom);
   const verifier = requireBb1AddressStrict(opts.verifier, '--verifier');
   const recipient = requireBb1AddressStrict(opts.recipient, '--recipient');
   const submitter = requireBb1AddressStrict(opts.submitter, '--submitter');
+
+  let displayAmount: number;
+  if (opts.baseUnits) {
+    const cleaned = String(opts.amount ?? '').trim().replace(/[_,]/g, '');
+    if (!/^\d+$/.test(cleaned)) {
+      throw bbError(
+        BBErrorCode.INVALID_INPUT,
+        `Invalid --amount "${opts.amount}" with --base-units: expected a non-negative integer in base units (e.g. 1500000000 for 1.5 BADGE).`,
+        'Pass a non-negative integer with --base-units, or omit --base-units to pass display units.'
+      );
+    }
+    const baseNum = Number(cleaned);
+    if (!Number.isSafeInteger(baseNum)) {
+      throw bbError(
+        BBErrorCode.INVALID_INPUT,
+        `Invalid --amount "${opts.amount}" with --base-units: exceeds safe integer precision.`
+      );
+    }
+    displayAmount = baseNum / 10 ** coin.decimals;
+  } else {
+    displayAmount = parseNumericFlag(opts.amount, '--amount', { required: true, nonNegative: true })!;
+    if (isRawChainBaseDenom(rawDenom)) {
+      const hint = `Pass --denom ${coin.symbol} --amount ${opts.amount} for display units (${coin.symbol}, ${coin.decimals} decimals), or add --base-units if --amount ${opts.amount} is already in raw ${rawDenom} base units.`;
+      throw bbError(
+        BBErrorCode.INVALID_INPUT,
+        `Ambiguous units for \`bb build bounty\`: --denom "${rawDenom}" is a raw chain base denom, while --amount is interpreted in display units by default (${coin.symbol} has ${coin.decimals} decimals). ${hint}`,
+        hint
+      );
+    }
+  }
+
   emit(
     buildBounty({
-      amount: parseNumericFlag(opts.amount, '--amount', { required: true })!,
+      amount: displayAmount,
       denom,
       verifier,
       recipient,
@@ -719,7 +795,11 @@ sharedOpts(
     .requiredOption('--denom <symbol|denom>', 'Coin. BADGE, USDC, … or canonical denom (ubadge, ibc/...)')
     .requiredOption('--payer <address>', 'Payer address (bb1...) or All for a public pay-only invoice')
     .requiredOption('--recipient <address>', 'Recipient address (bb1...) — agent/merchant')
-    .option('--expiration <duration>', 'Expiration duration', '30d')
+    .option(
+      '--expiration <duration|ms>',
+      'Expiration: duration shorthand (e.g. 30d, 7d, 24h) or 13-digit Unix ms timestamp (NOT 10-digit Unix seconds)',
+      '30d'
+    )
     .option(
       '--context <text>',
       'Rationale shown to the payer at approval time (≥100 chars recommended). Used as the inline description if --description not set.'
@@ -756,7 +836,11 @@ sharedOpts(
     .requiredOption('--goal <n>', 'Funding goal (display units)')
     .requiredOption('--denom <symbol|denom>', 'Coin. BADGE, USDC, … or canonical denom (ubadge, ibc/...)')
     .option('--crowdfunder <address>', 'Who receives funds on success (bb1...)')
-    .option('--deadline <duration>', 'Deadline duration', '30d')
+    .option(
+      '--deadline <duration|ms>',
+      'Deadline: duration shorthand (e.g. 30d, 7d, 24h) or 13-digit Unix ms timestamp (NOT 10-digit Unix seconds)',
+      '30d'
+    )
 ).action(async (opts) => {
   const { buildCrowdfund } = await import('../../core/builders/crowdfund.js');
   if (opts.json) {
@@ -786,8 +870,16 @@ sharedOpts(
   buildCommand
     .command('auction')
     .description('Create an auction collection. Metadata: pass --uri OR --name + --image + --description.')
-    .option('--bid-deadline <duration>', 'Bidding window', '7d')
-    .option('--accept-window <duration>', 'Accept window after bid deadline', '7d')
+    .option(
+      '--bid-deadline <duration|ms>',
+      'Bidding deadline: duration shorthand from now (e.g. 7d, 24h) or 13-digit Unix ms timestamp (NOT 10-digit Unix seconds)',
+      '7d'
+    )
+    .option(
+      '--accept-window <duration>',
+      'Relative accept window duration after bid deadline (e.g. 7d, 24h; not an epoch timestamp)',
+      '7d'
+    )
     .option('--seller <address>', 'Seller address — only this address can accept the winning bid (defaults to --creator)')
 ).action(async (opts) => {
   const { buildAuction } = await import('../../core/builders/auction.js');
@@ -934,7 +1026,7 @@ sharedOpts(
     .option('--price-per-pack <amount>', 'Legacy single scaled option payment base units')
     .option('--credits-per-pack <units>', 'Legacy single scaled option whole service units')
     .option('--purchase-options <json>', 'JSON array of fixed or scaled purchase options')
-    .option('--expires-at <timestamp>', 'Inclusive Unix milliseconds; omitted means no expiry')
+    .option('--expires-at <timestamp>', 'Inclusive Unix milliseconds (13-digit ms, NOT 10-digit Unix seconds); omitted means no expiry')
 ).action(async (opts) => {
   const { buildSpendableCredit } = await import('../../core/builders/spendable-credit.js');
   emit(
