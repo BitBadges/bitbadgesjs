@@ -415,14 +415,45 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
             (predetermined.manualBalances && (predetermined.manualBalances as unknown[]).length > 0));
 
         if (!hasAmountLimit && !hasTransferLimit && !hasPredetermined) {
-          findings.push({
-            severity: 'critical',
-            category: 'supply',
-            title: `Mint approval "${approvalId}" has no supply limits`,
-            detail: 'This token-creation approval has no overallApprovalAmount, no maxNumTransfers, and no predeterminedBalances. Anyone matching the approval can create unlimited new tokens.',
-            recommendation:
-              'Add approvalAmounts.overallApprovalAmount to cap total supply, or maxNumTransfers.overallMaxNumTransfers to cap the creation count, or use predeterminedBalances for sequential allocation.'
-          });
+          // Canonical Address List membership collections intentionally allow
+          // the designated manager (non-wildcard initiatedByListId) to add an
+          // unbounded number of members (token ID 1) over the life of the list.
+          // Downgrade to warning with an explicit trust assumption ONLY when
+          // the collection declares the "Address List" standard and the mint
+          // approval matches that restricted single-token shape; all other
+          // collections (and any public/unrestricted Address List mint) stay
+          // critical.
+          const isRestrictedInitiator =
+            initiatedBy.trim() !== '' && initiatedBy !== 'All' && initiatedBy !== '!Mint';
+          const isSingleTokenOne =
+            Array.isArray(approval.tokenIds) &&
+            approval.tokenIds.length === 1 &&
+            approval.tokenIds[0]?.start === 1n &&
+            approval.tokenIds[0]?.end === 1n;
+          const isCanonicalAddressListAdd =
+            colStandards.includes('Address List') &&
+            toId === 'All' &&
+            isRestrictedInitiator &&
+            isSingleTokenOne;
+
+          if (isCanonicalAddressListAdd) {
+            findings.push({
+              severity: 'warning',
+              category: 'supply',
+              title: `Mint approval "${approvalId}" has no supply limits`,
+              detail: `This Address List membership approval has no supply cap so the designated manager (${initiatedBy}) can add an unbounded number of addresses over time. Trust assumption: list consumers trust ${initiatedBy} to curate membership.`,
+              recommendation: `Verify that initiatedByListId ("${initiatedBy}") is the intended Address List manager and document this trust assumption for list consumers.`
+            });
+          } else {
+            findings.push({
+              severity: 'critical',
+              category: 'supply',
+              title: `Mint approval "${approvalId}" has no supply limits`,
+              detail: 'This token-creation approval has no overallApprovalAmount, no maxNumTransfers, and no predeterminedBalances. Anyone matching the approval can create unlimited new tokens.',
+              recommendation:
+                'Add approvalAmounts.overallApprovalAmount to cap total supply, or maxNumTransfers.overallMaxNumTransfers to cap the creation count, or use predeterminedBalances for sequential allocation.'
+            });
+          }
         }
 
         // "Public mint" info finding removed — approvals are commonly

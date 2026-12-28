@@ -8,8 +8,7 @@ import {
   BURN_ADDRESS,
   buildMsg,
   baselinePermissions,
-  alwaysLockedPermission,
-  alwaysLockedTokenIdsPermission,
+  alwaysLockedCollectionApprovalPermission,
   tokenMetadataEntry,
   metadataFromFlat,
   MetadataMissingError,
@@ -138,19 +137,13 @@ export function buildCustom2FA(params: Custom2FAParams): any {
     });
   }
 
-  // Permissions: lock certain fields, leave approvals + manager + token metadata + collection metadata open
+  // Permissions: lock collection-approval mutations so the manager cannot
+  // silently alter who may mint 2FA tokens or change burn/transfer rules after
+  // creation (`bb custom-2fa mint` only sends MsgTransferTokens against
+  // `custom-2fa-mint`). Leave manager + collection/token metadata open.
   const perms = {
-    canDeleteCollection: [alwaysLockedPermission()],
-    canArchiveCollection: [alwaysLockedPermission()],
-    canUpdateStandards: [alwaysLockedPermission()],
-    canUpdateCustomData: [alwaysLockedPermission()],
-    canUpdateManager: [],
-    canUpdateCollectionMetadata: [],
-    canUpdateValidTokenIds: [alwaysLockedTokenIdsPermission()],
-    canUpdateTokenMetadata: [],
-    canUpdateCollectionApprovals: [],
-    canAddMoreAliasPaths: [alwaysLockedPermission()],
-    canAddMoreCosmosCoinWrapperPaths: [alwaysLockedPermission()]
+    ...baselinePermissions(),
+    canUpdateCollectionApprovals: [alwaysLockedCollectionApprovalPermission()]
   };
 
   const collectionSource = metadataFromFlat({
@@ -171,7 +164,9 @@ export function buildCustom2FA(params: Custom2FAParams): any {
     invariants: {
       noCustomOwnershipTimes: false,
       maxSupplyPerId: '0',
-      noForcefulPostMintTransfers: false,
+      // 2FA tokens expire via short ownershipTimes + allowPurgeIfExpired and
+      // never need forceful post-mint transfers (matches FE custom-2fa preset).
+      noForcefulPostMintTransfers: true,
       disablePoolCreation: true
     },
     collectionMetadata: collectionSource,

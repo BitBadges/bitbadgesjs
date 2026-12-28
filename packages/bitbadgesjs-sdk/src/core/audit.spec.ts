@@ -75,3 +75,55 @@ describe('auditCollection: scoped locks decide mutability per flow', () => {
     expect(result.findings.some((f) => f.title === 'Post-mint transfer approvals can be modified')).toBe(true);
   });
 });
+
+describe('auditCollection: Address List standard-aware uncapped mint rule (BB-555)', () => {
+  const MANAGER = 'bb1xvenxvenxvenxvenxvenxvenxvenxvenlrd2nm';
+  const baseMintApproval = {
+    approvalId: 'manager-add',
+    fromListId: 'Mint',
+    toListId: 'All',
+    initiatedByListId: MANAGER,
+    transferTimes: FOREVER,
+    tokenIds: [{ start: '1', end: '1' }],
+    ownershipTimes: FOREVER,
+    approvalCriteria: { overridesFromOutgoingApprovals: true }
+  };
+
+  function makeCol(overrides: { standards?: string[]; approval?: Record<string, unknown> } = {}) {
+    return {
+      standards: overrides.standards ?? ['Address List'],
+      validTokenIds: [{ start: '1', end: '1' }],
+      collectionPermissions: { canUpdateCollectionApprovals: [blanketLock] },
+      collectionApprovals: [{ ...baseMintApproval, ...(overrides.approval ?? {}) }]
+    };
+  }
+
+  it('downgrades canonical manager-restricted Address List mint approval to warning with trust assumption', () => {
+    const result = auditCollection({ collection: makeCol() });
+    const finding = result.findings.find((f) => f.title === 'Mint approval "manager-add" has no supply limits');
+    expect(finding).toBeDefined();
+    expect(finding?.severity).toBe('warning');
+    expect(finding?.detail).toMatch(/Trust assumption/i);
+    expect(finding?.detail).toContain(MANAGER);
+  });
+
+  it('keeps severity critical for non-Address-List collections', () => {
+    const result = auditCollection({ collection: makeCol({ standards: ['NFTs'] }) });
+    const finding = result.findings.find((f) => f.title === 'Mint approval "manager-add" has no supply limits');
+    expect(finding?.severity).toBe('critical');
+  });
+
+  it('keeps severity critical when Address List mint approval allows public (All) initiation', () => {
+    const result = auditCollection({ collection: makeCol({ approval: { initiatedByListId: 'All' } }) });
+    const finding = result.findings.find((f) => f.title === 'Mint approval "manager-add" has no supply limits');
+    expect(finding?.severity).toBe('critical');
+  });
+
+  it('keeps severity critical when Address List mint approval covers non-token-1 range', () => {
+    const result = auditCollection({
+      collection: makeCol({ approval: { tokenIds: [{ start: '1', end: '10' }] } })
+    });
+    const finding = result.findings.find((f) => f.title === 'Mint approval "manager-add" has no supply limits');
+    expect(finding?.severity).toBe('critical');
+  });
+});

@@ -110,19 +110,61 @@ export const approvalsChecks: UxCheck[] = [
         .slice(0, 5)
         .join(', ');
       const more = forcefulApprovals.length > 5 ? ` (+${forcefulApprovals.length - 5} more)` : '';
-      out.push({
-        code: 'review.ux.forceful_transfers_allowed',
-        severity: 'critical',
-        source: 'ux',
-        category: 'approvals',
-        title: { en: 'Forceful transfer overrides enabled' },
-        detail: {
-          en: `${forcefulApprovals.length} non-mint approval(s) override outgoing or incoming consent: ${names}${more}. Tokens under these approvals can be moved without the holder's permission. This is a legitimate design choice for some flows (subscription revoke, auction settlement, prediction market resolution) — verify each listed approval is intentional.`
-        },
-        recommendation: {
-          en: 'Verify each listed approval is intentional. If any should not allow forceful transfers, remove its override flags.'
-        }
-      });
+      const BURN_ADDRESS = 'bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7gvmv';
+      const standards: string[] = Array.isArray(value?.standards) ? value.standards : [];
+      // Canonical Address List removal (`manager-remove`): removing a member
+      // requires burning token ID 1 without the removed holder's signature, so
+      // `noForcefulPostMintTransfers` cannot be set on-chain. Downgrade to
+      // warning ONLY when the collection declares "Address List" AND every
+      // forceful approval is a manager-restricted, burn-only, outgoing-only
+      // removal with no coin transfers. Any other forceful approval (or any
+      // non-Address-List collection) stays critical.
+      const isCanonicalAddressListRemoveOnly =
+        standards.includes('Address List') &&
+        forcefulApprovals.every((a: any) => {
+          const crit = a?.approvalCriteria || {};
+          const initiatedBy = typeof a?.initiatedByListId === 'string' ? a.initiatedByListId.trim() : '';
+          const hasCoinTransfers = Array.isArray(crit.coinTransfers) && crit.coinTransfers.length > 0;
+          return (
+            a?.toListId === BURN_ADDRESS &&
+            crit.overridesFromOutgoingApprovals === true &&
+            crit.overridesToIncomingApprovals !== true &&
+            initiatedBy !== '' &&
+            initiatedBy !== 'All' &&
+            initiatedBy !== '!Mint' &&
+            !hasCoinTransfers
+          );
+        });
+
+      if (isCanonicalAddressListRemoveOnly) {
+        out.push({
+          code: 'review.ux.forceful_transfers_allowed',
+          severity: 'warning',
+          source: 'ux',
+          category: 'approvals',
+          title: { en: 'Forceful transfer overrides enabled' },
+          detail: {
+            en: `${forcefulApprovals.length} Address List removal approval(s) (${names}${more}) allow the designated manager to forcefully burn membership tokens (to ${BURN_ADDRESS}) without holder consent. This is intentional for the Address List standard so the manager can revoke list membership. Trust assumption: the designated manager can remove any member at any time.`
+          },
+          recommendation: {
+            en: `Verify initiatedByListId on ${names}${more} is the intended list manager and document this trust assumption for list consumers.`
+          }
+        });
+      } else {
+        out.push({
+          code: 'review.ux.forceful_transfers_allowed',
+          severity: 'critical',
+          source: 'ux',
+          category: 'approvals',
+          title: { en: 'Forceful transfer overrides enabled' },
+          detail: {
+            en: `${forcefulApprovals.length} non-mint approval(s) override outgoing or incoming consent: ${names}${more}. Tokens under these approvals can be moved without the holder's permission. This is a legitimate design choice for some flows (subscription revoke, auction settlement, prediction market resolution) — verify each listed approval is intentional.`
+          },
+          recommendation: {
+            en: 'Verify each listed approval is intentional. If any should not allow forceful transfers, remove its override flags.'
+          }
+        });
+      }
     }
 
     if (hasOverrides && invariantBlocksForceful) {
