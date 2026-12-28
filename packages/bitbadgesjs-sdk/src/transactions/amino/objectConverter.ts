@@ -272,7 +272,7 @@ export const snakeToCamelCase = (str: string) => str.replace(/_[a-zA-Z]/g, (subs
 // an object with camelCase keys that can be passed to
 // a Protobuf message initializer.
 export function convertSnakeKeysToCamel(item: any) {
-  if (typeof item !== 'object') {
+  if (item === null || typeof item !== 'object') {
     return item;
   }
 

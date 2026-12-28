@@ -214,6 +214,12 @@ export class CosmosCoinUtils {
 
   /** Minimum acceptable amount given an expected amount and slippage tolerance (e.g. 0.005 = 0.5%). */
   static calculateMinAmount(expectedAmount: bigint, slippageTolerance: number, roundingMode: RoundingMode = RoundingMode.ROUND_DOWN): bigint {
+    if (expectedAmount < 0n) {
+      throw new Error(`Expected amount must be non-negative: ${expectedAmount}`);
+    }
+    if (!Number.isFinite(slippageTolerance) || slippageTolerance < 0 || slippageTolerance > 1) {
+      throw new Error(`Slippage tolerance must be between 0 and 1: ${slippageTolerance}`);
+    }
     if (expectedAmount === 0n) return 0n;
     const { factorBigInt, precisionMultiplier } = decomposeFactor(slippageTolerance);
     const oneMinusSlippage = precisionMultiplier - factorBigInt;
@@ -278,6 +284,8 @@ function pow10(exponent: number): bigint {
   return 10n ** BigInt(exponent);
 }
 
+const MAX_DECIMAL_EXPONENT = 1000;
+
 function parseDecimalInput(input: number | string): { negative: boolean; intPart: string; fracPart: string } {
   let raw: string;
   if (typeof input === 'number') {
@@ -298,7 +306,7 @@ function parseDecimalInput(input: number | string): { negative: boolean; intPart
   const intDigits = match[2] ?? '';
   const fracDigits = match[3] ?? match[4] ?? '';
   const exponent = match[5] ? parseInt(match[5], 10) : 0;
-  if (!Number.isSafeInteger(exponent)) {
+  if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > MAX_DECIMAL_EXPONENT) {
     throw new Error(`Exponent out of range in decimal amount: "${input}"`);
   }
 
@@ -374,16 +382,23 @@ function roundDivision(numerator: bigint, denominator: bigint, roundingMode: Rou
 }
 
 function roundNumber(value: number, precision: number, roundingMode: RoundingMode): number {
-  const multiplier = Math.pow(10, precision);
-  switch (roundingMode) {
-    case RoundingMode.ROUND_UP:
-      return Math.ceil(value * multiplier) / multiplier;
-    case RoundingMode.ROUND_HALF_UP:
-    case RoundingMode.ROUND_HALF_EVEN:
-      return Math.round(value * multiplier) / multiplier;
-    case RoundingMode.ROUND_HALF_DOWN:
-      return Math.trunc(value * multiplier + 0.5) / multiplier;
-    default:
-      return Math.floor(value * multiplier) / multiplier;
+  if (!Number.isFinite(value)) return value;
+  if (!Number.isInteger(precision) || precision < 0) {
+    throw new Error(`Invalid precision: ${precision}`);
   }
+  const { negative, intPart, fracPart } = parseDecimalInput(value);
+  if (fracPart.length <= precision) {
+    return value === 0 ? 0 : value;
+  }
+  const allDigits = BigInt(intPart + fracPart);
+  const scaled = roundDivision(allDigits, pow10(fracPart.length - precision), roundingMode);
+  if (scaled === 0n) return 0;
+  const sign = negative ? '-' : '';
+  if (precision === 0) {
+    return Number(`${sign}${scaled.toString()}`);
+  }
+  const precDivisor = pow10(precision);
+  const intOut = scaled / precDivisor;
+  const fracOut = (scaled % precDivisor).toString().padStart(precision, '0');
+  return Number(`${sign}${intOut}.${fracOut}`);
 }

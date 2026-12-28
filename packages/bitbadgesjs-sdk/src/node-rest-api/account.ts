@@ -3,17 +3,22 @@ export function generateEndpointAccount(address: string) {
 }
 
 /* eslint-disable camelcase */
+export interface BaseAccountPayload {
+  address?: string;
+  pub_key?: {
+    '@type'?: string;
+    key: string;
+  };
+  account_number?: string;
+  sequence?: string;
+}
+
 export interface AccountResponse {
-  account: {
-    '@type': string;
-    base_account: {
-      address: string;
-      pub_key?: {
-        '@type': string;
-        key: string;
-      };
-      account_number: string;
-      sequence: string;
+  account: BaseAccountPayload & {
+    '@type'?: string;
+    base_account?: BaseAccountPayload;
+    base_vesting_account?: {
+      base_account?: BaseAccountPayload;
     };
   };
 }

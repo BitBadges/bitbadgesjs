@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { bech32 } from 'bech32';
-import { convertToBitBadgesAddress, convertToCosmosAddress, cosmosAddressFromPublicKey, isAddressValid } from './converter.js';
+import { convertToBitBadgesAddress, convertToCosmosAddress, convertToEthAddress, cosmosAddressFromPublicKey, isAddressValid } from './converter.js';
 import { SupportedChain } from '../common/types.js';
 
 /**
@@ -22,7 +22,57 @@ describe('cosmosAddressFromPublicKey', () => {
     const expected = nodeCryptoAddress(COMPRESSED_PUBKEY_HEX, 'bb');
     expect(expected).toBe(PINNED_BB_ADDRESS);
     expect(cosmosAddressFromPublicKey(COMPRESSED_PUBKEY_HEX)).toBe(expected);
+    expect(cosmosAddressFromPublicKey(`0x${COMPRESSED_PUBKEY_HEX}`)).toBe(expected);
+    expect(cosmosAddressFromPublicKey(`0X${COMPRESSED_PUBKEY_HEX}`)).toBe(expected);
     expect(cosmosAddressFromPublicKey(COMPRESSED_PUBKEY_HEX, 'cosmos')).toBe(nodeCryptoAddress(COMPRESSED_PUBKEY_HEX, 'cosmos'));
+
+    const oddPrefixKey = '03' + COMPRESSED_PUBKEY_HEX.slice(2);
+    expect(cosmosAddressFromPublicKey(oddPrefixKey)).toBe(nodeCryptoAddress(oddPrefixKey, 'bb'));
+  });
+
+  it('rejects non-33-byte keys, invalid prefix bytes, and malformed hex', () => {
+    expect(() => cosmosAddressFromPublicKey('')).toThrow(/33 bytes/);
+    expect(() => cosmosAddressFromPublicKey('02' + '11'.repeat(31))).toThrow(/33 bytes/);
+    expect(() => cosmosAddressFromPublicKey('04' + '11'.repeat(64))).toThrow(/33 bytes/);
+    expect(() => cosmosAddressFromPublicKey('04' + '11'.repeat(32))).toThrow(/0x02 or 0x03/);
+    expect(() => cosmosAddressFromPublicKey('00' + '11'.repeat(32))).toThrow(/0x02 or 0x03/);
+    expect(() => cosmosAddressFromPublicKey('02' + 'zz'.repeat(32))).toThrow(/33 bytes/);
+  });
+});
+
+describe('canonical bb1 address validation and conversion', () => {
+  const valid20 = bech32.encode('bb', bech32.toWords(Buffer.alloc(20, 0x11)));
+  const valid32 = bech32.encode('bb', bech32.toWords(Buffer.alloc(32, 0x22)));
+
+  it('accepts canonical lowercase 20-byte EOA and 32-byte module/escrow bb1 addresses consistently', () => {
+    for (const addr of [valid20, valid32]) {
+      expect(isAddressValid(addr)).toBe(true);
+      expect(isAddressValid(addr, SupportedChain.COSMOS)).toBe(true);
+      expect(convertToBitBadgesAddress(addr)).toBe(addr);
+    }
+    // 20-byte converts to ETH; 32-byte module address does not
+    expect(convertToEthAddress(valid20)).toBe('0x1111111111111111111111111111111111111111');
+    expect(convertToEthAddress(valid32)).toBe('');
+  });
+
+  it('rejects uppercase bb1 addresses and non-20/32 byte payloads consistently', () => {
+    const invalidInputs = [
+      valid20.toUpperCase(),
+      valid32.toUpperCase(),
+      bech32.encode('bb', bech32.toWords(Buffer.alloc(0))),
+      bech32.encode('bb', bech32.toWords(Buffer.alloc(1, 0x11))),
+      bech32.encode('bb', bech32.toWords(Buffer.alloc(19, 0x11))),
+      bech32.encode('bb', bech32.toWords(Buffer.alloc(21, 0x11))),
+      bech32.encode('bb', bech32.toWords(Buffer.alloc(31, 0x11))),
+      bech32.encode('bb', bech32.toWords(Buffer.alloc(33, 0x11)))
+    ];
+
+    for (const addr of invalidInputs) {
+      expect(isAddressValid(addr)).toBe(false);
+      expect(isAddressValid(addr, SupportedChain.COSMOS)).toBe(false);
+      expect(convertToBitBadgesAddress(addr)).toBe('');
+      expect(convertToEthAddress(addr)).toBe('');
+    }
   });
 });
 

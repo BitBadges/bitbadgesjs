@@ -208,6 +208,28 @@ describe('AddressList reserved patterns', () => {
     expect(() => AddressList.Reserved('invalidNotAnAddress')).toThrow('Invalid address list ID');
   });
 
+  it('should reject invalid AllWithout patterns', () => {
+    const addr = genTestAddress();
+    expect(() => AddressList.Reserved('AllWithout')).toThrow('Invalid address list ID');
+    expect(() => AddressList.Reserved(`AllWithout:${addr}`)).toThrow('Invalid address list ID');
+    expect(() => AddressList.Reserved(`AllWithout${addr}:`)).toThrow('Invalid address list ID');
+    expect(() => AddressList.Reserved(`AllWithout${addr}::${addr}`)).toThrow('Invalid address list ID');
+    expect(() => AddressList.Reserved('AllWithoutnotanaddress')).toThrow('Invalid address list ID');
+    expect(() => AddressList.Reserved('!AllWithout')).toThrow('Invalid address list ID');
+
+    // Valid AllWithoutMint still succeeds
+    const withoutMint = AddressList.Reserved('AllWithoutMint');
+    expect(withoutMint.whitelist).toBe(false);
+    expect(withoutMint.addresses).toEqual(['Mint']);
+
+    // Tracker lists allow aliases, but still reject empty AllWithout remainders / empty segments
+    const trackerAlias = AddressList.getReservedTrackerList('AllWithoutcustom-tracker');
+    expect(trackerAlias.whitelist).toBe(false);
+    expect(trackerAlias.addresses).toEqual(['custom-tracker']);
+    expect(() => AddressList.getReservedTrackerList('AllWithout')).toThrow('Invalid address list ID');
+    expect(() => AddressList.getReservedTrackerList('AllWithout:custom-tracker')).toThrow('Invalid address list ID');
+  });
+
   it('should handle Mint in colon-separated list', () => {
     const addr = genTestAddress();
     const list = AddressList.Reserved(`Mint:${addr}`);
@@ -435,5 +457,29 @@ describe('convertListIdToBech32', () => {
   it('should return unchanged for non-valid addresses', () => {
     const result = convertListIdToBech32('notanaddress', 'bb');
     expect(result).toBe('notanaddress');
+  });
+
+  it('should preserve wrapper prefixes when inner listId is not convertible to bech32', () => {
+    expect(convertListIdToBech32('!All', 'bb')).toBe('!All');
+    expect(convertListIdToBech32('!None', 'bb')).toBe('!None');
+    expect(convertListIdToBech32('!custom-blocklist', 'bb')).toBe('!custom-blocklist');
+    expect(convertListIdToBech32('!(custom-blocklist)', 'bb')).toBe('!(custom-blocklist)');
+    expect(convertListIdToBech32('AllWithoutcustom-blocklist', 'bb')).toBe('AllWithoutcustom-blocklist');
+    expect(convertListIdToBech32('AllWithcustom', 'bb')).toBe('AllWithcustom');
+    expect(convertListIdToBech32('!(AllWithoutcustom-blocklist)', 'bb')).toBe('!(AllWithoutcustom-blocklist)');
+  });
+
+  it('should convert compound EVM address lists while preserving wrappers, or keep original when partially invalid', () => {
+    const evm1 = '0x1111111111111111111111111111111111111111';
+    const evm2 = '0x2222222222222222222222222222222222222222';
+    const bb1 = convertListIdToBech32(evm1, 'bb');
+    const bb2 = convertListIdToBech32(evm2, 'bb');
+
+    expect(bb1.startsWith('bb1')).toBe(true);
+    expect(bb2.startsWith('bb1')).toBe(true);
+    expect(convertListIdToBech32(`!(${evm1}:${evm2})`, 'bb')).toBe(`!(${bb1}:${bb2})`);
+    expect(convertListIdToBech32(`AllWithout${evm1}:Mint`, 'bb')).toBe(`AllWithout${bb1}:Mint`);
+    expect(convertListIdToBech32(`!AllWithout${evm1}`, 'bb')).toBe(`!AllWithout${bb1}`);
+    expect(convertListIdToBech32(`!(${evm1}:custom-list)`, 'bb')).toBe(`!(${evm1}:custom-list)`);
   });
 });

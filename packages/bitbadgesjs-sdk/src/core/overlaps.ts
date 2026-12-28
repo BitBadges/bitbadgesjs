@@ -526,6 +526,62 @@ export interface MergedUniversalPermissionDetails {
   arbitraryValue: any;
 }
 
+function areUintRangeArraysEqual(a: UintRangeArray<bigint> | undefined, b: UintRangeArray<bigint> | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (BigInt(a[i].start) !== BigInt(b[i].start) || BigInt(a[i].end) !== BigInt(b[i].end)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function unionUintRangeArrays(a: UintRangeArray<bigint>, b: UintRangeArray<bigint>): UintRangeArray<bigint> {
+  const combined = UintRangeArray.From([...a.clone(), ...b.clone()]);
+  combined.sortAndMerge();
+  return combined;
+}
+
+function areAddressListsEqual(a: AddressList, b: AddressList): boolean {
+  if (a.whitelist !== b.whitelist || a.addresses.length !== b.addresses.length) return false;
+  for (let i = 0; i < a.addresses.length; i++) {
+    if (a.addresses[i] !== b.addresses[i]) return false;
+  }
+  return true;
+}
+
+function areArbitraryValuesEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!areArbitraryValuesEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a instanceof Uint8Array && b instanceof Uint8Array) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+  const aObj = a as Record<string, unknown>;
+  const bObj = b as Record<string, unknown>;
+  const aKeys = Object.keys(aObj).filter((k) => aObj[k] !== undefined);
+  const bKeys = Object.keys(bObj).filter((k) => bObj[k] !== undefined);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(bObj, key)) return false;
+    if (!areArbitraryValuesEqual(aObj[key], bObj[key])) return false;
+  }
+  return true;
+}
+
 export function MergeUniversalPermissionDetails(permissions: UniversalPermissionDetails[], doNotMerge?: boolean): MergedUniversalPermissionDetails[] {
   //We can merge two values if N - 1 fields are the same (note currently we only merge uint ranges)
   let merged: MergedUniversalPermissionDetails[] = permissions.map((permission) => {
@@ -560,40 +616,18 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
         const first = merged[i];
         const second = merged[j];
 
-        const tokenIdsAreSame = JSON.stringify(first.tokenIds) === JSON.stringify(second.tokenIds);
-        const timelineTimesAreSame = JSON.stringify(first.timelineTimes) === JSON.stringify(second.timelineTimes);
-        const transferTimesAreSame = JSON.stringify(first.transferTimes) === JSON.stringify(second.transferTimes);
-        const ownershipTimesAreSame = JSON.stringify(first.ownershipTimes) === JSON.stringify(second.ownershipTimes);
-        const toListsAreSame =
-          first.toList.whitelist === second.toList.whitelist && JSON.stringify(first.toList.addresses) === JSON.stringify(second.toList.addresses);
-        const fromListsAreSame =
-          first.fromList.whitelist === second.fromList.whitelist &&
-          JSON.stringify(first.fromList.addresses) === JSON.stringify(second.fromList.addresses);
-        const initiatedByListsAreSame =
-          first.initiatedByList.whitelist === second.initiatedByList.whitelist &&
-          JSON.stringify(first.initiatedByList.addresses) === JSON.stringify(second.initiatedByList.addresses);
-        const approvalIdListsAreSame =
-          first.approvalIdList.whitelist === second.approvalIdList.whitelist &&
-          JSON.stringify(first.approvalIdList.addresses) === JSON.stringify(second.approvalIdList.addresses);
+        const tokenIdsAreSame = areUintRangeArraysEqual(first.tokenIds, second.tokenIds);
+        const timelineTimesAreSame = areUintRangeArraysEqual(first.timelineTimes, second.timelineTimes);
+        const transferTimesAreSame = areUintRangeArraysEqual(first.transferTimes, second.transferTimes);
+        const ownershipTimesAreSame = areUintRangeArraysEqual(first.ownershipTimes, second.ownershipTimes);
+        const toListsAreSame = areAddressListsEqual(first.toList, second.toList);
+        const fromListsAreSame = areAddressListsEqual(first.fromList, second.fromList);
+        const initiatedByListsAreSame = areAddressListsEqual(first.initiatedByList, second.initiatedByList);
+        const approvalIdListsAreSame = areAddressListsEqual(first.approvalIdList, second.approvalIdList);
 
-        const permittedTimesAreSame = JSON.stringify(first.permanentlyPermittedTimes) === JSON.stringify(second.permanentlyPermittedTimes);
-        const forbiddenTimesAreSame = JSON.stringify(first.permanentlyForbiddenTimes) === JSON.stringify(second.permanentlyForbiddenTimes);
-        const arbitraryValuesAreSame = JSON.stringify(first.arbitraryValue) === JSON.stringify(second.arbitraryValue);
-
-        if (tokenIdsAreSame) first.tokenIds.push(...second.tokenIds);
-        if (timelineTimesAreSame) first.timelineTimes.push(...second.timelineTimes);
-        if (transferTimesAreSame) first.transferTimes.push(...second.transferTimes);
-        if (ownershipTimesAreSame) first.ownershipTimes.push(...second.ownershipTimes);
-
-        first.tokenIds.sortAndMerge();
-        first.timelineTimes.sortAndMerge();
-        first.transferTimes.sortAndMerge();
-        first.ownershipTimes.sortAndMerge();
-
-        const newTokenIds = first.tokenIds;
-        const newTimelineTimes = first.timelineTimes;
-        const newTransferTimes = first.transferTimes;
-        const newOwnershipTimes = first.ownershipTimes;
+        const permittedTimesAreSame = areUintRangeArraysEqual(first.permanentlyPermittedTimes, second.permanentlyPermittedTimes);
+        const forbiddenTimesAreSame = areUintRangeArraysEqual(first.permanentlyForbiddenTimes, second.permanentlyForbiddenTimes);
+        const arbitraryValuesAreSame = areArbitraryValuesEqual(first.arbitraryValue, second.arbitraryValue);
 
         let sameCount = 0;
         if (tokenIdsAreSame) sameCount++;
@@ -618,10 +652,10 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
           arbitraryValuesAreSame
         ) {
           merged.push({
-            tokenIds: newTokenIds,
-            timelineTimes: newTimelineTimes,
-            transferTimes: newTransferTimes,
-            ownershipTimes: newOwnershipTimes,
+            tokenIds: !tokenIdsAreSame ? unionUintRangeArrays(first.tokenIds, second.tokenIds) : first.tokenIds.clone(),
+            timelineTimes: !timelineTimesAreSame ? unionUintRangeArrays(first.timelineTimes, second.timelineTimes) : first.timelineTimes.clone(),
+            transferTimes: !transferTimesAreSame ? unionUintRangeArrays(first.transferTimes, second.transferTimes) : first.transferTimes.clone(),
+            ownershipTimes: !ownershipTimesAreSame ? unionUintRangeArrays(first.ownershipTimes, second.ownershipTimes) : first.ownershipTimes.clone(),
             toList: first.toList,
             fromList: first.fromList,
             initiatedByList: first.initiatedByList,
@@ -639,10 +673,10 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
         } else if (sameCount === 4 && addressSameCount == 3 && permittedTimesAreSame && forbiddenTimesAreSame && arbitraryValuesAreSame) {
           // Merge address lists using union (handles both same and different whitelist flags)
           merged.push({
-            tokenIds: newTokenIds,
-            timelineTimes: newTimelineTimes,
-            transferTimes: newTransferTimes,
-            ownershipTimes: newOwnershipTimes,
+            tokenIds: first.tokenIds.clone(),
+            timelineTimes: first.timelineTimes.clone(),
+            transferTimes: first.transferTimes.clone(),
+            ownershipTimes: first.ownershipTimes.clone(),
             toList: !toListsAreSame ? AddressList.computeUnion(first.toList, second.toList) : first.toList,
             fromList: !fromListsAreSame ? AddressList.computeUnion(first.fromList, second.fromList) : first.fromList,
             initiatedByList: !initiatedByListsAreSame

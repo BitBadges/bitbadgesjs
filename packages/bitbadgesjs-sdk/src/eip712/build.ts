@@ -40,16 +40,24 @@ export function buildEIP712TypedData(args: BuildEIP712Args): EIP712TypedData {
 }
 
 /**
- * Maps a Cosmos chain numeric id (1 = mainnet, 2 = testnet) to the
- * corresponding EIP-155 numeric chain id used by the EVM module.
+ * Maps a known Cosmos chain ID string (e.g. `"bitbadges-1"` -> 50024,
+ * `"bitbadges-testnet-1"` -> 50025) or legacy numeric chain id (`1` / `2`)
+ * to the corresponding EIP-155 numeric chain id used by the EVM module.
  *
- * Throws on unknown ids — callers using a chainIdOverride / local devnet
- * must pass the EIP-155 chain id explicitly.
+ * Throws on unknown chain IDs — callers using a custom `chainIdOverride` or
+ * local devnet must pass `eip155ChainId` explicitly.
  */
-export function eip155ChainIdFromCosmosChainId(cosmosChainNumeric: number): number {
-  if (cosmosChainNumeric === MAINNET_CHAIN_DETAILS.chainId) return Number(EVMChainIDMainnet);
-  if (cosmosChainNumeric === TESTNET_CHAIN_DETAILS.chainId) return Number(EVMChainIDTestnet);
+export function eip155ChainIdFromCosmosChainId(cosmosChainId: string | number): number {
+  if (typeof cosmosChainId === 'string') {
+    if (cosmosChainId === MAINNET_CHAIN_DETAILS.cosmosChainId) return Number(EVMChainIDMainnet);
+    if (cosmosChainId === TESTNET_CHAIN_DETAILS.cosmosChainId) return Number(EVMChainIDTestnet);
+    throw new Error(
+      `eip712: unknown cosmos chain id "${cosmosChainId}"; pass eip155ChainId explicitly for custom chains (e.g. 90123 for local devnet)`
+    );
+  }
+  if (cosmosChainId === MAINNET_CHAIN_DETAILS.chainId) return Number(EVMChainIDMainnet);
+  if (cosmosChainId === TESTNET_CHAIN_DETAILS.chainId) return Number(EVMChainIDTestnet);
   throw new Error(
-    `eip712: unknown cosmos chain numeric id ${cosmosChainNumeric}; pass eip155ChainId explicitly for custom chains (e.g. 90123 for local devnet)`
+    `eip712: unknown cosmos chain numeric id ${cosmosChainId}; pass eip155ChainId explicitly for custom chains (e.g. 90123 for local devnet)`
   );
 }

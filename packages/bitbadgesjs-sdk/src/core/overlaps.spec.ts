@@ -6,6 +6,8 @@
  */
 
 import { AddressList } from './addressLists.js';
+import { getUnhandledCollectionApprovals } from './approval-utils.js';
+import { CollectionApprovalWithDetails } from './approvals.js';
 import {
   ActionPermissionUsedFlags,
   ApprovalPermissionUsedFlags,
@@ -865,43 +867,179 @@ describe('overlaps', () => {
       expect(result.length).toBe(2);
     });
 
-    test('documents merge behavior: when sameCount === 3, differing field is not combined', () => {
-      // When sameCount === 3, the merge condition is met BUT the differing UintRange
-      // field (tokenIds here) is NOT combined into the result - only the first permission's
-      // value is kept. This documents current behavior (may be a limitation).
+    test('preserves and merges the differing UintRange dimension when sameCount === 3', () => {
+      // When sameCount === 3 and all other fields match, the differing UintRange
+      // dimension must be unioned and sorted/merged losslessly.
       const permissions = [
         createPermissionDetails(
-          { start: 1n, end: 5n }, // Different (this is the differing field)
-          { start: 1n, end: 1n }, // Same
-          { start: 1n, end: 1n }, // Same
-          { start: 1n, end: 1n }, // Same
-          { addresses: [alice], whitelist: true }, // Same
-          { addresses: [], whitelist: false }, // Same
-          { addresses: [], whitelist: false } // Same
+          { start: 1n, end: 5n }, // Differing tokenId range
+          { start: 1n, end: 1n },
+          { start: 1n, end: 1n },
+          { start: 1n, end: 1n },
+          { addresses: [alice], whitelist: true },
+          { addresses: [], whitelist: false },
+          { addresses: [], whitelist: false }
         ),
         createPermissionDetails(
-          { start: 6n, end: 10n }, // Different (lost in merge!)
-          { start: 1n, end: 1n }, // Same
-          { start: 1n, end: 1n }, // Same
-          { start: 1n, end: 1n }, // Same
-          { addresses: [alice], whitelist: true }, // Same
-          { addresses: [], whitelist: false }, // Same
-          { addresses: [], whitelist: false } // Same
+          { start: 6n, end: 10n }, // Adjacent tokenId range -> merges to 1..10
+          { start: 1n, end: 1n },
+          { start: 1n, end: 1n },
+          { start: 1n, end: 1n },
+          { addresses: [alice], whitelist: true },
+          { addresses: [], whitelist: false },
+          { addresses: [], whitelist: false }
         )
       ];
 
       const result = MergeUniversalPermissionDetails(permissions);
 
-      // Result is merged to 1 entry, but only first permission's tokenIds kept
-      // This is because lines 583-586 only push when fields ARE same,
-      // but merge happens when sameCount === 3 (one field differs)
       expect(result.length).toBe(1);
-
-      // Only first permission's tokenIds (1-5) are in result - second (6-10) is lost
       expect(result[0].tokenIds.length).toBe(1);
-      expect(result[0].tokenIds[0].start.toString()).toBe('1');
-      expect(result[0].tokenIds[0].end.toString()).toBe('5');
-      // Note: tokenIds 6-10 from second permission are NOT in result
+      expect(result[0].tokenIds[0].start).toBe(1n);
+      expect(result[0].tokenIds[0].end).toBe(10n);
+
+      // Disjoint ranges on the differing dimension must both be preserved
+      const disjoint = [
+        createPermissionDetails(
+          { start: 1n, end: 5n },
+          { start: 1n, end: 1n },
+          { start: 1n, end: 1n },
+          { start: 1n, end: 1n },
+          { addresses: [alice], whitelist: true },
+          { addresses: [], whitelist: false },
+          { addresses: [], whitelist: false }
+        ),
+        createPermissionDetails(
+          { start: 11n, end: 20n },
+          { start: 1n, end: 1n },
+          { start: 1n, end: 1n },
+          { start: 1n, end: 1n },
+          { addresses: [alice], whitelist: true },
+          { addresses: [], whitelist: false },
+          { addresses: [], whitelist: false }
+        )
+      ];
+      const disjointResult = MergeUniversalPermissionDetails(disjoint);
+      expect(disjointResult.length).toBe(1);
+      expect(disjointResult[0].tokenIds.map((r) => [r.start, r.end])).toEqual([
+        [1n, 5n],
+        [11n, 20n]
+      ]);
+    });
+
+    test('merges differing timelineTimes, transferTimes, and ownershipTimes losslessly and works without BigInt.prototype.toJSON', () => {
+      const originalToJson = (BigInt.prototype as any).toJSON;
+      delete (BigInt.prototype as any).toJSON;
+      try {
+        const byTimeline = MergeUniversalPermissionDetails([
+          {
+            ...createPermissionDetails(
+              { start: 1n, end: 1n },
+              { start: 1n, end: 10n },
+              { start: 1n, end: 1n },
+              { start: 1n, end: 1n },
+              { addresses: [alice], whitelist: true },
+              { addresses: [], whitelist: false },
+              { addresses: [], whitelist: false }
+            ),
+            arbitraryValue: { id: 42n }
+          },
+          {
+            ...createPermissionDetails(
+              { start: 1n, end: 1n },
+              { start: 20n, end: 30n },
+              { start: 1n, end: 1n },
+              { start: 1n, end: 1n },
+              { addresses: [alice], whitelist: true },
+              { addresses: [], whitelist: false },
+              { addresses: [], whitelist: false }
+            ),
+            arbitraryValue: { id: 42n }
+          }
+        ]);
+        expect(byTimeline).toHaveLength(1);
+        expect(byTimeline[0].timelineTimes.map((r) => [r.start, r.end])).toEqual([
+          [1n, 10n],
+          [20n, 30n]
+        ]);
+
+        const byTransfer = MergeUniversalPermissionDetails([
+          createPermissionDetails(
+            { start: 1n, end: 1n },
+            { start: 1n, end: 1n },
+            { start: 5n, end: 10n },
+            { start: 1n, end: 1n },
+            { addresses: [alice], whitelist: true },
+            { addresses: [], whitelist: false },
+            { addresses: [], whitelist: false }
+          ),
+          createPermissionDetails(
+            { start: 1n, end: 1n },
+            { start: 1n, end: 1n },
+            { start: 11n, end: 15n },
+            { start: 1n, end: 1n },
+            { addresses: [alice], whitelist: true },
+            { addresses: [], whitelist: false },
+            { addresses: [], whitelist: false }
+          )
+        ]);
+        expect(byTransfer).toHaveLength(1);
+        expect(byTransfer[0].transferTimes.map((r) => [r.start, r.end])).toEqual([[5n, 15n]]);
+
+        const byOwnership = MergeUniversalPermissionDetails([
+          createPermissionDetails(
+            { start: 1n, end: 1n },
+            { start: 1n, end: 1n },
+            { start: 1n, end: 1n },
+            { start: 1n, end: 3n },
+            { addresses: [alice], whitelist: true },
+            { addresses: [], whitelist: false },
+            { addresses: [], whitelist: false }
+          ),
+          createPermissionDetails(
+            { start: 1n, end: 1n },
+            { start: 1n, end: 1n },
+            { start: 1n, end: 1n },
+            { start: 8n, end: 12n },
+            { addresses: [alice], whitelist: true },
+            { addresses: [], whitelist: false },
+            { addresses: [], whitelist: false }
+          )
+        ]);
+        expect(byOwnership).toHaveLength(1);
+        expect(byOwnership[0].ownershipTimes.map((r) => [r.start, r.end])).toEqual([
+          [1n, 3n],
+          [8n, 12n]
+        ]);
+      } finally {
+        if (originalToJson !== undefined) {
+          (BigInt.prototype as any).toJSON = originalToJson;
+        }
+      }
+    });
+
+    test('getUnhandledCollectionApprovals preserves both [1..5] and [11..MAX_UINT64] when [6..10] is approved', () => {
+      const approval = new CollectionApprovalWithDetails({
+        fromListId: 'All',
+        toListId: 'All',
+        initiatedByListId: 'All',
+        approvalId: 'mid-range',
+        fromList: AddressList.AllAddresses(),
+        toList: AddressList.AllAddresses(),
+        initiatedByList: AddressList.AllAddresses(),
+        transferTimes: [UintRange.FullRange()],
+        tokenIds: [new UintRange({ start: 6n, end: 10n })],
+        ownershipTimes: [UintRange.FullRange()],
+        version: 0n
+      });
+
+      const unhandled = getUnhandledCollectionApprovals([approval]);
+      expect(unhandled.length).toBeGreaterThan(0);
+      const allUnhandledTokenRanges = unhandled.flatMap((u) => u.tokenIds.map((r) => [BigInt(r.start), BigInt(r.end)]));
+      expect(allUnhandledTokenRanges).toEqual([
+        [1n, 5n],
+        [11n, 18446744073709551615n]
+      ]);
     });
   });
 

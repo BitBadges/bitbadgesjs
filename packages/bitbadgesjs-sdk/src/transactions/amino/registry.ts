@@ -168,9 +168,29 @@ export class AminoTypesClass {
   // system or constructor. Instead it's the user's responsibility to ensure
   // there is no overlap when fromAmino is called.
   private readonly register: Record<string, AminoConverter>;
+  private readonly aminoTypeToTypeUrl: Map<string, string | null>;
 
   public constructor(types: AminoConverters) {
     this.register = types;
+    this.aminoTypeToTypeUrl = new Map<string, string | null>();
+    for (const [typeUrl, converter] of Object.entries(types)) {
+      const existing = this.aminoTypeToTypeUrl.get(converter.aminoType);
+      if (existing === undefined) {
+        this.aminoTypeToTypeUrl.set(converter.aminoType, typeUrl);
+      } else {
+        // Ambiguous aminoType mapped to multiple typeUrls
+        this.aminoTypeToTypeUrl.set(converter.aminoType, null);
+      }
+    }
+  }
+
+  /**
+   * Returns the unique protobuf typeUrl registered for an Amino type string,
+   * or `undefined` if none or ambiguous.
+   */
+  public getTypeUrlForAminoType(aminoType: string): string | undefined {
+    const typeUrl = this.aminoTypeToTypeUrl.get(aminoType);
+    return typeUrl ?? undefined;
   }
 
   public toAmino({ typeUrl, value }: EncodeObject): AminoMsg {
@@ -200,11 +220,10 @@ export class AminoTypesClass {
   private recursivelyHandleTypeUrl = (json: any, converter: (json: any) => any): any => {
     if (Array.isArray(json)) {
       return json.map((item) => this.recursivelyHandleTypeUrl(item, converter));
-    } else if (typeof json === 'object') {
+    } else if (json !== null && typeof json === 'object') {
       if (json[`@type`]) {
-        let newJsonValue = json;
-        const typeUrl = '/' + json[`@type`].split('/')[1];
-        delete newJsonValue[`@type`];
+        const { '@type': typeAttr, ...newJsonValue } = json;
+        const typeUrl = '/' + typeAttr.split('/')[1];
 
         return this.toAmino({ typeUrl, value: newJsonValue });
       } else {

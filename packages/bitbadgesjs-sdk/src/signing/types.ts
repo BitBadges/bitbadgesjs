@@ -36,6 +36,10 @@ export interface SigningResult {
   signature: string;
   /** Public key in base64 format */
   publicKey: string;
+  /** Signed TxBody bytes returned by a wallet if modified during signing */
+  signedBodyBytes?: Uint8Array;
+  /** Signed AuthInfo bytes returned by a wallet if modified during signing */
+  signedAuthInfoBytes?: Uint8Array;
 }
 
 /**

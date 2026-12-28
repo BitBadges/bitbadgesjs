@@ -753,8 +753,8 @@ export const getMaxWrappableAmount = <T extends NumberType>(
   // In Go: path.Conversion.SideA.Amount represents the amount of the wrapped denom created
   const pathAmount = BigInt(path.conversion.sideA.amount);
 
-  // If path amount is zero, return 0
-  if (pathAmount === 0n) {
+  // If path amount is non-positive, return 0
+  if (pathAmount <= 0n) {
     return 0n;
   }
 
@@ -764,17 +764,16 @@ export const getMaxWrappableAmount = <T extends NumberType>(
 
   // For each balance required by the path, find how many conversions are possible
   for (const pathBalance of pathBalances) {
-    // If pathBalance.amount is zero, we can't perform any conversions
-    if (BigInt(pathBalance.amount) === 0n) {
+    const requiredPerConversion = BigInt(pathBalance.amount);
+    // If pathBalance.amount is non-positive, we can't perform any conversions
+    if (requiredPerConversion <= 0n) {
       return 0n;
     }
 
-    // Get user balances that match this path balance's token IDs and ownership times
-    const userBalancesForPath = getBalancesForIds(
-      pathBalance.tokenIds,
-      pathBalance.ownershipTimes,
-      userBalances
-    ).filterZeroBalances();
+    // Get user balances that match this path balance's token IDs and ownership times.
+    // Retain synthesized zero-amount slices so missing required (tokenId, ownershipTime)
+    // ranges yield 0n rather than being dropped.
+    const userBalancesForPath = getBalancesForIds(pathBalance.tokenIds, pathBalance.ownershipTimes, userBalances);
 
     // If no matching balances, return 0
     if (userBalancesForPath.length === 0) {
@@ -792,8 +791,12 @@ export const getMaxWrappableAmount = <T extends NumberType>(
       }
     }
 
+    if (minUserAmount <= 0n) {
+      return 0n;
+    }
+
     // Calculate how many times this path balance can fit: userBalance.Amount / pathBalance.Amount
-    const conversionsForThisBalance = minUserAmount / BigInt(pathBalance.amount);
+    const conversionsForThisBalance = minUserAmount / requiredPerConversion;
 
     // Update minimum conversions (first iteration or if this is smaller)
     if (minConversions === null || conversionsForThisBalance < minConversions) {
@@ -802,7 +805,7 @@ export const getMaxWrappableAmount = <T extends NumberType>(
   }
 
   // If we couldn't perform any conversions, return 0
-  if (minConversions === null) {
+  if (minConversions === null || minConversions <= 0n) {
     return 0n;
   }
 

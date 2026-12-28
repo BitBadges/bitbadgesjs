@@ -2,8 +2,10 @@ import { convertToBitBadgesAddress } from '@/address-converter/converter.js';
 import { attachScopedApiKey } from '@/common/axiosApiKey.js';
 import { buildEIP712TypedData, buildEip712TxBroadcastBody, recoverEvmPublicKey } from '@/eip712/index.js';
 import { generateEndpointAccount, type AccountResponse } from '@/node-rest-api/account.js';
+import { generatePostBodyBroadcast } from '@/node-rest-api/broadcast.js';
 import { createTransactionPayload, createTxBroadcastBody, type TxContext } from '@/transactions/messages/base.js';
 import { toUint64, type Fee } from '@/transactions/messages/common.js';
+import { createTxRaw } from '@/transactions/messages/txRaw.js';
 import { createProtoMsg } from '@/transactions/messages/utils.js';
 import type { Message } from '@bufbuild/protobuf';
 import axios, { type AxiosInstance } from 'axios';
@@ -245,10 +247,9 @@ export class BitBadgesSigningClient {
       throw error;
     }
 
-    // Handle various account response structures
-    // The response can be nested differently depending on account type
+    // Handle various account response structures (BaseAccount, EthAccount, VestingAccount, etc.)
     const account = response.data?.account;
-    const baseAccount = account?.base_account || account;
+    const baseAccount = account?.base_vesting_account?.base_account || account?.base_account || account;
 
     // Handle case where account doesn't exist yet (new account)
     if (!baseAccount) {
@@ -269,6 +270,18 @@ export class BitBadgesSigningClient {
       return this.cachedAccountInfo;
     }
 
+    if (
+      baseAccount.account_number === undefined ||
+      baseAccount.account_number === null ||
+      baseAccount.account_number === '' ||
+      baseAccount.sequence === undefined ||
+      baseAccount.sequence === null ||
+      baseAccount.sequence === ''
+    ) {
+      const accountType = account?.['@type'] ? ` (${account['@type']})` : '';
+      throw new Error(`Account response for ${bbAddress}${accountType} is missing account_number or sequence`);
+    }
+
     // Get public key from adapter or chain response
     let publicKey = baseAccount.pub_key?.key || '';
     if (!publicKey) {
@@ -285,8 +298,8 @@ export class BitBadgesSigningClient {
     // them and every resulting signature would be invalid (BB-34).
     this.cachedAccountInfo = {
       address: bbAddress,
-      accountNumber: toUint64(baseAccount.account_number || '0', 'account_number'),
-      sequence: toUint64(baseAccount.sequence || '0', 'sequence'),
+      accountNumber: toUint64(baseAccount.account_number, 'account_number'),
+      sequence: toUint64(baseAccount.sequence, 'sequence'),
       publicKey
     };
 
@@ -646,10 +659,16 @@ export class BitBadgesSigningClient {
 
     const signResult = await this.adapter.signDirect(payload, accountInfo.accountNumber);
 
-    // Create broadcast body using the same approach as the frontend:
-    // Use createTxBroadcastBody with the original context and messages
-    // This ensures the bytes are recreated identically to what was signed
-    const broadcastBody = createTxBroadcastBody(txContext, protoMessages, signResult.signature);
+    // If the wallet returned signed body/authInfo bytes (e.g. Keplr adjusting fee or memo),
+    // broadcast the exact bytes that were signed so the signature matches on chain.
+    const broadcastBody =
+      signResult.signedBodyBytes && signResult.signedAuthInfoBytes
+        ? generatePostBodyBroadcast(
+            createTxRaw(signResult.signedBodyBytes, signResult.signedAuthInfoBytes, [
+              Uint8Array.from(Buffer.from(signResult.signature, 'hex'))
+            ])
+          )
+        : createTxBroadcastBody(txContext, protoMessages, signResult.signature);
 
     // Broadcast
     try {
@@ -752,7 +771,13 @@ export class BitBadgesSigningClient {
     // populate the AuthInfo's SignerInfo with the right key. Most EVM
     // wallets don't expose `eth_getPublicKey`, so this is the canonical
     // way to obtain it.
-    const { compressedPubKeyBytes } = recoverEvmPublicKey(typed, signatureHex);
+    const { compressedPubKeyBytes, ethAddress } = recoverEvmPublicKey(typed, signatureHex);
+    const recoveredBbAddress = convertToBitBadgesAddress(ethAddress);
+    if (!recoveredBbAddress || recoveredBbAddress !== this.address) {
+      throw new Error(
+        `EIP-712 signature signer mismatch: recovered ${recoveredBbAddress || ethAddress}, expected ${this.address}`
+      );
+    }
 
     // Build the broadcast body using the SAME (sequence, fee, memo,
     // messages) the user signed. Drift here = ante handler rejects.
