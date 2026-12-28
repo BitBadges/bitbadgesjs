@@ -76,7 +76,7 @@ function interpolatePath(
 // Help text builder
 // ---------------------------------------------------------------------------
 
-const SDK_DOCS_BASE = 'https://bitbadges.github.io/bitbadgesjs';
+const SDK_DOCS_BASE = 'https://docs.bitbadges.io/sdk/reference';
 
 function buildAfterHelpText(route: ApiRoute): string {
   const lines: string[] = [];

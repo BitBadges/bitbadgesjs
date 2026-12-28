@@ -8,7 +8,7 @@
  *      public operation in the spec. Requires an indexer checkout; skipped
  *      with an explicit note when `--indexer` is not supplied.
  *
- *   bun ./scripts/assert_no_internal_routes.ts ./openapitypes/combined_processed.yaml \
+ *   bun ./scripts/assert_no_internal_routes.ts ./openapi-hosted/openapi.yaml \
  *     [--indexer ../../../bitbadges-indexer/src/indexer.ts]
  */
 import { existsSync, readFileSync } from 'fs';
