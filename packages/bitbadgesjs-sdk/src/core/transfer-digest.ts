@@ -143,22 +143,19 @@ function compareCanonicalBalances(a: CanonicalBalance, b: CanonicalBalance): num
   return compareRangesLenFirst(a.ownershipTimes, b.ownershipTimes);
 }
 
-function rangesEqual(a: CanonicalRange[], b: CanonicalRange[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i].start !== b[i].start || a[i].end !== b[i].end) {
-      return false;
-    }
-  }
-  return true;
+function encodeCanonicalRangesKey(ranges: CanonicalRange[]): string {
+  return ranges.map((r) => `${r.start.toString()}-${r.end.toString()}`).join(',');
 }
 
 /**
- * Algebraically canonicalizes transfer balances to match Go `types.CanonicalizeBalancesForDigest`:
+ * Algebraically canonicalizes transfer balances into a mathematically unique 2D axis-aligned
+ * slab partition, matching Go `types.CanonicalizeBalancesForDigest`:
  * - Drops null/zero-amount/empty-range entries
  * - Validates and merges overlapping/adjacent `UintRange`s
- * - Reduces via BitBadges balance algebra (`addBalances`)
- * - Merges equal-amount entries with identical `tokenIds` or `ownershipTimes` to a fixed point
+ * - Reduces overlaps via BitBadges balance algebra (`addBalances`)
+ * - Groups non-zero entries by distinct `amount`, partitions `ownershipTimes` into elementary
+ *   disjoint intervals `Y_k`, computes the canonical merged `tokenIds` set `X(Y_k)` for each
+ *   slab, and coalesces all slabs sharing the same `X(Y_k)`
  * - Applies a total deterministic tie-breaking sort (`amount` asc, `tokenIds`, `ownershipTimes`)
  *
  * Does not mutate the caller's input. Throws if the canonical balance list is empty.
@@ -233,57 +230,87 @@ function canonicalizeBalancesForDigest<T extends NumberType>(
 
   const reduced = addBalances<bigint>(cleaned, []);
 
-  let canonical: CanonicalBalance[] = [];
+  const entriesByAmount = new Map<bigint, CanonicalBalance[]>();
   for (const b of reduced) {
     if (!b || b.amount === 0n || b.tokenIds.length === 0 || b.ownershipTimes.length === 0) {
       continue;
     }
-    canonical.push({
-      amount: BigInt(b.amount),
+    const amount = BigInt(b.amount);
+    const norm: CanonicalBalance = {
+      amount,
       tokenIds: sortAndMergeRanges(b.tokenIds.map((r) => ({ start: BigInt(r.start), end: BigInt(r.end) }))),
       ownershipTimes: sortAndMergeRanges(b.ownershipTimes.map((t) => ({ start: BigInt(t.start), end: BigInt(t.end) })))
-    });
+    };
+    const group = entriesByAmount.get(amount);
+    if (group) {
+      group.push(norm);
+    } else {
+      entriesByAmount.set(amount, [norm]);
+    }
+  }
+
+  if (entriesByAmount.size === 0) {
+    throw new Error('cannot compute transfer digest for empty balances');
+  }
+
+  // Partition each distinct amount group into a mathematically unique 2D axis-aligned slab
+  // representation: elementary disjoint time intervals Y_k -> merged TokenIds X(Y_k) -> coalesce by X.
+  const canonical: CanonicalBalance[] = [];
+  for (const [amount, group] of entriesByAmount.entries()) {
+    const boundarySet = new Set<bigint>();
+    for (const entry of group) {
+      for (const t of entry.ownershipTimes) {
+        boundarySet.add(t.start);
+        boundarySet.add(t.end + 1n);
+      }
+    }
+    const boundaries = Array.from(boundarySet).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+    const slabsByX = new Map<string, { tokenIds: CanonicalRange[]; ownershipTimes: CanonicalRange[] }>();
+    for (let i = 0; i + 1 < boundaries.length; i++) {
+      const yStart = boundaries[i];
+      const yEnd = boundaries[i + 1] - 1n;
+      if (yStart > yEnd) {
+        continue;
+      }
+
+      const coveredTokenIds: CanonicalRange[] = [];
+      for (const entry of group) {
+        const covers = entry.ownershipTimes.some((t) => t.start <= yStart && t.end >= yEnd);
+        if (covers) {
+          for (const r of entry.tokenIds) {
+            coveredTokenIds.push({ start: r.start, end: r.end });
+          }
+        }
+      }
+      if (coveredTokenIds.length === 0) {
+        continue;
+      }
+
+      const mergedX = sortAndMergeRanges(coveredTokenIds);
+      const xKey = encodeCanonicalRangesKey(mergedX);
+      const existing = slabsByX.get(xKey);
+      if (existing) {
+        existing.ownershipTimes.push({ start: yStart, end: yEnd });
+      } else {
+        slabsByX.set(xKey, {
+          tokenIds: mergedX,
+          ownershipTimes: [{ start: yStart, end: yEnd }]
+        });
+      }
+    }
+
+    for (const slab of slabsByX.values()) {
+      canonical.push({
+        amount,
+        tokenIds: slab.tokenIds,
+        ownershipTimes: sortAndMergeRanges(slab.ownershipTimes)
+      });
+    }
   }
 
   if (canonical.length === 0) {
     throw new Error('cannot compute transfer digest for empty balances');
-  }
-
-  // Cross-balance merge to fixed point for equal-amount entries sharing tokenIds or ownershipTimes.
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    canonical.sort(compareCanonicalBalances);
-    let mergedAny = false;
-    const next: CanonicalBalance[] = [];
-
-    for (const curr of canonical) {
-      let merged = false;
-      for (const existing of next) {
-        if (curr.amount !== existing.amount) {
-          continue;
-        }
-        if (rangesEqual(curr.tokenIds, existing.tokenIds)) {
-          existing.ownershipTimes = sortAndMergeRanges([...existing.ownershipTimes, ...curr.ownershipTimes]);
-          merged = true;
-          mergedAny = true;
-          break;
-        }
-        if (rangesEqual(curr.ownershipTimes, existing.ownershipTimes)) {
-          existing.tokenIds = sortAndMergeRanges([...existing.tokenIds, ...curr.tokenIds]);
-          merged = true;
-          mergedAny = true;
-          break;
-        }
-      }
-      if (!merged) {
-        next.push(curr);
-      }
-    }
-
-    canonical = next;
-    if (!mergedAny) {
-      break;
-    }
   }
 
   canonical.sort(compareCanonicalBalances);

@@ -179,6 +179,88 @@ describe('Canonical Transfer Digest (BB-483 — byte-for-byte Go parity)', () =>
       expect(isValidTransferDigest(digest)).toBe(true);
       expect(digest).toBe('39964a1cd95138a2eb2610124841cd93af7a5487549f2472c2a8a04187fbce67');
     });
+
+    it('V5: L-shaped 2D slab partition invariance across all 5 decompositions', () => {
+      const from = 'bb1alice';
+      const to = 'bb1bob';
+      const A = { amount: '5', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: '1', end: '10' }] };
+      const B = { amount: '5', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: '11', end: '20' }] };
+      const C = { amount: '5', tokenIds: [{ start: '2', end: '2' }], ownershipTimes: [{ start: '1', end: '10' }] };
+
+      const decompositions = [
+        [A, B, C],
+        [A, C, B],
+        [C, B, A],
+        [
+          { amount: '5', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: '1', end: '20' }] },
+          { amount: '5', tokenIds: [{ start: '2', end: '2' }], ownershipTimes: [{ start: '1', end: '10' }] }
+        ],
+        [
+          { amount: '5', tokenIds: [{ start: '1', end: '2' }], ownershipTimes: [{ start: '1', end: '10' }] },
+          { amount: '5', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: '11', end: '20' }] }
+        ]
+      ];
+
+      const expectedPreimage =
+        'BitBadges Transfer Digest v1\n8:bb1alice6:bb1bob1:21:51:11:11:11:12:112:201:51:11:11:21:11:12:10';
+      const expectedDigest = '046242f2d16e87280134b0ccefaba4d14b44cea209a3848458ea4912287c605c';
+
+      for (const balances of decompositions) {
+        expect(transferDigestPreimage(from, to, balances)).toBe(expectedPreimage);
+        const digest = computeTransferDigest(from, to, balances);
+        expect(isValidTransferDigest(digest)).toBe(true);
+        expect(digest).toBe(expectedDigest);
+      }
+    });
+
+    it('2D slab partition: U-shape (horizontal vs vertical) and u64::MAX boundary invariance', () => {
+      // U-shape: token 1 & 3 over [1..30], token 2 over [11..20]
+      const uHorizontal = [
+        { amount: '5', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: '1', end: '10' }] },
+        { amount: '5', tokenIds: [{ start: '3', end: '3' }], ownershipTimes: [{ start: '1', end: '10' }] },
+        { amount: '5', tokenIds: [{ start: '1', end: '3' }], ownershipTimes: [{ start: '11', end: '20' }] },
+        { amount: '5', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: '21', end: '30' }] },
+        { amount: '5', tokenIds: [{ start: '3', end: '3' }], ownershipTimes: [{ start: '21', end: '30' }] }
+      ];
+      const uVertical = [
+        { amount: '5', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: '1', end: '30' }] },
+        { amount: '5', tokenIds: [{ start: '2', end: '2' }], ownershipTimes: [{ start: '11', end: '20' }] },
+        { amount: '5', tokenIds: [{ start: '3', end: '3' }], ownershipTimes: [{ start: '1', end: '30' }] }
+      ];
+
+      expect(transferDigestPreimage('bb1alice', 'bb1bob', uHorizontal)).toBe(
+        transferDigestPreimage('bb1alice', 'bb1bob', uVertical)
+      );
+      expect(computeTransferDigest('bb1alice', 'bb1bob', uHorizontal)).toBe(
+        computeTransferDigest('bb1alice', 'bb1bob', uVertical)
+      );
+      // Verify canonical slab coalescing: [1-3]x[11-20] sorts before ([1-1],[3-3])x([1-10],[21-30])
+      expect(transferDigestPreimage('bb1alice', 'bb1bob', uHorizontal)).toBe(
+        TRANSFER_DIGEST_DOMAIN_V1 +
+          '8:bb1alice' +
+          '6:bb1bob' +
+          '1:2' +
+          '1:5' + '1:1' + '1:1' + '1:3' + '1:1' + '2:11' + '2:20' +
+          '1:5' + '1:2' + '1:1' + '1:1' + '1:3' + '1:3' + '1:2' + '1:1' + '2:10' + '2:21' + '2:30'
+      );
+
+      // u64::MAX boundary slab test (ensures r.end + 1n never overflows)
+      const maxSlabVertical = [
+        { amount: '9', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: '100', end: MAX_U64 }] },
+        { amount: '9', tokenIds: [{ start: '2', end: '2' }], ownershipTimes: [{ start: '100', end: MAX_U64_MINUS_1 }] }
+      ];
+      const maxSlabHorizontal = [
+        { amount: '9', tokenIds: [{ start: '1', end: '2' }], ownershipTimes: [{ start: '100', end: MAX_U64_MINUS_1 }] },
+        { amount: '9', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: MAX_U64, end: MAX_U64 }] }
+      ];
+
+      expect(transferDigestPreimage('Mint', 'bb1bob', maxSlabVertical)).toBe(
+        transferDigestPreimage('Mint', 'bb1bob', maxSlabHorizontal)
+      );
+      expect(computeTransferDigest('Mint', 'bb1bob', maxSlabVertical)).toBe(
+        computeTransferDigest('Mint', 'bb1bob', maxSlabHorizontal)
+      );
+    });
   });
 
   describe('Address normalization (0x -> bb1, Mint exact case, uppercase BB1)', () => {
