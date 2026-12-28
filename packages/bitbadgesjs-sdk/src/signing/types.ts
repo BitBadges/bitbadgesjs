@@ -96,10 +96,10 @@ export interface NetworkConfig {
   /** EVM JSON-RPC URL for server-side EVM signing */
   evmRpcUrl: string;
   /**
-   * If true, this network is currently offline / disabled. Selecting it
+   * If true, this network preset is disabled for maintenance. Selecting it
    * will throw via `assertNetworkAvailable` unless the override env var
-   * `BITBADGES_TESTNET_OFFLINE=false` is set. URL fields are kept intact
-   * so the network can be revived by flipping this flag back to false.
+   * `BITBADGES_TESTNET_OFFLINE=false` is set. URL fields remain intact so
+   * the network can be re-enabled by clearing this flag.
    */
   disabled?: boolean;
 }
@@ -134,10 +134,10 @@ export const NETWORK_CONFIGS: Record<NetworkMode, NetworkConfig> = {
 };
 
 /**
- * Throws a descriptive error if the requested network is currently
- * disabled in `NETWORK_CONFIGS`. Acts as the single choke point for the
- * temporary testnet shutdown so SDK consumers fail fast with a clear
- * message instead of silently hitting dead hosts.
+ * Throws a descriptive error if the requested network is marked
+ * `disabled: true` in `NETWORK_CONFIGS`. Acts as a single guard so SDK
+ * consumers fail fast with a clear message if a network preset is disabled
+ * for maintenance instead of silently hitting unreachable hosts.
  *
  * Override hatch: set `BITBADGES_TESTNET_OFFLINE=false` in the
  * environment to bypass the assertion (useful when running a private
@@ -155,16 +155,9 @@ export function assertNetworkAvailable(network: string): void {
   const config = (NETWORK_CONFIGS as Record<string, NetworkConfig | undefined>)[network];
   if (config?.disabled === true) {
     throw new Error(
-      'BitBadges testnet is temporarily offline as of 2026-04-25 to reduce hosting costs. ' +
-        'Mainnet now serves as a chaosnet — fully live, but safe to experiment on: ' +
-        'network gas fees must meet the current chain minimum, and you can transact ' +
-        'with worthless tokens like CHAOS instead of real-value assets. ' +
-        "Switch to mainnet (network: 'mainnet') to test contracts, transactions, and " +
-        'integrations on the live network — just choose ' +
-        'your assets accordingly. ' +
-        'To override this guard for local dev (e.g. a private chain at the testnet chain ID), ' +
-        'set BITBADGES_TESTNET_OFFLINE=false. ' +
-        'See https://docs.bitbadges.io/for-developers/bitbadges-blockchain/testnet-mode for details.'
+      `BitBadges network "${network}" is currently disabled. ` +
+        'To override this guard for local dev, set BITBADGES_TESTNET_OFFLINE=false. ' +
+        'See https://docs.bitbadges.io/chain/testnet for live network status and endpoints.'
     );
   }
 }

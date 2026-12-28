@@ -10,7 +10,7 @@ import { BaseTypedArray } from '@/common/typed-arrays.js';
 /**
  * UintRange represents a range of numbers from some start ID to some end ID, inclusive.
  *
- * See https://docs.bitbadges.io/for-developers/core-concepts/uint-ranges for more information.
+ * See https://docs.bitbadges.io/token-standard/concepts/uint-ranges for more information.
  *
  * @category Uint Ranges
  */

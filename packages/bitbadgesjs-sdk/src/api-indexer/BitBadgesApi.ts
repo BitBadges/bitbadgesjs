@@ -361,7 +361,7 @@ import {
  *
  * @category API
  *
- * @see [BitBadges API Documentation](https://docs.bitbadges.io/for-developers/bitbadges-api/api)
+ * @see [BitBadges API Documentation](https://docs.bitbadges.io/api)
  */
 export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesApi<T> {
   /**
@@ -441,7 +441,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/collections`
-   * - **Tutorial**: Refer to the [Fetching Collections tutorial](https://docs.bitbadges.io/for-developers/bitbadges-api/tutorials/fetching-collections) on the official documentation.
+   * - **Tutorial**: Refer to the [BitBadges API documentation](https://docs.bitbadges.io/api) on the official documentation.
    *
    * @example
    * ```typescript
@@ -719,7 +719,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    * @remarks
    * - **API Route**: `POST /api/v0/users`
    * - **SDK Function Call**: `await api.getAccounts(payload);`
-   * - **Tutorial**: See the [Fetching Accounts tutoral](https://docs.bitbadges.io/for-developers/bitbadges-api/tutorials/fetching-accounts) on the official docs.
+   * - **Tutorial**: See the [BitBadges API documentation](https://docs.bitbadges.io/api) on the official docs.
    * - **Authentication**: Must be signed in, if fetching private information such as private lists or auth codes. If fetching public information only, no sign in required.
    *
    * @example
@@ -2002,7 +2002,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    * Get a dynamic data store value by ID.
    *
    * @remarks
-   * - **API Route**: `GET /api/v0/dynamicStore/:dynamicStoreId/:key`
+   * - **API Route**: `GET /api/v0/dynamicStore/:dynamicStoreId/value`
    * - **SDK Function Call**: `await api.getDynamicDataStoreValue(dynamicStoreId, { ... });`
    */
   public async getDynamicDataStoreValue(

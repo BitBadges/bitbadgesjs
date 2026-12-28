@@ -5156,10 +5156,8 @@ export interface iGetPoolsBatchPayload {
 /**
  * @category API Requests / Responses
  *
- * Inner `pools` shape mirrors the indexer's `LiquidityPoolInfoDoc` rows —
- * left as `unknown` so this requests file doesn't need to depend on the
- * `gamm` module. Typed consumers can cast through `LiquidityPoolInfoDoc<T>`
- * from `bitbadgesjs-sdk/gamm` if needed.
+ * Response for batch pool lookups, returning `iLiquidityPoolInfoDoc<T>` rows
+ * (exported from `bitbadges`).
  */
 export interface iGetPoolsBatchSuccessResponse<T extends NumberType> {
   pools: iLiquidityPoolInfoDoc<T>[];

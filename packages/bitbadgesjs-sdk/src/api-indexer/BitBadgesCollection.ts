@@ -497,7 +497,7 @@ export class BitBadgesCollection<T extends NumberType>
    *
    * Wrapper for {@link CollectionPermissionsWithDetails.validateUpdate}.
    *
-   * @see [Permissions Docs](https://docs.bitbadges.io/for-developers/core-concepts/permissions)
+   * @see [Permissions Docs](https://docs.bitbadges.io/token-standard/concepts/permissions)
    *
    * @remarks
    * This is validating the updatability of the permissions. To validate whether a permission is executable,
@@ -514,7 +514,7 @@ export class BitBadgesCollection<T extends NumberType>
    * This is validating the updatability of the permissions. To validate whether a permission is executable,
    * use the checkCan* functions.
    *
-   * @see [Permissions Docs](https://docs.bitbadges.io/for-developers/core-concepts/permissions)
+   * @see [Permissions Docs](https://docs.bitbadges.io/token-standard/concepts/permissions)
    */
   validatePermissionUpdate(permissionName: PermissionNameString, newPermissions: any[]): Error | null {
     const { validatePermissionUpdateFunction } = getPermissionVariablesFromName(permissionName);

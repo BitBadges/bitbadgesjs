@@ -68,7 +68,7 @@ describe('BB-433 post-quantum ML-DSA-65 challenge support', () => {
     it('separates ambiguous concatenation boundaries and every context field', () => {
       const base = getMerkleLeafSignatureMessage(baseContext);
       expect(getMerkleLeafSignatureMessage({ ...baseContext, approvalId: 'a', challengeTrackerId: 'b-c' })).not.toBe(base);
-      expect(getMerkleLeafSignatureMessage({ ...baseContext, chainId: 'bitbadges-2' })).not.toBe(base);
+      expect(getMerkleLeafSignatureMessage({ ...baseContext, chainId: 'bitbadges-testnet-1' })).not.toBe(base);
       expect(getMerkleLeafSignatureMessage({ ...baseContext, leaf: 'leaf-b' })).not.toBe(base);
       expect(getMerkleLeafSignatureMessage({ ...baseContext, initiatorAddress: 'bb1other' })).not.toBe(base);
       expect(getMerkleLeafSignatureMessage({ ...baseContext, collectionId: '2' })).not.toBe(base);

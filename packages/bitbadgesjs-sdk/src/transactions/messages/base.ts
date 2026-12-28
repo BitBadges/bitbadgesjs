@@ -430,7 +430,7 @@ const createTransactionPayloadFromTxContext = (
  * using the  `/cosmos/tx/v1beta1/txs` endpoint.
  *
  * See the BitBadges API documentation for more details:
- * https://docs.bitbadges.io/for-developers/create-and-broadcast-txs
+ * https://docs.bitbadges.io/sdk/transactions
  *
  * @category Transactions
  */
