@@ -5,6 +5,7 @@ import {
   addBalances,
   cleanBalances,
   getBalancesForIds,
+  getMaxWrappableAmount,
   doBalancesExceedThreshold,
   addBalancesAndCheckIfExceedsThreshold,
   handleDuplicateTokenIdsInBalances,
@@ -366,5 +367,95 @@ describe('BalanceArray constructor hydration', () => {
     expect(sliced).toBeInstanceOf(BalanceArray);
     expect(sliced).toHaveLength(1);
     expect(sliced.getBalanceForIdAndTime('15', '1500')).toBe('3');
+  });
+});
+
+describe('getMaxWrappableAmount', () => {
+  it('returns 0n when any required tokenId or ownershipTime slice has zero balance', () => {
+    const path = {
+      conversion: {
+        sideA: { amount: 10n },
+        sideB: [
+          {
+            amount: 2n,
+            tokenIds: [{ start: 1n, end: 2n }],
+            ownershipTimes: [{ start: 1n, end: 100n }]
+          }
+        ]
+      }
+    };
+
+    // User only holds tokenId 1 (missing tokenId 2)
+    expect(
+      getMaxWrappableAmount(path, [
+        { amount: 20n, tokenIds: [{ start: 1n, end: 1n }], ownershipTimes: [{ start: 1n, end: 100n }] }
+      ])
+    ).toBe(0n);
+
+    // User holds tokenIds 1..2, but only for ownershipTimes 1..50 (missing 51..100)
+    expect(
+      getMaxWrappableAmount(path, [
+        { amount: 20n, tokenIds: [{ start: 1n, end: 2n }], ownershipTimes: [{ start: 1n, end: 50n }] }
+      ])
+    ).toBe(0n);
+  });
+
+  it('computes wrappable amount from the minimum across all required slices', () => {
+    const path = {
+      conversion: {
+        sideA: { amount: 3n },
+        sideB: [
+          {
+            amount: 2n,
+            tokenIds: [{ start: 1n, end: 2n }],
+            ownershipTimes: [{ start: 1n, end: 100n }]
+          }
+        ]
+      }
+    };
+
+    const userBalances = [
+      { amount: 10n, tokenIds: [{ start: 1n, end: 1n }], ownershipTimes: [{ start: 1n, end: 100n }] },
+      { amount: 5n, tokenIds: [{ start: 2n, end: 2n }], ownershipTimes: [{ start: 1n, end: 100n }] }
+    ];
+
+    // Bottlenecked by tokenId 2 (amount 5 / required 2 = 2 conversions) * sideA 3 = 6n
+    expect(getMaxWrappableAmount(path, userBalances)).toBe(6n);
+  });
+
+  it('returns 0n for empty user balances or non-positive path/balance amounts', () => {
+    const validBalance = [
+      { amount: 10n, tokenIds: [{ start: 1n, end: 1n }], ownershipTimes: [{ start: 1n, end: 100n }] }
+    ];
+    const basePath = {
+      conversion: {
+        sideA: { amount: 5n },
+        sideB: [{ amount: 2n, tokenIds: [{ start: 1n, end: 1n }], ownershipTimes: [{ start: 1n, end: 100n }] }]
+      }
+    };
+
+    expect(getMaxWrappableAmount(basePath, [])).toBe(0n);
+    expect(
+      getMaxWrappableAmount(
+        { conversion: { sideA: { amount: -5n }, sideB: basePath.conversion.sideB } },
+        validBalance
+      )
+    ).toBe(0n);
+    expect(
+      getMaxWrappableAmount(
+        {
+          conversion: {
+            sideA: { amount: 5n },
+            sideB: [{ amount: -2n, tokenIds: [{ start: 1n, end: 1n }], ownershipTimes: [{ start: 1n, end: 100n }] }]
+          }
+        },
+        validBalance
+      )
+    ).toBe(0n);
+    expect(
+      getMaxWrappableAmount(basePath, [
+        { amount: -10n, tokenIds: [{ start: 1n, end: 1n }], ownershipTimes: [{ start: 1n, end: 100n }] }
+      ])
+    ).toBe(0n);
   });
 });

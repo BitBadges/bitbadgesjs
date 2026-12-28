@@ -199,7 +199,7 @@ const wrapExternalTxContext = (context: TxContext): LegacyTxContext | null => {
     } else if (context.chainIdOverride === TESTNET_CHAIN_DETAILS.cosmosChainId) {
       chainId = TESTNET_CHAIN_DETAILS.chainId;
     } else {
-      chainId = Number(context.chainIdOverride.split('-')[1]);
+      chainId = Number.NaN;
     }
   }
 
@@ -316,7 +316,7 @@ const createTransactionPayloadFromTxContext = (
     try {
       const eip155 =
         eip155ChainIdOverride ??
-        eip155ChainIdFromCosmosChainId(txContext.chain.chainId);
+        eip155ChainIdFromCosmosChainId(txContext.chain.cosmosChainId);
       eip712Payload = buildEIP712TypedData({
         messages: generatedMsgs,
         cosmosChainId: txContext.chain.cosmosChainId,

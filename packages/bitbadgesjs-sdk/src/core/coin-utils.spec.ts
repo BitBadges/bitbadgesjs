@@ -103,6 +103,18 @@ describe('CosmosCoinUtils — slippage', () => {
 
   it('computes min-amount-after-slippage', () => {
     expect(CosmosCoinUtils.calculateMinAmount(1000n, 0.005)).toBe(995n);
+    expect(CosmosCoinUtils.calculateMinAmount(1000n, 0)).toBe(1000n);
+    expect(CosmosCoinUtils.calculateMinAmount(1000n, 1)).toBe(0n);
+    expect(CosmosCoinUtils.calculateMinAmount(0n, 0.5)).toBe(0n);
+  });
+
+  it('validates expectedAmount >= 0 and 0 <= slippageTolerance <= 1 in calculateMinAmount', () => {
+    expect(() => CosmosCoinUtils.calculateMinAmount(-1n, 0.01)).toThrow(/non-negative/i);
+    expect(() => CosmosCoinUtils.calculateMinAmount(1000n, -0.01)).toThrow(/between 0 and 1/i);
+    expect(() => CosmosCoinUtils.calculateMinAmount(1000n, 1.01)).toThrow(/between 0 and 1/i);
+    expect(() => CosmosCoinUtils.calculateMinAmount(1000n, Number.NaN)).toThrow(/between 0 and 1/i);
+    expect(() => CosmosCoinUtils.calculateMinAmount(1000n, Number.POSITIVE_INFINITY)).toThrow(/between 0 and 1/i);
+    expect(() => CosmosCoinUtils.calculateMinAmount(0n, 2)).toThrow(/between 0 and 1/i);
   });
 
   it('instance methods proxy to statics', () => {
@@ -199,10 +211,36 @@ describe('CosmosCoinUtils — high-decimal BigInt scaling, signs, carry, roundin
     expect(big.divide(1e-7).amount).toBe(10000000000000000n);
   });
 
-  it('rejects malformed decimal strings and division by zero', () => {
+  it('rejects malformed decimal strings, excessive exponents, and division by zero', () => {
     expect(() => CosmosCoinUtils.fromDisplayAmount('1.5.9', 'ibc/usdc', 6)).toThrow(/Invalid decimal/);
     expect(() => CosmosCoinUtils.fromDisplayAmount('', 'ibc/usdc', 6)).toThrow(/Invalid decimal/);
     expect(() => CosmosCoinUtils.fromDisplayAmount(Number.NaN, 'ibc/usdc', 6)).toThrow(/Invalid decimal/);
+    expect(() => CosmosCoinUtils.fromDisplayAmount('1e1001', 'ibc/usdc', 6)).toThrow(/Exponent out of range/);
+    expect(() => CosmosCoinUtils.fromDisplayAmount('1e-1001', 'ibc/usdc', 6)).toThrow(/Exponent out of range/);
+    expect(() => CosmosCoinUtils.fromDisplayAmount('1e100000000', 'ibc/usdc', 6)).toThrow(/Exponent out of range/);
     expect(() => CosmosCoinUtils.fromRawAmount('100', 'ibc/usdc').divide(0)).toThrow(/Division by zero/);
+  });
+
+  it('honors ROUND_HALF_DOWN and ROUND_HALF_EVEN accurately in getUsdValue', () => {
+    const one = CosmosCoinUtils.fromDisplayAmount('1', 'ibc/usdc', 6, USDC_DETAILS);
+    // 1.25 -> 1 dp: HALF_UP = 1.3, HALF_DOWN = 1.2, HALF_EVEN = 1.2
+    expect(one.getUsdValue(1.25, 1, RoundingMode.ROUND_HALF_UP)).toBe(1.3);
+    expect(one.getUsdValue(1.25, 1, RoundingMode.ROUND_HALF_DOWN)).toBe(1.2);
+    expect(one.getUsdValue(1.25, 1, RoundingMode.ROUND_HALF_EVEN)).toBe(1.2);
+
+    // 1.35 -> 1 dp: HALF_UP = 1.4, HALF_DOWN = 1.3, HALF_EVEN = 1.4 (rounds to even digit 4)
+    expect(one.getUsdValue(1.35, 1, RoundingMode.ROUND_HALF_UP)).toBe(1.4);
+    expect(one.getUsdValue(1.35, 1, RoundingMode.ROUND_HALF_DOWN)).toBe(1.3);
+    expect(one.getUsdValue(1.35, 1, RoundingMode.ROUND_HALF_EVEN)).toBe(1.4);
+
+    // Precision 0 ties: 2.5 -> 2 (even/half-down), 3.5 -> 4 (even), 3 (half-down)
+    expect(one.getUsdValue(2.5, 0, RoundingMode.ROUND_HALF_EVEN)).toBe(2);
+    expect(one.getUsdValue(3.5, 0, RoundingMode.ROUND_HALF_EVEN)).toBe(4);
+    expect(one.getUsdValue(2.5, 0, RoundingMode.ROUND_HALF_DOWN)).toBe(2);
+    expect(one.getUsdValue(3.5, 0, RoundingMode.ROUND_HALF_DOWN)).toBe(3);
+
+    // Non-tie above half rounds up in both HALF_DOWN and HALF_EVEN
+    expect(one.getUsdValue(1.251, 1, RoundingMode.ROUND_HALF_DOWN)).toBe(1.3);
+    expect(one.getUsdValue(1.251, 1, RoundingMode.ROUND_HALF_EVEN)).toBe(1.3);
   });
 });

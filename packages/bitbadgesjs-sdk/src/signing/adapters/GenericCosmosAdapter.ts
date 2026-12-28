@@ -93,7 +93,9 @@ class BrowserWalletStrategy implements SigningStrategy {
 
     return {
       signature: signatureHex,
-      publicKey: result.signature.pub_key.value
+      publicKey: result.signature.pub_key.value,
+      signedBodyBytes: result.signed?.bodyBytes,
+      signedAuthInfoBytes: result.signed?.authInfoBytes
     };
   }
 }

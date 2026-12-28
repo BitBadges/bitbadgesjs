@@ -73,3 +73,32 @@ it.each(['cosmos', 'evm', 'account'])('rejects wrong trusted %s context', async 
   if (field === 'account') opts.getAccountNumber.mockResolvedValue(accountNumber + 1n);
   await expect(verifyEip712Tx(fixture().toBinary(), opts)).rejects.toThrow();
 });
+
+it('rejects high-s and out-of-range secp256k1 signatures', async () => {
+  const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+  const toBytes32 = (n: bigint) => getBytes('0x' + n.toString(16).padStart(64, '0'));
+
+  // High-s form (N - s) still recovers to the same pubkey under the opposite yParity,
+  // so verifyEip712Tx must explicitly enforce canonical low-s.
+  const highSTx = fixture();
+  const origSig = highSTx.signatures[0];
+  const origS = BigInt('0x' + Buffer.from(origSig.slice(32)).toString('hex'));
+  const highS = SECP256K1_N - origS;
+  highSTx.signatures[0] = new Uint8Array([...origSig.slice(0, 32), ...toBytes32(highS)]);
+  await expect(verifyEip712Tx(highSTx.toBinary(), options())).rejects.toThrow(/Non-canonical/);
+
+  // r = 0
+  const zeroRTx = fixture();
+  zeroRTx.signatures[0] = new Uint8Array([...new Uint8Array(32), ...origSig.slice(32)]);
+  await expect(verifyEip712Tx(zeroRTx.toBinary(), options())).rejects.toThrow(/Non-canonical/);
+
+  // r = N
+  const maxRTx = fixture();
+  maxRTx.signatures[0] = new Uint8Array([...toBytes32(SECP256K1_N), ...origSig.slice(32)]);
+  await expect(verifyEip712Tx(maxRTx.toBinary(), options())).rejects.toThrow(/Non-canonical/);
+
+  // s = 0
+  const zeroSTx = fixture();
+  zeroSTx.signatures[0] = new Uint8Array([...origSig.slice(0, 32), ...new Uint8Array(32)]);
+  await expect(verifyEip712Tx(zeroSTx.toBinary(), options())).rejects.toThrow(/Non-canonical/);
+});

@@ -4,13 +4,25 @@ import { isValidChecksumAddress, stripHexPrefix, toChecksumAddress } from 'crypt
 import { getBytes, ripemd160, sha256 } from 'ethers';
 import { isAddress } from 'web3-validator';
 
-function makeBech32Decoder(currentPrefix: string) {
+const VALID_ACCOUNT_PAYLOAD_LENGTHS = new Set([20, 32]);
+
+function makeBech32Decoder(currentPrefix: string, allowedByteLengths: ReadonlySet<number> = VALID_ACCOUNT_PAYLOAD_LENGTHS) {
   return (data: string) => {
+    if (typeof data !== 'string' || data !== data.toLowerCase()) {
+      throw Error('Unrecognised address format');
+    }
     const { prefix, words } = bech32.decode(data);
     if (prefix !== currentPrefix) {
       throw Error('Unrecognised address format');
     }
-    return Buffer.from(bech32.fromWords(words));
+    const bytes = Buffer.from(bech32.fromWords(words));
+    if (!allowedByteLengths.has(bytes.length)) {
+      throw Error('Invalid address length');
+    }
+    if (bech32.encode(currentPrefix, bech32.toWords(bytes)) !== data) {
+      throw Error('Non-canonical bech32 address');
+    }
+    return bytes;
   };
 }
 
@@ -78,6 +90,9 @@ const ethToBitBadges = (ethAddress: string) => {
 
 const bitbadgesToEth = (bitbadgesAddress: string) => {
   const data = BITBADGES.decoder(bitbadgesAddress);
+  if (data.length !== 20) {
+    throw Error('Ethereum addresses must be 20 bytes');
+  }
   return ETH.encoder(data);
 };
 
@@ -88,16 +103,31 @@ const bitbadgesToEth = (bitbadgesAddress: string) => {
  * This is the correct derivation for chains using cosmos.crypto.secp256k1.PubKey.
  * For EVM-derived addresses, use convertToBitBadgesAddress with an EVM hex address instead.
  *
- * @param compressedPubKeyHex - The compressed public key as a hex string (33 bytes / 66 hex chars)
+ * @param compressedPubKeyHex - The compressed public key as a hex string (33 bytes / 66 hex chars, optional 0x prefix)
  * @param prefix - The bech32 prefix (default: 'bb')
  * @returns The bech32-encoded address
  *
  * @category Address Utils
  */
 export function cosmosAddressFromPublicKey(compressedPubKeyHex: string, prefix = 'bb'): string {
+  if (typeof compressedPubKeyHex !== 'string') {
+    throw new Error('Invalid compressed secp256k1 public key: expected a hex string');
+  }
+  const normalizedHex =
+    compressedPubKeyHex.startsWith('0x') || compressedPubKeyHex.startsWith('0X')
+      ? compressedPubKeyHex.slice(2)
+      : compressedPubKeyHex;
+  if (!/^[0-9a-fA-F]{66}$/.test(normalizedHex)) {
+    throw new Error('Invalid compressed secp256k1 public key: expected 33 bytes (66 hex characters)');
+  }
+  const prefixByte = normalizedHex.slice(0, 2).toLowerCase();
+  if (prefixByte !== '02' && prefixByte !== '03') {
+    throw new Error('Invalid compressed secp256k1 public key: expected 0x02 or 0x03 prefix byte');
+  }
+
   // Named ethers hashes (BB-58/BB-59): no node:crypto polyfill, no `ethers` namespace import.
   // `require('crypto')` is undefined in the ESM build and throws in type:module consumers.
-  const pubKeyBytes = getBytes(`0x${compressedPubKeyHex}`);
+  const pubKeyBytes = getBytes(`0x${normalizedHex}`);
   const words = bech32.toWords(getBytes(ripemd160(sha256(pubKeyBytes))));
   return bech32.encode(prefix, words);
 }
@@ -109,30 +139,32 @@ export function cosmosAddressFromPublicKey(compressedPubKeyHex: string, prefix =
  * @category Address Utils
  */
 export function convertToBitBadgesAddress(address: string) {
-  let bech32Address = '';
+  if (typeof address !== 'string' || !address) {
+    return '';
+  }
 
   if (address.startsWith('bbvaloper')) {
     return isValidValidatorOperatorAddress(address) ? address : '';
   }
 
-  try {
-    bitbadgesToEth(address); //throws on failure
-    bech32Address = address;
-  } catch {
-    if (isAddress(address, true)) {
-      bech32Address = ethToBitBadges(address);
-    } else if (address.startsWith('bb')) {
-      try {
-        // Validate that it's a valid bech32 address
-        BITBADGES.decoder(address);
-        bech32Address = address;
-      } catch {
-        bech32Address = '';
-      }
+  if (address.startsWith('bb1')) {
+    try {
+      BITBADGES.decoder(address);
+      return address;
+    } catch {
+      return '';
     }
   }
 
-  return bech32Address;
+  if (isAddress(address, true)) {
+    try {
+      return ethToBitBadges(address);
+    } catch {
+      return '';
+    }
+  }
+
+  return '';
 }
 
 /**
@@ -255,7 +287,7 @@ export function isAddressValid(address: string, chain?: SupportedChain) {
       break;
     case SupportedChain.COSMOS:
       try {
-        bitbadgesToEth(address); //throws on failure
+        BITBADGES.decoder(address);
         isValidAddress = true;
       } catch {
         isValidAddress = false;

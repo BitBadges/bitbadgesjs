@@ -8,6 +8,9 @@ import { toUint64 } from '../transactions/messages/common.js';
 import { buildEIP712TypedData } from './build.js';
 import { hashTypedData } from './hash.js';
 
+const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const SECP256K1_HALF_N = SECP256K1_N >> 1n;
+
 function decodeCanonical<T extends Message<T>>(type: MessageType<T>, bytes: Uint8Array): T {
   const value = type.fromBinary(bytes, { readUnknownFields: false });
   if (hexlify(value.toBinary()) !== hexlify(bytes)) throw new Error('Unsupported non-canonical transaction encoding');
@@ -70,9 +73,16 @@ export async function verifyEip712Tx(
   });
   const digest = hashTypedData(typed);
   const signature = tx.signatures[0];
+  const rHex = hexlify(signature.slice(0, 32));
+  const sHex = hexlify(signature.slice(32));
+  const r = BigInt(rHex);
+  const s = BigInt(sHex);
+  if (r < 1n || r >= SECP256K1_N || s < 1n || s > SECP256K1_HALF_N) {
+    throw new Error('Non-canonical EIP-712 signature');
+  }
   for (const yParity of [0, 1] as const) {
     try {
-      const recovered = SigningKey.recoverPublicKey(digest, { r: hexlify(signature.slice(0, 32)), s: hexlify(signature.slice(32)), yParity });
+      const recovered = SigningKey.recoverPublicKey(digest, { r: rHex, s: sHex, yParity });
       if (SigningKey.computePublicKey(recovered, true) === hexlify(pubkey)) return { signer, memo: body.memo };
     } catch {
       /* The other recovery parity may still match. */

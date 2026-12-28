@@ -3,168 +3,626 @@
 // after adding or renaming `(gogoproto.customtype)` annotations in .proto sources.
 //
 // Source: every `.proto` file under `proto/` (BitBadges + Cosmos SDK +
-// IBC), parsed for `string FIELD = N [(gogoproto.customtype) = "X"]`.
-// Fields where X resolves to a Uint/Int family customtype produce `"0"`
-// for the zero value when the chain runs MarshalAminoJSON; Dec/LegacyDec
-// family produce `"0.000000000000000000"`. The SDK's amino-JSON pruner
-// uses these sets to coerce bufbuild's `""` (default for unset string
-// fields) to the chain-canonical zero string before computing the
-// keccak that wallets sign.
-//
-// Without this coercion, signing typed-data containing an unset Uint/
-// Int/Dec customtype field produces a hash that diverges from what the
-// chain reconstructs during EIP-712 verification → "signature
-// verification failed".
+// IBC), parsed per protobuf message for `string FIELD = N [(gogoproto.customtype) = "X"]`.
+// Fields mapped to `'uint'` produce `"0"` for their zero value under Go's
+// MarshalAminoJSON; fields mapped to `'dec'` produce `"0.000000000000000000"`.
+// Plain `string` fields without a customtype annotation are omitted when empty.
 
-export const UINT_CUSTOMTYPE_FIELDS: ReadonlySet<string> = Object.freeze(new Set<string>([
-  'abstain',
-  'affiliate_percentage',
-  'amount',
-  'approvalTrackerVersions',
-  'arrow_glacier_block',
-  'balance',
-  'base_fee',
-  'berlin_block',
-  'bonded_tokens',
-  'byzantium_block',
-  'cancun_time',
-  'challengeTrackers',
-  'channel_value',
-  'chargePeriodLength',
-  'codeId',
-  'collectionId',
-  'collectionStatsIds',
-  'collection_id',
-  'collection_ids_for_protocols',
-  'constantinople_block',
-  'dao_fork_block',
-  'decimals',
-  'delayAfterQuorum',
-  'durationFromTimestamp',
-  'eip150_block',
-  'eip155_block',
-  'eip158_block',
-  'end',
-  'ethSignatureTrackers',
-  'expectedProofLength',
-  'exponent_at_price_one',
-  'gasLimit',
-  'gray_glacier_block',
-  'holderCount',
-  'homestead_block',
-  'incrementOwnershipTimesBy',
-  'incrementTokenIdsBy',
-  'inflow',
-  'inheritManagerFrom',
-  'initial_balance',
-  'int',
-  'intervalLength',
-  'istanbul_block',
-  'lastUpdatedAt',
-  'locationId',
-  'london_block',
-  'maxScalingMultiplier',
-  'maxSupplyPerId',
-  'maxUsesPerLeaf',
-  'max_percent_recv',
-  'max_percent_send',
-  'max_supply',
-  'merge_netsplit_block',
-  'min_gas_price',
-  'min_self_delegation',
-  'muir_glacier_block',
-  'nextAddressListCounter',
-  'nextCollectionId',
-  'nextDynamicStoreId',
-  'nextLocationId',
-  'nextManagerSplitterId',
-  'no',
-  'no_with_veto',
-  'not_bonded_tokens',
-  'numPurged',
-  'numTransfers',
-  'osaka_time',
-  'outflow',
-  'overallApprovalAmount',
-  'overallMaxNumTransfers',
-  'overrideTimestamp',
-  'perFromAddressApprovalAmount',
-  'perFromAddressMaxNumTransfers',
-  'perInitiatedByAddressApprovalAmount',
-  'perInitiatedByAddressMaxNumTransfers',
-  'perToAddressApprovalAmount',
-  'perToAddressMaxNumTransfers',
-  'percentage',
-  'petersburg_block',
-  'prague_time',
-  'quorumReachedTimestamp',
-  'quorumThreshold',
-  'remainder',
-  'scalingMultiplier',
-  'shanghai_time',
-  'share_in_amount',
-  'share_in_max_amount',
-  'share_out_amount',
-  'share_out_min_amount',
-  'shares_out',
-  'start',
-  'startTime',
-  'storeId',
-  'timestamp',
-  'timezoneOffsetMinutes',
-  'token_in_amount',
-  'token_in_max_amount',
-  'token_out_amount',
-  'token_out_min_amount',
-  'tokens',
-  'total_amount',
-  'total_weight',
-  'value',
-  'verkle_time',
-  'version',
-  'votedAt',
-  'weight',
-  'yes',
-  'yesWeight',
-]));
+export type CustomTypeZeroKind = 'uint' | 'dec';
 
-export const DEC_CUSTOMTYPE_FIELDS: ReadonlySet<string> = Object.freeze(new Set<string>([
-  'amount',
-  'annual_provisions',
-  'base_fee',
-  'base_proposer_reward',
-  'bonus_proposer_reward',
-  'commission_rate',
-  'community_pool',
-  'community_tax',
-  'dec',
-  'default_taker_fee',
-  'delegator_shares',
-  'exit_fee',
-  'external_price',
-  'fraction',
-  'goal_bonded',
-  'inflation',
-  'inflation_max',
-  'inflation_min',
-  'inflation_rate_change',
-  'max_change_rate',
-  'max_price_impact',
-  'max_priority_price',
-  'max_rate',
-  'min_commission_rate',
-  'min_gas_multiplier',
-  'min_gas_price',
-  'percentage',
-  'rate',
-  'shares',
-  'shares_dst',
-  'skim_percent',
-  'spot_price',
-  'spread_factor',
-  'stake',
-  'staking_rewards',
-  'swap_fee',
-  'taker_fee',
-  'weight',
-]));
+export const CUSTOMTYPE_FIELDS_BY_MESSAGE: Readonly<Record<string, Readonly<Record<string, CustomTypeZeroKind>>>> = Object.freeze({
+  'anchor.AnchorData': Object.freeze({
+    'timestamp': 'uint',
+  }),
+  'anchor.GenesisState': Object.freeze({
+    'nextLocationId': 'uint',
+  }),
+  'anchor.MsgAddCustomDataResponse': Object.freeze({
+    'locationId': 'uint',
+  }),
+  'cosmos.base.v1beta1.Coin': Object.freeze({
+    'amount': 'uint',
+  }),
+  'cosmos.base.v1beta1.DecCoin': Object.freeze({
+    'amount': 'dec',
+  }),
+  'cosmos.base.v1beta1.DecProto': Object.freeze({
+    'dec': 'dec',
+  }),
+  'cosmos.base.v1beta1.IntProto': Object.freeze({
+    'int': 'uint',
+  }),
+  'cosmos.distribution.v1beta1.DelegatorStartingInfo': Object.freeze({
+    'stake': 'dec',
+  }),
+  'cosmos.distribution.v1beta1.Params': Object.freeze({
+    'base_proposer_reward': 'dec',
+    'bonus_proposer_reward': 'dec',
+    'community_tax': 'dec',
+  }),
+  'cosmos.distribution.v1beta1.ValidatorSlashEvent': Object.freeze({
+    'fraction': 'dec',
+  }),
+  'cosmos.evm.ante.v1.ExtensionOptionDynamicFeeTx': Object.freeze({
+    'max_priority_price': 'dec',
+  }),
+  'cosmos.evm.erc20.v1.Allowance': Object.freeze({
+    'value': 'uint',
+  }),
+  'cosmos.evm.erc20.v1.MsgConvertERC20': Object.freeze({
+    'amount': 'uint',
+  }),
+  'cosmos.evm.feemarket.v1.Params': Object.freeze({
+    'base_fee': 'dec',
+    'min_gas_multiplier': 'dec',
+    'min_gas_price': 'dec',
+  }),
+  'cosmos.evm.feemarket.v1.QueryBaseFeeResponse': Object.freeze({
+    'base_fee': 'dec',
+  }),
+  'cosmos.evm.precisebank.v1.FractionalBalance': Object.freeze({
+    'amount': 'uint',
+  }),
+  'cosmos.evm.precisebank.v1.GenesisState': Object.freeze({
+    'remainder': 'uint',
+  }),
+  'cosmos.evm.vm.v1.ChainConfig': Object.freeze({
+    'arrow_glacier_block': 'uint',
+    'berlin_block': 'uint',
+    'byzantium_block': 'uint',
+    'cancun_time': 'uint',
+    'constantinople_block': 'uint',
+    'dao_fork_block': 'uint',
+    'eip150_block': 'uint',
+    'eip155_block': 'uint',
+    'eip158_block': 'uint',
+    'gray_glacier_block': 'uint',
+    'homestead_block': 'uint',
+    'istanbul_block': 'uint',
+    'london_block': 'uint',
+    'merge_netsplit_block': 'uint',
+    'muir_glacier_block': 'uint',
+    'osaka_time': 'uint',
+    'petersburg_block': 'uint',
+    'prague_time': 'uint',
+    'shanghai_time': 'uint',
+    'verkle_time': 'uint',
+  }),
+  'cosmos.evm.vm.v1.QueryBaseFeeResponse': Object.freeze({
+    'base_fee': 'uint',
+  }),
+  'cosmos.evm.vm.v1.QueryGlobalMinGasPriceResponse': Object.freeze({
+    'min_gas_price': 'uint',
+  }),
+  'cosmos.gov.v1beta1.TallyResult': Object.freeze({
+    'abstain': 'uint',
+    'no': 'uint',
+    'no_with_veto': 'uint',
+    'yes': 'uint',
+  }),
+  'cosmos.gov.v1beta1.WeightedVoteOption': Object.freeze({
+    'weight': 'dec',
+  }),
+  'cosmos.mint.v1beta1.Minter': Object.freeze({
+    'annual_provisions': 'dec',
+    'inflation': 'dec',
+  }),
+  'cosmos.mint.v1beta1.Params': Object.freeze({
+    'goal_bonded': 'dec',
+    'inflation_max': 'dec',
+    'inflation_min': 'dec',
+    'inflation_rate_change': 'dec',
+    'max_supply': 'uint',
+  }),
+  'cosmos.protocolpool.v1.ContinuousFund': Object.freeze({
+    'percentage': 'dec',
+  }),
+  'cosmos.protocolpool.v1.MsgCreateContinuousFund': Object.freeze({
+    'percentage': 'dec',
+  }),
+  'cosmos.staking.v1beta1.CommissionRates': Object.freeze({
+    'max_change_rate': 'dec',
+    'max_rate': 'dec',
+    'rate': 'dec',
+  }),
+  'cosmos.staking.v1beta1.Delegation': Object.freeze({
+    'shares': 'dec',
+  }),
+  'cosmos.staking.v1beta1.MsgCreateValidator': Object.freeze({
+    'min_self_delegation': 'uint',
+  }),
+  'cosmos.staking.v1beta1.MsgEditValidator': Object.freeze({
+    'commission_rate': 'dec',
+    'min_self_delegation': 'uint',
+  }),
+  'cosmos.staking.v1beta1.Params': Object.freeze({
+    'min_commission_rate': 'dec',
+  }),
+  'cosmos.staking.v1beta1.Pool': Object.freeze({
+    'bonded_tokens': 'uint',
+    'not_bonded_tokens': 'uint',
+  }),
+  'cosmos.staking.v1beta1.RedelegationEntry': Object.freeze({
+    'initial_balance': 'uint',
+    'shares_dst': 'dec',
+  }),
+  'cosmos.staking.v1beta1.RedelegationEntryResponse': Object.freeze({
+    'balance': 'uint',
+  }),
+  'cosmos.staking.v1beta1.UnbondingDelegationEntry': Object.freeze({
+    'balance': 'uint',
+    'initial_balance': 'uint',
+  }),
+  'cosmos.staking.v1beta1.Validator': Object.freeze({
+    'delegator_shares': 'dec',
+    'min_self_delegation': 'uint',
+    'tokens': 'uint',
+  }),
+  'gamm.poolmodels.balancer.Pool': Object.freeze({
+    'total_weight': 'uint',
+  }),
+  'gamm.poolmodels.balancer.PoolAsset': Object.freeze({
+    'weight': 'uint',
+  }),
+  'gamm.poolmodels.balancer.PoolParams': Object.freeze({
+    'exit_fee': 'dec',
+    'swap_fee': 'dec',
+  }),
+  'gamm.poolmodels.stableswap.PoolParams': Object.freeze({
+    'exit_fee': 'dec',
+    'swap_fee': 'dec',
+  }),
+  'gamm.v1beta1.MsgExitPool': Object.freeze({
+    'share_in_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgExitSwapExternAmountOut': Object.freeze({
+    'share_in_max_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgExitSwapExternAmountOutResponse': Object.freeze({
+    'share_in_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgExitSwapShareAmountIn': Object.freeze({
+    'share_in_amount': 'uint',
+    'token_out_min_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgExitSwapShareAmountInResponse': Object.freeze({
+    'token_out_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgJoinPool': Object.freeze({
+    'share_out_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgJoinPoolResponse': Object.freeze({
+    'share_out_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgJoinSwapExternAmountIn': Object.freeze({
+    'share_out_min_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgJoinSwapExternAmountInResponse': Object.freeze({
+    'share_out_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgJoinSwapShareAmountOut': Object.freeze({
+    'share_out_amount': 'uint',
+    'token_in_max_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgJoinSwapShareAmountOutResponse': Object.freeze({
+    'token_in_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgSwapExactAmountIn': Object.freeze({
+    'token_out_min_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgSwapExactAmountInResponse': Object.freeze({
+    'token_out_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgSwapExactAmountInWithIBCTransfer': Object.freeze({
+    'token_out_min_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgSwapExactAmountInWithIBCTransferResponse': Object.freeze({
+    'token_out_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgSwapExactAmountOut': Object.freeze({
+    'token_in_max_amount': 'uint',
+  }),
+  'gamm.v1beta1.MsgSwapExactAmountOutResponse': Object.freeze({
+    'token_in_amount': 'uint',
+  }),
+  'gamm.v1beta1.PoolRecordWithCFMMLink': Object.freeze({
+    'exponent_at_price_one': 'uint',
+    'spread_factor': 'dec',
+  }),
+  'gamm.v1beta1.QueryCalcExitPoolCoinsFromSharesRequest': Object.freeze({
+    'share_in_amount': 'uint',
+  }),
+  'gamm.v1beta1.QueryCalcJoinPoolNoSwapSharesResponse': Object.freeze({
+    'shares_out': 'uint',
+  }),
+  'gamm.v1beta1.QueryCalcJoinPoolSharesResponse': Object.freeze({
+    'share_out_amount': 'uint',
+  }),
+  'gamm.v1beta1.QuerySwapExactAmountInResponse': Object.freeze({
+    'token_out_amount': 'uint',
+  }),
+  'gamm.v1beta1.QuerySwapExactAmountOutResponse': Object.freeze({
+    'token_in_amount': 'uint',
+  }),
+  'ibc.applications.rate_limiting.v1.Flow': Object.freeze({
+    'channel_value': 'uint',
+    'inflow': 'uint',
+    'outflow': 'uint',
+  }),
+  'ibc.applications.rate_limiting.v1.MsgAddRateLimit': Object.freeze({
+    'max_percent_recv': 'uint',
+    'max_percent_send': 'uint',
+  }),
+  'ibc.applications.rate_limiting.v1.MsgUpdateRateLimit': Object.freeze({
+    'max_percent_recv': 'uint',
+    'max_percent_send': 'uint',
+  }),
+  'ibc.applications.rate_limiting.v1.Quota': Object.freeze({
+    'max_percent_recv': 'uint',
+    'max_percent_send': 'uint',
+  }),
+  'managersplitter.GenesisState': Object.freeze({
+    'nextManagerSplitterId': 'uint',
+  }),
+  'managersplitter.MsgExecuteUniversalUpdateCollectionResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'maps.Map': Object.freeze({
+    'inheritManagerFrom': 'uint',
+  }),
+  'maps.MapUpdateCriteria': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'maps.MsgCreateMap': Object.freeze({
+    'inheritManagerFrom': 'uint',
+  }),
+  'maps.UintRange': Object.freeze({
+    'end': 'uint',
+    'start': 'uint',
+  }),
+  'poolmanager.v1beta1.DenomPairTakerFee': Object.freeze({
+    'taker_fee': 'dec',
+  }),
+  'poolmanager.v1beta1.EstimateSwapExactAmountInResponse': Object.freeze({
+    'token_out_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.EstimateSwapExactAmountOutResponse': Object.freeze({
+    'token_in_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.EstimateTradeBasedOnPriceImpactRequest': Object.freeze({
+    'external_price': 'dec',
+    'max_price_impact': 'dec',
+  }),
+  'poolmanager.v1beta1.MsgSetTakerFeeShareAgreementForDenom': Object.freeze({
+    'skim_percent': 'dec',
+  }),
+  'poolmanager.v1beta1.MsgSplitRouteSwapExactAmountIn': Object.freeze({
+    'token_out_min_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.MsgSplitRouteSwapExactAmountInResponse': Object.freeze({
+    'token_out_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.MsgSplitRouteSwapExactAmountOut': Object.freeze({
+    'token_in_max_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.MsgSplitRouteSwapExactAmountOutResponse': Object.freeze({
+    'token_in_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.MsgSwapExactAmountIn': Object.freeze({
+    'token_out_min_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.MsgSwapExactAmountInResponse': Object.freeze({
+    'token_out_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.MsgSwapExactAmountOut': Object.freeze({
+    'token_in_max_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.MsgSwapExactAmountOutResponse': Object.freeze({
+    'token_in_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.SwapAmountInSplitRoute': Object.freeze({
+    'token_in_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.SwapAmountOutSplitRoute': Object.freeze({
+    'token_out_amount': 'uint',
+  }),
+  'poolmanager.v1beta1.TakerFeeDistributionPercentage': Object.freeze({
+    'community_pool': 'dec',
+    'staking_rewards': 'dec',
+  }),
+  'poolmanager.v1beta1.TakerFeeParams': Object.freeze({
+    'default_taker_fee': 'dec',
+  }),
+  'poolmanager.v1beta1.TakerFeeShareAgreement': Object.freeze({
+    'skim_percent': 'dec',
+  }),
+  'poolmanager.v1beta1.TakerFeeShareDenomsToAccruedValueResponse': Object.freeze({
+    'amount': 'uint',
+  }),
+  'poolmanager.v1beta1.TradingPairTakerFeeResponse': Object.freeze({
+    'taker_fee': 'dec',
+  }),
+  'poolmanager.v2.SpotPriceResponse': Object.freeze({
+    'spot_price': 'dec',
+  }),
+  'protocols.GenesisState': Object.freeze({
+    'collection_ids_for_protocols': 'uint',
+  }),
+  'protocols.MsgSetCollectionForProtocol': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'protocols.QueryGetCollectionIdForProtocolResponse': Object.freeze({
+    'collection_id': 'uint',
+  }),
+  'tokenization.AltTimeChecks': Object.freeze({
+    'timezoneOffsetMinutes': 'uint',
+  }),
+  'tokenization.ApprovalAmounts': Object.freeze({
+    'overallApprovalAmount': 'uint',
+    'perFromAddressApprovalAmount': 'uint',
+    'perInitiatedByAddressApprovalAmount': 'uint',
+    'perToAddressApprovalAmount': 'uint',
+  }),
+  'tokenization.ApprovalIdentifierDetails': Object.freeze({
+    'version': 'uint',
+  }),
+  'tokenization.ApprovalTracker': Object.freeze({
+    'lastUpdatedAt': 'uint',
+    'numTransfers': 'uint',
+  }),
+  'tokenization.Balance': Object.freeze({
+    'amount': 'uint',
+  }),
+  'tokenization.CollectionApproval': Object.freeze({
+    'version': 'uint',
+  }),
+  'tokenization.CollectionInvariants': Object.freeze({
+    'maxSupplyPerId': 'uint',
+  }),
+  'tokenization.CollectionStats': Object.freeze({
+    'holderCount': 'uint',
+  }),
+  'tokenization.ConversionSideA': Object.freeze({
+    'amount': 'uint',
+  }),
+  'tokenization.ConversionSideAWithDenom': Object.freeze({
+    'amount': 'uint',
+  }),
+  'tokenization.DenomUnit': Object.freeze({
+    'decimals': 'uint',
+  }),
+  'tokenization.DynamicStore': Object.freeze({
+    'storeId': 'uint',
+  }),
+  'tokenization.DynamicStoreChallenge': Object.freeze({
+    'storeId': 'uint',
+  }),
+  'tokenization.DynamicStoreValue': Object.freeze({
+    'storeId': 'uint',
+  }),
+  'tokenization.EVMQueryChallenge': Object.freeze({
+    'gasLimit': 'uint',
+  }),
+  'tokenization.GenesisState': Object.freeze({
+    'approvalTrackerVersions': 'uint',
+    'challengeTrackers': 'uint',
+    'collectionStatsIds': 'uint',
+    'ethSignatureTrackers': 'uint',
+    'nextAddressListCounter': 'uint',
+    'nextCollectionId': 'uint',
+    'nextDynamicStoreId': 'uint',
+  }),
+  'tokenization.IncrementedBalances': Object.freeze({
+    'durationFromTimestamp': 'uint',
+    'incrementOwnershipTimesBy': 'uint',
+    'incrementTokenIdsBy': 'uint',
+    'maxScalingMultiplier': 'uint',
+  }),
+  'tokenization.InvariantsAddObject': Object.freeze({
+    'maxSupplyPerId': 'uint',
+  }),
+  'tokenization.MaxNumTransfers': Object.freeze({
+    'overallMaxNumTransfers': 'uint',
+    'perFromAddressMaxNumTransfers': 'uint',
+    'perInitiatedByAddressMaxNumTransfers': 'uint',
+    'perToAddressMaxNumTransfers': 'uint',
+  }),
+  'tokenization.MerkleChallenge': Object.freeze({
+    'expectedProofLength': 'uint',
+    'maxUsesPerLeaf': 'uint',
+  }),
+  'tokenization.MsgArchiveCollection': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgCastVote': Object.freeze({
+    'collectionId': 'uint',
+    'yesWeight': 'uint',
+  }),
+  'tokenization.MsgCreateCollectionResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgCreateDynamicStoreResponse': Object.freeze({
+    'storeId': 'uint',
+  }),
+  'tokenization.MsgDeleteCollection': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgDeleteDynamicStore': Object.freeze({
+    'storeId': 'uint',
+  }),
+  'tokenization.MsgDeleteIncomingApproval': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgDeleteOutgoingApproval': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgMintAndDistributeTokens': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgNewCollectionResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgPurgeApprovals': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgPurgeApprovalsResponse': Object.freeze({
+    'numPurged': 'uint',
+  }),
+  'tokenization.MsgSetCollectionApprovals': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetCollectionApprovalsResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetCollectionMetadata': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetCollectionMetadataResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetCustomData': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetCustomDataResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetDynamicStoreValue': Object.freeze({
+    'storeId': 'uint',
+  }),
+  'tokenization.MsgSetIncomingApproval': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetIsArchived': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetIsArchivedResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetManager': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetManagerResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetOutgoingApproval': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetStandards': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetStandardsResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetTokenMetadata': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetTokenMetadataResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetValidTokenIds': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgSetValidTokenIdsResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgTransferTokens': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgUniversalUpdateCollection': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgUniversalUpdateCollectionApprovals': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgUniversalUpdateCollectionPermissions': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgUniversalUpdateCollectionResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgUpdateCollection': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgUpdateCollectionResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgUpdateDynamicStore': Object.freeze({
+    'storeId': 'uint',
+  }),
+  'tokenization.MsgUpdateManager': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgUpdateMetadata': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgUpdateUserApprovals': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MsgUpdateUserPermissions': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.MustOwnTokens': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.OwnershipQueryResponsePacket': Object.freeze({
+    'total_amount': 'uint',
+  }),
+  'tokenization.Params': Object.freeze({
+    'affiliate_percentage': 'uint',
+  }),
+  'tokenization.PrecalculateBalancesFromApprovalDetails': Object.freeze({
+    'version': 'uint',
+  }),
+  'tokenization.PrecalculationOptions': Object.freeze({
+    'overrideTimestamp': 'uint',
+    'scalingMultiplier': 'uint',
+  }),
+  'tokenization.QueryGetWrappableBalancesResponse': Object.freeze({
+    'amount': 'uint',
+  }),
+  'tokenization.QueryResolveDenomResponse': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.RecurringOwnershipTimes': Object.freeze({
+    'chargePeriodLength': 'uint',
+    'intervalLength': 'uint',
+    'startTime': 'uint',
+  }),
+  'tokenization.ResetTimeIntervals': Object.freeze({
+    'intervalLength': 'uint',
+    'startTime': 'uint',
+  }),
+  'tokenization.TokenCollection': Object.freeze({
+    'collectionId': 'uint',
+  }),
+  'tokenization.UintRange': Object.freeze({
+    'end': 'uint',
+    'start': 'uint',
+  }),
+  'tokenization.UserIncomingApproval': Object.freeze({
+    'version': 'uint',
+  }),
+  'tokenization.UserOutgoingApproval': Object.freeze({
+    'version': 'uint',
+  }),
+  'tokenization.UserRoyalties': Object.freeze({
+    'percentage': 'uint',
+  }),
+  'tokenization.VoteProof': Object.freeze({
+    'votedAt': 'uint',
+    'yesWeight': 'uint',
+  }),
+  'tokenization.Voter': Object.freeze({
+    'weight': 'uint',
+  }),
+  'tokenization.VotingChallenge': Object.freeze({
+    'delayAfterQuorum': 'uint',
+    'quorumThreshold': 'uint',
+  }),
+  'tokenization.VotingChallengeTracker': Object.freeze({
+    'quorumReachedTimestamp': 'uint',
+  }),
+  'wasmx.MsgInstantiateContractCompat': Object.freeze({
+    'codeId': 'uint',
+  }),
+});

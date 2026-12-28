@@ -3,16 +3,16 @@ import { PubKey as SECP256k1 } from '@/proto/cosmos/crypto/secp256k1/keys_pb.js'
 import { PubKey as ETHSECP256k1 } from '@/proto/cosmos/evm/crypto/v1/ethsecp256k1/keys_pb.js';
 import { SignMode } from '@/proto/cosmos/tx/signing/v1beta1/signing_pb.js';
 import { AuthInfo, Fee, ModeInfo, ModeInfo_Single, SignDoc, SignerInfo, TxBody } from '@/proto/cosmos/tx/v1beta1/tx_pb.js';
-import { convertProtoMessageToObject } from '@/transactions/amino/objectConverter.js';
+import { convertProtoMessageToObject, ProtoTypeRegistry } from '@/transactions/amino/objectConverter.js';
 import { AminoTypes } from '@/transactions/amino/registry.js';
-import type { Any } from '@bufbuild/protobuf';
+import type { Any, FieldInfo, MessageType } from '@bufbuild/protobuf';
 import { getBytes, sha256 as sha256Hex } from 'ethers';
 import { Keccak } from 'sha3';
 import { toUint64, type SignHashAlgorithm, type SignerPubKeyType, type Uint64Like } from './common.js';
 import { makeSignDoc, serializeSignDoc, StdFee } from './signDoc.js';
 import type { MessageGenerated } from './utils.js';
 import { createAnyMessage } from './utils.js';
-import { DEC_CUSTOMTYPE_FIELDS, UINT_CUSTOMTYPE_FIELDS } from './customtype-fields.generated.js';
+import { CUSTOMTYPE_FIELDS_BY_MESSAGE } from './customtype-fields.generated.js';
 
 export const SIGN_DIRECT = SignMode.DIRECT;
 export const LEGACY_AMINO = SignMode.LEGACY_AMINO_JSON;
@@ -88,6 +88,33 @@ export function normalizeSignerPubKeyType(value: string | undefined | null): Sig
 const UINT_ZERO = '0';
 const DEC_ZERO = '0.000000000000000000';
 
+function lookupProtoField(messageType: MessageType | undefined, key: string): FieldInfo | undefined {
+  if (!messageType) return undefined;
+  const field = messageType.fields.findJsonName(key);
+  if (!field || (field.name !== key && field.jsonName !== key)) return undefined;
+  return field;
+}
+
+function getCustomTypeZero(messageType: MessageType | undefined, fieldName: string): string | undefined {
+  if (!messageType) return undefined;
+  const fieldsForMessage = Object.prototype.hasOwnProperty.call(CUSTOMTYPE_FIELDS_BY_MESSAGE, messageType.typeName)
+    ? CUSTOMTYPE_FIELDS_BY_MESSAGE[messageType.typeName]
+    : undefined;
+  if (!fieldsForMessage) return undefined;
+  const kind = Object.prototype.hasOwnProperty.call(fieldsForMessage, fieldName) ? fieldsForMessage[fieldName] : undefined;
+  if (kind === 'uint') return UINT_ZERO;
+  if (kind === 'dec') return DEC_ZERO;
+  return undefined;
+}
+
+function resolveAminoAnyMessageType(aminoObj: Record<string, unknown>): MessageType | undefined {
+  const aminoType = aminoObj.type;
+  if (typeof aminoType !== 'string') return undefined;
+  const typeUrl = AminoTypes.getTypeUrlForAminoType(aminoType);
+  if (!typeUrl) return undefined;
+  return ProtoTypeRegistry.findMessage(typeUrl.replace(/^\//, ''));
+}
+
 // Recursively strips fields that gogoproto's `MarshalAminoJSON`
 // omits via `omitempty`: empty strings, `false` bools, `0` numeric/enum
 // defaults, empty arrays, `null`, and `undefined`. Empty objects (`{}`)
@@ -97,29 +124,54 @@ const DEC_ZERO = '0.000000000000000000';
 // Customtype string fields (`(gogoproto.customtype) = "Uint" | "Int" |
 // "LegacyDec" | …`) are non-`omitempty` on the chain side, so their
 // zero value emits as `"0"` or `"0.000000000000000000"` rather than
-// being omitted. We coerce `""` → that canonical form before the
-// omitempty check using the `UINT_CUSTOMTYPE_FIELDS` and
-// `DEC_CUSTOMTYPE_FIELDS` sets generated from the same `.proto`
-// sources gogoproto reads (see `customtype-fields.generated.ts`).
-//
-// Required for EIP-712 typed-data parity. The chain's verifier
-// reconstructs the signDoc by re-amino-marshaling the proto messages
-// via Go's `MarshalAminoJSON`. If the SDK's typed-data tree carries
-// `""` where the chain emits `"0"`, or `0` for an unset enum where the
-// chain omits the field via `omitempty`, the keccak diverges →
-// "signature verification failed".
-function pruneAminoEmpties(value: unknown): unknown {
+// being omitted. Lookups are scoped by protobuf message `typeName` via
+// `CUSTOMTYPE_FIELDS_BY_MESSAGE` so plain `string` fields (e.g.
+// `maps.MsgSetValue.value`) are omitted when empty and colliding `Uint`
+// vs `LegacyDec` fields resolve to the right canonical zero string.
+export function pruneAminoEmpties(value: unknown, messageType?: MessageType): unknown {
   if (Array.isArray(value)) {
-    return value.map(pruneAminoEmpties);
+    return value.map((item) => pruneAminoEmpties(item, messageType));
   }
   if (value !== null && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    if (messageType?.typeName === 'google.protobuf.Any' && typeof obj.type === 'string' && Object.prototype.hasOwnProperty.call(obj, 'value')) {
+      const innerType = resolveAminoAnyMessageType(obj);
+      return {
+        type: obj.type,
+        value: pruneAminoEmpties(obj.value, innerType)
+      };
+    }
+
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      let pv = pruneAminoEmpties(v);
-      if (pv === '') {
-        if (UINT_CUSTOMTYPE_FIELDS.has(k)) pv = UINT_ZERO;
-        else if (DEC_CUSTOMTYPE_FIELDS.has(k)) pv = DEC_ZERO;
+    for (const [k, v] of Object.entries(obj)) {
+      const field = lookupProtoField(messageType, k);
+      let pv: unknown;
+      if (field?.kind === 'map' && v !== null && typeof v === 'object' && !Array.isArray(v)) {
+        const mapValType = field.V.kind === 'message' ? field.V.T : undefined;
+        const mapOut: Record<string, unknown> = {};
+        for (const [mk, mv] of Object.entries(v as Record<string, unknown>)) {
+          const pmv = pruneAminoEmpties(mv, mapValType);
+          if (pmv === '' || pmv === false || pmv === 0 || pmv === null || pmv === undefined) continue;
+          if (Array.isArray(pmv) && pmv.length === 0) continue;
+          mapOut[mk] = pmv;
+        }
+        pv = mapOut;
+      } else {
+        const childMessageType = field?.kind === 'message' ? field.T : undefined;
+        pv = pruneAminoEmpties(v, childMessageType);
       }
+
+      const canonicalFieldName = field?.name ?? k;
+      if (pv === '') {
+        const zero = getCustomTypeZero(messageType, canonicalFieldName);
+        if (zero !== undefined) pv = zero;
+      } else if (Array.isArray(pv) && field?.kind === 'scalar' && field.repeated) {
+        const zero = getCustomTypeZero(messageType, canonicalFieldName);
+        if (zero !== undefined) {
+          pv = pv.map((item) => (item === '' ? zero : item));
+        }
+      }
+
       if (pv === '' || pv === false || pv === 0 || pv === null || pv === undefined) continue;
       if (Array.isArray(pv) && pv.length === 0) continue;
       out[k] = pv;
@@ -130,20 +182,22 @@ function pruneAminoEmpties(value: unknown): unknown {
 }
 
 // Converts an array of Protobuf MessageGenerated objects to Amino
-// representations using the registry. The customtype-field coercion
-// the EIP-712 path needs is driven by static sets generated at build
-// time from `.proto` sources (see `customtype-fields.generated.ts`),
-// so this function no longer needs caller-supplied class hierarchy info.
+// representations using the registry. Customtype-field zero coercion is
+// scoped per protobuf message type using `CUSTOMTYPE_FIELDS_BY_MESSAGE`.
 export function convertProtoMessagesToAmino(protoMessages: MessageGenerated[]) {
   return protoMessages.map((wrappedProtoMsg) => {
     const protoObject = convertProtoMessageToObject(wrappedProtoMsg.message);
     const aminoMsg = AminoTypes.toAmino(protoObject) as { type: string; value: unknown };
+    const messageType =
+      wrappedProtoMsg.message && typeof wrappedProtoMsg.message.getType === 'function'
+        ? wrappedProtoMsg.message.getType()
+        : undefined;
     // Prune omitempty defaults inside `value` to match gogoproto's
     // MarshalAminoJSON output. The wrapper `{type, value}` itself stays
     // as-is — `type` is always non-empty, `value` is always an object.
     return {
       type: aminoMsg.type,
-      value: pruneAminoEmpties(aminoMsg.value)
+      value: pruneAminoEmpties(aminoMsg.value, messageType)
     };
   });
 }

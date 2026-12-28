@@ -16,6 +16,7 @@ import { PubKey as EthPubKey } from '@/proto/cosmos/evm/crypto/v1/ethsecp256k1/k
 import { AuthInfo, SignDoc } from '@/proto/cosmos/tx/v1beta1/tx_pb.js';
 import { createTransactionPayload, type TxContext } from './base.js';
 import { MAINNET_CHAIN_DETAILS, TESTNET_CHAIN_DETAILS } from '@/common/constants.js';
+import { eip155ChainIdFromCosmosChainId } from '@/eip712/build.js';
 import { serializeSignDoc } from './signDoc.js';
 import {
   COSMOS_SECP256K1_TYPE_URL,
@@ -198,5 +199,26 @@ describe('BB-337 signBytes digest matches the AuthInfo pubkey', () => {
     expect(mainnetPayload.eip712).toBeDefined();
     expect(mainnetPayload.eip712!.domain.chainId).toBe(50024n);
     expect(mainnetPayload.eip712!.message.chain_id).toBe(MAINNET_CHAIN_DETAILS.cosmosChainId);
+  });
+
+  it('does not collide custom chain IDs like "custom-1" with mainnet or testnet EIP-155 chain IDs', () => {
+    expect(eip155ChainIdFromCosmosChainId('bitbadges-1')).toBe(50024);
+    expect(eip155ChainIdFromCosmosChainId('bitbadges-testnet-1')).toBe(50025);
+    expect(() => eip155ChainIdFromCosmosChainId('custom-1')).toThrow(/unknown cosmos chain id/i);
+    expect(() => eip155ChainIdFromCosmosChainId('custom-2')).toThrow(/unknown cosmos chain id/i);
+
+    const customWithoutOverride = createTransactionPayload(
+      { ...context(), chainIdOverride: 'custom-1' },
+      message()
+    );
+    expect(customWithoutOverride.eip712).toBeUndefined();
+
+    const customWithOverride = createTransactionPayload(
+      { ...context(), chainIdOverride: 'custom-1', eip155ChainIdOverride: 90123 },
+      message()
+    );
+    expect(customWithOverride.eip712).toBeDefined();
+    expect(customWithOverride.eip712!.domain.chainId).toBe(90123n);
+    expect(customWithOverride.eip712!.message.chain_id).toBe('custom-1');
   });
 });

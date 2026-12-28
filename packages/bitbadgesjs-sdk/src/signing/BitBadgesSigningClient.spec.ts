@@ -1,5 +1,11 @@
 import axios from 'axios';
+import { Wallet } from 'ethers';
+import { convertToBitBadgesAddress } from '@/address-converter/converter.js';
+import { hashTypedData } from '@/eip712/hash.js';
+import { MsgSend } from '@/proto/cosmos/bank/v1beta1/tx_pb.js';
+import { AuthInfo, TxBody, TxRaw } from '@/proto/cosmos/tx/v1beta1/tx_pb.js';
 import { BitBadgesSigningClient } from './BitBadgesSigningClient.js';
+import { GenericCosmosAdapter } from './adapters/GenericCosmosAdapter.js';
 import type { WalletAdapter } from './adapters/WalletAdapter.js';
 import { NETWORK_CONFIGS, assertNetworkAvailable, type SigningResult, type EvmTransaction } from './types.js';
 import type { TransactionPayload } from '@/transactions/messages/base.js';
@@ -209,6 +215,167 @@ describe('BitBadgesSigningClient', () => {
       expect(BigInt(info.sequence)).toBe(1756500000000000123n);
       // The corrupted values the old parseInt path produced must not appear.
       expect(BigInt(info.accountNumber)).not.toBe(11715262360359940096n);
+    });
+
+    it('unwraps base_vesting_account.base_account for vesting accounts', async () => {
+      const adapter = new MockCosmosAdapter();
+      const client = new BitBadgesSigningClient({ adapter });
+
+      (client as any).axiosInstance.get = jest.fn().mockResolvedValue({
+        data: {
+          account: {
+            '@type': '/cosmos.vesting.v1beta1.ContinuousVestingAccount',
+            base_vesting_account: {
+              base_account: {
+                address: adapter.address,
+                account_number: '11715262360359940575',
+                sequence: '42',
+                pub_key: { key: 'VESTING_PUBKEY' }
+              }
+            }
+          }
+        }
+      });
+
+      const info = await client.getAccountInfo(true);
+      expect(BigInt(info.accountNumber)).toBe(11715262360359940575n);
+      expect(BigInt(info.sequence)).toBe(42n);
+      expect(info.publicKey).toBe('VESTING_PUBKEY');
+    });
+
+    it('throws when an existing account response is missing account_number or sequence', async () => {
+      const adapter = new MockCosmosAdapter();
+      const client = new BitBadgesSigningClient({ adapter });
+
+      (client as any).axiosInstance.get = jest.fn().mockResolvedValue({
+        data: {
+          account: {
+            '@type': '/cosmos.auth.v1beta1.ModuleAccount',
+            name: 'custom_module'
+          }
+        }
+      });
+
+      await expect(client.getAccountInfo(true)).rejects.toThrow(/missing account_number or sequence/i);
+    });
+  });
+
+  describe('browser wallet signed bytes and EIP-712 signer matching', () => {
+    it('broadcasts wallet-modified signed bodyBytes and authInfoBytes from BrowserWalletStrategy', async () => {
+      const wallet = new Wallet('0x' + '1'.padStart(64, '0'));
+      const bbAddr = convertToBitBadgesAddress(wallet.address);
+      const pubKeyBytes = Buffer.from(wallet.signingKey.compressedPublicKey.slice(2), 'hex');
+      const sigBytes = Buffer.alloc(64, 0xab);
+
+      const keplrMock = {
+        enable: jest.fn(async () => {}),
+        getKey: jest.fn(async () => ({
+          name: 'test',
+          algo: 'secp256k1',
+          pubKey: new Uint8Array(pubKeyBytes),
+          address: new Uint8Array(20),
+          bech32Address: bbAddr,
+          isNanoLedger: false
+        })),
+        signDirect: jest.fn(async (_chainId: string, _signer: string, signDoc: any) => {
+          // Simulate Keplr modifying memo and fee inside signed bodyBytes/authInfoBytes
+          const body = TxBody.fromBinary(signDoc.bodyBytes);
+          body.memo = 'wallet-updated-memo';
+          const authInfo = AuthInfo.fromBinary(signDoc.authInfoBytes);
+          authInfo.fee!.gasLimit = 555555n;
+          return {
+            signed: {
+              bodyBytes: body.toBinary(),
+              authInfoBytes: authInfo.toBinary(),
+              chainId: signDoc.chainId,
+              accountNumber: signDoc.accountNumber.toString()
+            },
+            signature: {
+              pub_key: { type: 'tendermint/PubKeySecp256k1', value: pubKeyBytes.toString('base64') },
+              signature: sigBytes.toString('base64')
+            }
+          };
+        })
+      };
+
+      const adapter = await GenericCosmosAdapter.fromBrowserWallet(keplrMock, 'bitbadges-1');
+      const client = new BitBadgesSigningClient({ adapter });
+
+      (client as any).axiosInstance.get = jest.fn().mockResolvedValue({
+        data: {
+          account: {
+            base_account: {
+              address: bbAddr,
+              account_number: '7',
+              sequence: '3',
+              pub_key: { key: pubKeyBytes.toString('base64') }
+            }
+          }
+        }
+      });
+
+      const postMock = jest.fn().mockResolvedValue({
+        data: { tx_response: { code: 0, txhash: 'ABC123' } }
+      });
+      (client as any).axiosInstance.post = postMock;
+
+      const msg = new MsgSend({ fromAddress: bbAddr, toAddress: bbAddr, amount: [{ denom: 'ubadge', amount: '1' }] });
+      const res = await client.signAndBroadcast([msg], {
+        mode: 'cosmos',
+        simulate: false,
+        fee: { amount: '4000000', denom: 'ubadge', gas: '400000' },
+        memo: 'original-memo'
+      });
+
+      expect(res.success).toBe(true);
+      expect(postMock).toHaveBeenCalledTimes(1);
+      const postedTxBytes = Buffer.from(postMock.mock.calls[0][1].tx_bytes, 'base64');
+      const decodedTx = TxRaw.fromBinary(postedTxBytes);
+      expect(TxBody.fromBinary(decodedTx.bodyBytes).memo).toBe('wallet-updated-memo');
+      expect(AuthInfo.fromBinary(decodedTx.authInfoBytes).fee?.gasLimit).toBe(555555n);
+    });
+
+    it('rejects EIP-712 signature when recovered signer address does not match client address', async () => {
+      const expectedWallet = new Wallet('0x' + '1'.padStart(64, '0'));
+      const wrongWallet = new Wallet('0x' + '2'.padStart(64, '0'));
+      const expectedBbAddr = convertToBitBadgesAddress(expectedWallet.address);
+
+      const postMock = jest.fn();
+      const adapter: WalletAdapter = {
+        chainType: 'evm',
+        address: expectedWallet.address,
+        getPublicKey: async () => '',
+        supportsSignDirect: () => false,
+        supportsSignAmino: () => false,
+        supportsEvmTransaction: () => false,
+        supportsSignTypedData: () => true,
+        // Wallet returns signature from wrongWallet!
+        signTypedData: async (typed: any) => wrongWallet.signingKey.sign(hashTypedData(typed)).serialized
+      };
+
+      const client = new BitBadgesSigningClient({ adapter });
+      (client as any).axiosInstance.get = jest.fn().mockResolvedValue({
+        data: {
+          account: {
+            base_account: {
+              address: expectedBbAddr,
+              account_number: '1',
+              sequence: '0'
+            }
+          }
+        }
+      });
+      (client as any).axiosInstance.post = postMock;
+
+      const msg = new MsgSend({ fromAddress: expectedBbAddr, toAddress: expectedBbAddr, amount: [] });
+      await expect(
+        client.signAndBroadcast([msg], {
+          mode: 'eip712',
+          simulate: false,
+          fee: { amount: '4000000', denom: 'ubadge', gas: '400000' }
+        })
+      ).rejects.toThrow(/signer mismatch/i);
+      expect(postMock).not.toHaveBeenCalled();
     });
   });
 

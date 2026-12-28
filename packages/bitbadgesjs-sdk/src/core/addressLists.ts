@@ -327,19 +327,27 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
         createdBy: ''
       });
     } else if (addressListId.startsWith('AllWithout')) {
-      addressList = new AddressList({
-        listId: addressListId,
-        addresses: [],
-        whitelist: false,
-        uri: '',
-        customData: '',
-        createdBy: ''
-      });
+      const rest = addressListId.slice(10);
+      const addresses = rest.split(':');
+      let allAreValid = rest.length > 0 && addresses.every((address) => address.length > 0);
+      if (allAreValid && !allowAliases) {
+        for (const address of addresses) {
+          if (address !== 'Mint' && !convertToBitBadgesAddress(address)) {
+            allAreValid = false;
+            break;
+          }
+        }
+      }
 
-      const addresses = addressListId.slice(10).split(':');
-
-      for (const address of addresses) {
-        addressList.addresses.push(address);
+      if (allAreValid) {
+        addressList = new AddressList({
+          listId: addressListId,
+          addresses,
+          whitelist: false,
+          uri: '',
+          customData: '',
+          createdBy: ''
+        });
       }
     } else if (addressListId === 'AllWithMint' || addressListId === 'All') {
       addressList = new AddressList({
@@ -481,6 +489,7 @@ export const getReservedTrackerList = AddressList.getReservedTrackerList;
  * @category Address Utils
  */
 export function convertListIdToBech32(listId: string, prefix: string) {
+  const originalListId = listId;
   const convertFunction = getConvertFunctionFromPrefix(prefix);
 
   let startStr = '';
@@ -514,8 +523,8 @@ export function convertListIdToBech32(listId: string, prefix: string) {
   const allAreValid = bech32Addresses.every((address) => isAddressValid(address));
 
   if (!allAreValid) {
-    // No need to convert
-    return listId;
+    // No need to convert — preserve the original listId including any wrapper prefixes.
+    return originalListId;
   }
 
   return `${startStr}${bech32Addresses.join(':')}${endStr}`;
