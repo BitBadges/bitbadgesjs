@@ -8,9 +8,9 @@ const __dirname = dirname(__filename);
 
 function convertYamlToJson() {
   try {
-    // Read the processed YAML file
-    const inputPath = join(__dirname, '..', 'openapitypes', 'combined_processed.yaml');
+    // Read the processed YAML file directly from openapi-hosted (single source of truth)
     const outputDir = join(__dirname, '..', 'openapi-hosted');
+    const inputPath = join(outputDir, 'openapi.yaml');
     const outputPath = join(outputDir, 'openapi.json');
 
     // Create output directory if it doesn't exist
@@ -26,11 +26,6 @@ function convertYamlToJson() {
 
     console.log('Successfully converted OpenAPI YAML to JSON');
     console.log(`Output written to: ${outputPath}`);
-
-    // Also write a YAML version for convenience
-    const yamlOutputPath = join(outputDir, 'openapi.yaml');
-    writeFileSync(yamlOutputPath, fileContent, 'utf8');
-    console.log(`YAML version written to: ${yamlOutputPath}`);
   } catch (error) {
     console.error('Error converting OpenAPI to JSON:', error);
     process.exit(1);

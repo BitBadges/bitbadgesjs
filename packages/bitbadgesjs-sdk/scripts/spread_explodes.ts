@@ -1,5 +1,5 @@
 import * as yaml from 'js-yaml';
-import { readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
@@ -61,7 +61,9 @@ function processYaml() {
   try {
     // Specify the input and output paths relative to the script
     const inputPath = join(__dirname, '..', 'openapitypes', 'combined.yaml');
-    const outputPath = join(__dirname, '..', 'openapitypes', 'combined_processed.yaml');
+    const outputDir = join(__dirname, '..', 'openapi-hosted');
+    mkdirSync(outputDir, { recursive: true });
+    const outputPath = join(outputDir, 'openapi.yaml');
 
     // Read and parse YAML
     const fileContent = readFileSync(inputPath, 'utf8');

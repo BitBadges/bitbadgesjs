@@ -67,7 +67,7 @@ jobs:
           bun -e '
             const yaml = require("js-yaml");
             const fs = require("fs");
-            const f = "./openapitypes/combined_processed.yaml";
+            const f = "./openapi-hosted/openapi.yaml";
             if (!fs.existsSync(f)) { console.error(`FAIL: ${f} missing — assembly did not produce a spec.`); process.exit(1); }
             const doc = yaml.load(fs.readFileSync(f, "utf8"));
             const title = doc && doc.info && doc.info.title;
@@ -79,7 +79,7 @@ jobs:
 
       - name: Assert no internal routes reach the published docs
         run: |
-          bun ./scripts/assert_no_internal_routes.ts ./openapitypes/combined_processed.yaml
+          bun ./scripts/assert_no_internal_routes.ts ./openapi-hosted/openapi.yaml
           bun ./scripts/assert_no_internal_routes.ts ./openapi-hosted/openapi.json
 
       - name: Host OpenAPI spec for LLMs
@@ -93,8 +93,6 @@ jobs:
           # Discard any changes from the generation process
           # Restore package.json if it was modified (generation script modifies it)
           git restore packages/bitbadgesjs-sdk/package.json 2>/dev/null || true
-          # Restore any changes in openapitypes directory
-          git restore packages/bitbadgesjs-sdk/openapitypes/ 2>/dev/null || true
           # Restore any other tracked files that were modified
           git restore . 2>/dev/null || true
 
