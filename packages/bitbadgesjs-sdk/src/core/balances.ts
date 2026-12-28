@@ -2,14 +2,260 @@ import type { JsonReadOptions, JsonValue } from '@bufbuild/protobuf';
 import type { iBalance, iUintRange } from '@/interfaces/types/core.js';
 import { BaseNumberTypeClass, ConvertOptions, deepCopyPrimitives, getConverterFunction } from '@/common/base.js';
 import * as prototokenization from '@/proto/tokenization/balances_pb.js';
-import { AddressList } from './addressLists.js';
 import { castNumberType, safeAdd, safeSubtract } from '../common/math.js';
-import type { UniversalPermissionDetails } from './overlaps.js';
-import { getOverlapsAndNonOverlaps } from './overlaps.js';
 import type { NumberType } from '../common/string-numbers.js';
 import { BigIntify, Stringify } from '../common/string-numbers.js';
 import { UintRange, UintRangeArray } from './uintRanges.js';
 import { BaseTypedArray } from '@/common/typed-arrays.js';
+
+interface Rect2D {
+  tStart: bigint;
+  tEnd: bigint;
+  oStart: bigint;
+  oEnd: bigint;
+  amount: bigint;
+}
+
+/**
+ * Direct 2D rectangle subtraction: computes `a \ b` (pushed into `outRemaining`, at most 4 disjoint
+ * rectangles) and returns `a ∩ b` (or `null` if disjoint).
+ */
+function subtractRect2D(a: Rect2D, b: Rect2D, outRemaining: Rect2D[]): Rect2D | null {
+  if (a.tEnd < b.tStart || b.tEnd < a.tStart || a.oEnd < b.oStart || b.oEnd < a.oStart) {
+    outRemaining.push(a);
+    return null;
+  }
+
+  const ovTStart = a.tStart > b.tStart ? a.tStart : b.tStart;
+  const ovTEnd = a.tEnd < b.tEnd ? a.tEnd : b.tEnd;
+  const ovOStart = a.oStart > b.oStart ? a.oStart : b.oStart;
+  const ovOEnd = a.oEnd < b.oEnd ? a.oEnd : b.oEnd;
+
+  if (a.tStart < ovTStart) {
+    outRemaining.push({ tStart: a.tStart, tEnd: ovTStart - 1n, oStart: a.oStart, oEnd: a.oEnd, amount: a.amount });
+  }
+  if (ovTEnd < a.tEnd) {
+    outRemaining.push({ tStart: ovTEnd + 1n, tEnd: a.tEnd, oStart: a.oStart, oEnd: a.oEnd, amount: a.amount });
+  }
+  if (a.oStart < ovOStart) {
+    outRemaining.push({ tStart: ovTStart, tEnd: ovTEnd, oStart: a.oStart, oEnd: ovOStart - 1n, amount: a.amount });
+  }
+  if (ovOEnd < a.oEnd) {
+    outRemaining.push({ tStart: ovTStart, tEnd: ovTEnd, oStart: ovOEnd + 1n, oEnd: a.oEnd, amount: a.amount });
+  }
+
+  return { tStart: ovTStart, tEnd: ovTEnd, oStart: ovOStart, oEnd: ovOEnd, amount: a.amount };
+}
+
+function normalizeRanges2D<T extends NumberType>(ranges: iUintRange<T>[]): Array<{ start: bigint; end: bigint }> {
+  const len = ranges.length;
+  if (len === 0) return [];
+  if (len === 1) {
+    return [{ start: BigInt(ranges[0].start), end: BigInt(ranges[0].end) }];
+  }
+
+  const out: Array<{ start: bigint; end: bigint }> = new Array(len);
+  let sorted = true;
+  let prevStart = 0n;
+  for (let i = 0; i < len; i++) {
+    const s = BigInt(ranges[i].start);
+    const e = BigInt(ranges[i].end);
+    if (i > 0 && s < prevStart) sorted = false;
+    prevStart = s;
+    out[i] = { start: s, end: e };
+  }
+  if (!sorted) {
+    out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.end < b.end ? -1 : a.end > b.end ? 1 : 0));
+  }
+
+  let writeIdx = 0;
+  let cur = out[0];
+  for (let i = 1; i < len; i++) {
+    const r = out[i];
+    if (r.start <= cur.end + 1n) {
+      if (r.end > cur.end) cur.end = r.end;
+    } else {
+      out[writeIdx++] = cur;
+      cur = r;
+    }
+  }
+  out[writeIdx++] = cur;
+  out.length = writeIdx;
+  return out;
+}
+
+function rectToBalance<T extends NumberType>(rect: Rect2D, convert: (item: NumberType) => T): Balance<T> {
+  return new Balance<T>({
+    amount: convert(rect.amount),
+    tokenIds: [{ start: convert(rect.tStart), end: convert(rect.tEnd) }],
+    ownershipTimes: [{ start: convert(rect.oStart), end: convert(rect.oEnd) }]
+  });
+}
+
+function applyBalancesDelta2D<T extends NumberType>(
+  existingBalances: iBalance<T>[],
+  deltaBalances: iBalance<T>[],
+  mode: 'add' | 'subtract',
+  allowUnderflow: boolean
+): BalanceArray<T> {
+  if (deltaBalances.length === 0) {
+    return BalanceArray.From(existingBalances).clone();
+  }
+
+  let sampleType: string | undefined = existingBalances.length > 0 ? typeof existingBalances[0].amount : undefined;
+  const convert = getConverterFunction(existingBalances.length > 0 ? existingBalances[0].amount : deltaBalances[0].amount);
+
+  let rects: Rect2D[] = [];
+  for (let bIdx = 0; bIdx < existingBalances.length; bIdx++) {
+    const bal = existingBalances[bIdx];
+    const amt = BigInt(bal.amount);
+    const tIds = bal.tokenIds;
+    const oTimes = bal.ownershipTimes;
+    for (let i = 0; i < tIds.length; i++) {
+      const tr = tIds[i];
+      const tStart = BigInt(tr.start);
+      const tEnd = BigInt(tr.end);
+      for (let j = 0; j < oTimes.length; j++) {
+        const or = oTimes[j];
+        rects.push({
+          tStart,
+          tEnd,
+          oStart: BigInt(or.start),
+          oEnd: BigInt(or.end),
+          amount: amt
+        });
+      }
+    }
+  }
+
+  for (let dIdx = 0; dIdx < deltaBalances.length; dIdx++) {
+    const deltaBal = deltaBalances[dIdx];
+    if (deltaBal.tokenIds.length === 0) {
+      throw new Error('invalid idRanges');
+    }
+
+    if (sampleType !== undefined && typeof deltaBal.amount !== sampleType) {
+      throw new Error(mode === 'add' ? 'mismatched types for uint64 addition' : 'mismatched types for uint64 subtraction');
+    }
+    if (sampleType === undefined) {
+      sampleType = typeof deltaBal.amount;
+    }
+
+    if (deltaBal.ownershipTimes.length === 0) {
+      continue;
+    }
+
+    const delta = BigInt(deltaBal.amount);
+    if (mode === 'add' && delta < 0n) {
+      throw new Error('Negative inputs are not allowed for uint64 addition');
+    }
+
+    const tRanges = normalizeRanges2D(deltaBal.tokenIds);
+    const oRanges = normalizeRanges2D(deltaBal.ownershipTimes);
+
+    for (let ti = 0; ti < tRanges.length; ti++) {
+      const tr = tRanges[ti];
+      for (let oi = 0; oi < oRanges.length; oi++) {
+        const or = oRanges[oi];
+        const inc: Rect2D = {
+          tStart: tr.start,
+          tEnd: tr.end,
+          oStart: or.start,
+          oEnd: or.end,
+          amount: delta
+        };
+
+        let uncovered: Rect2D[] = [inc];
+        const nextRects: Rect2D[] = [];
+
+        for (let rIdx = 0; rIdx < rects.length; rIdx++) {
+          const r = rects[rIdx];
+          if (r.tEnd < inc.tStart || inc.tEnd < r.tStart || r.oEnd < inc.oStart || inc.oEnd < r.oStart) {
+            nextRects.push(r);
+            continue;
+          }
+
+          const ov = subtractRect2D(r, inc, nextRects);
+          if (ov !== null) {
+            const newAmt = mode === 'add' ? r.amount + delta : r.amount - delta;
+            if (mode === 'subtract' && newAmt < 0n && !allowUnderflow) {
+              throw new Error('Underflow when subtracting uint64s');
+            }
+            if (newAmt !== 0n) {
+              ov.amount = newAmt;
+              nextRects.push(ov);
+            }
+
+            if (uncovered.length > 0) {
+              const nextUncovered: Rect2D[] = [];
+              for (let uIdx = 0; uIdx < uncovered.length; uIdx++) {
+                subtractRect2D(uncovered[uIdx], ov, nextUncovered);
+              }
+              uncovered = nextUncovered;
+            }
+          }
+        }
+
+        if (uncovered.length > 0) {
+          const newAmt = mode === 'add' ? delta : -delta;
+          if (mode === 'subtract' && newAmt < 0n && !allowUnderflow) {
+            throw new Error('Underflow when subtracting uint64s');
+          }
+          if (newAmt !== 0n) {
+            for (let uIdx = 0; uIdx < uncovered.length; uIdx++) {
+              const u = uncovered[uIdx];
+              u.amount = newAmt;
+              nextRects.push(u);
+            }
+          }
+        }
+
+        rects = nextRects;
+      }
+    }
+  }
+
+  rects.sort((a, b) => (a.amount < b.amount ? -1 : a.amount > b.amount ? 1 : 0));
+
+  // Merge rects with identical amounts sharing tokenIds or ownershipTimes in a single pass
+  const newBalances = new BalanceArray<T>();
+  let groupStart = 0;
+  let groupAmount: bigint | null = null;
+
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    const currBalance = rectToBalance(r, convert);
+
+    if (groupAmount === null || r.amount !== groupAmount) {
+      groupStart = newBalances.length;
+      groupAmount = r.amount;
+      Array.prototype.push.call(newBalances, currBalance);
+      continue;
+    }
+
+    let merged = false;
+    for (let j = groupStart; j < newBalances.length; j++) {
+      const existingBal = newBalances[j];
+      if (uintRangeArrsEqual(currBalance.tokenIds, existingBal.tokenIds)) {
+        Array.prototype.push.call(existingBal.ownershipTimes, currBalance.ownershipTimes[0]);
+        existingBal.ownershipTimes.sortAndMerge();
+        merged = true;
+        break;
+      } else if (uintRangeArrsEqual(currBalance.ownershipTimes, existingBal.ownershipTimes)) {
+        Array.prototype.push.call(existingBal.tokenIds, currBalance.tokenIds[0]);
+        existingBal.tokenIds.sortAndMerge();
+        merged = true;
+        break;
+      }
+    }
+
+    if (!merged) {
+      Array.prototype.push.call(newBalances, currBalance);
+    }
+  }
+
+  return newBalances;
+}
 
 /**
  * Balance is used to represent a balance of a token.
@@ -354,17 +600,7 @@ function getConverterFunctionForBalances<T extends NumberType>(balance: iBalance
  * @category Balances
  */
 export function addBalance<T extends NumberType>(existingBalances: iBalance<T>[], balanceToAdd: iBalance<T>): BalanceArray<T> {
-  const currBalances = getBalancesForIds(balanceToAdd.tokenIds, balanceToAdd.ownershipTimes, existingBalances);
-  let existing = BalanceArray.From(existingBalances).clone();
-  existing = deleteBalances(balanceToAdd.tokenIds, balanceToAdd.ownershipTimes, existing);
-  for (const balance of currBalances) {
-    const allowExistingNegative = BigInt(balance.amount) < 0n && BigInt(balanceToAdd.amount) >= 0n;
-    balance.amount = safeAdd(balance.amount, balanceToAdd.amount, allowExistingNegative);
-  }
-
-  existing = setBalances(currBalances, existing);
-
-  return existing;
+  return applyBalancesDelta2D(existingBalances, [balanceToAdd], 'add', false);
 }
 
 /**
@@ -376,13 +612,7 @@ export function addBalance<T extends NumberType>(existingBalances: iBalance<T>[]
  * @category Balances
  */
 export function addBalances<T extends NumberType>(balancesToAdd: iBalance<T>[], balances: iBalance<T>[]): BalanceArray<T> {
-  let balancesArr = BalanceArray.From(balances).clone();
-
-  for (const balance of balancesToAdd) {
-    balancesArr = addBalance(balancesArr, balance);
-  }
-
-  return balancesArr;
+  return applyBalancesDelta2D(balances, balancesToAdd, 'add', false);
 }
 
 /**
@@ -400,18 +630,7 @@ export function subtractBalance<T extends NumberType>(
   balanceToRemove: iBalance<T>,
   allowUnderflow?: boolean
 ): BalanceArray<T> {
-  const currBalances = getBalancesForIds(balanceToRemove.tokenIds, balanceToRemove.ownershipTimes, balances);
-  let balancesArr = BalanceArray.From(balances).clone();
-
-  balancesArr = deleteBalances(balanceToRemove.tokenIds, balanceToRemove.ownershipTimes, balancesArr);
-
-  for (const currBalanceObj of currBalances) {
-    currBalanceObj.amount = safeSubtract(currBalanceObj.amount, balanceToRemove.amount, allowUnderflow);
-  }
-
-  balancesArr = setBalances(currBalances, balancesArr);
-
-  return balancesArr;
+  return applyBalancesDelta2D(balances, [balanceToRemove], 'subtract', !!allowUnderflow);
 }
 
 /**
@@ -428,14 +647,7 @@ export function subtractBalances<T extends NumberType>(
   balances: iBalance<T>[],
   allowUnderflow?: boolean
 ): BalanceArray<T> {
-  let newBalances = BalanceArray.From(balances).clone();
-  // console.log(JSON.stringify(balancesToSubtract));
-
-  for (const balance of balancesToSubtract) {
-    newBalances = subtractBalance(newBalances, balance, allowUnderflow);
-  }
-
-  return newBalances;
+  return applyBalancesDelta2D(balances, balancesToSubtract, 'subtract', !!allowUnderflow);
 }
 
 /**
@@ -462,16 +674,6 @@ function setBalance<T extends NumberType>(newBalance: iBalance<T>, balances: iBa
   return newBalances;
 }
 
-function setBalances<T extends NumberType>(newBalances: iBalance<T>[], balances: iBalance<T>[]): BalanceArray<T> {
-  let newBalancesArr = BalanceArray.From(balances).clone();
-
-  newBalancesArr.push(...newBalances.filter((x) => BigInt(x.amount) !== 0n));
-  newBalancesArr = cleanBalances(newBalancesArr);
-  newBalancesArr = sortBalancesByAmount(newBalancesArr);
-
-  return newBalancesArr;
-}
-
 /**
  * Gets the balances for specified ID ranges.
  *
@@ -491,81 +693,71 @@ export function getBalancesForIds<T extends NumberType>(idRanges: iUintRange<T>[
   }
   const convertFunction = getConverterFunction(idRanges[0].start);
 
-  const fetchedBalances: BalanceArray<bigint> = BalanceArray.From([]);
-
-  const currPermissionDetails: UniversalPermissionDetails[] = [];
-  //assumes balances are sorted and non-overlapping
-  for (const balanceObj of balances) {
-    for (const currRange of balanceObj.tokenIds) {
-      for (const currTime of balanceObj.ownershipTimes) {
-        currPermissionDetails.push({
-          tokenId: new UintRange(currRange).convert(BigIntify),
-          ownershipTime: new UintRange(currTime).convert(BigIntify),
-          transferTime: UintRange.FullRange(), // dummy range
-          timelineTime: UintRange.FullRange(), // dummy range
-          toList: AddressList.AllAddresses(),
-          fromList: AddressList.AllAddresses(),
-          initiatedByList: AddressList.AllAddresses(),
-          approvalIdList: AddressList.AllAddresses(),
-
-          arbitraryValue: balanceObj.amount,
-
-          permanentlyPermittedTimes: UintRangeArray.From([]),
-          permanentlyForbiddenTimes: UintRangeArray.From([])
-        });
-      }
-    }
-  }
-
-  const toFetchPermissionDetails: UniversalPermissionDetails[] = [];
-  for (const rangeToFetch of idRanges) {
-    for (const timeToFetch of times) {
-      toFetchPermissionDetails.push({
-        tokenId: new UintRange(rangeToFetch).convert(BigIntify),
-        ownershipTime: new UintRange(timeToFetch).convert(BigIntify),
-        transferTime: UintRange.FullRange(), //dummy range
-        timelineTime: UintRange.FullRange(), // dummy range
-        toList: AddressList.AllAddresses(),
-        fromList: AddressList.AllAddresses(),
-        initiatedByList: AddressList.AllAddresses(),
-        approvalIdList: AddressList.AllAddresses(),
-
-        permanentlyPermittedTimes: UintRangeArray.From([]),
-        permanentlyForbiddenTimes: UintRangeArray.From([]),
-        arbitraryValue: 0n
+  let remainingToFetch: Rect2D[] = [];
+  for (let i = 0; i < idRanges.length; i++) {
+    const tr = idRanges[i];
+    const tStart = BigInt(tr.start);
+    const tEnd = BigInt(tr.end);
+    for (let j = 0; j < times.length; j++) {
+      const or = times[j];
+      remainingToFetch.push({
+        tStart,
+        tEnd,
+        oStart: BigInt(or.start),
+        oEnd: BigInt(or.end),
+        amount: 0n
       });
     }
   }
 
-  const [overlaps, , inSecondButNotFirst] = getOverlapsAndNonOverlaps(currPermissionDetails, toFetchPermissionDetails);
-
-  // For all overlaps, we simply return the amount
-  for (const overlapObject of overlaps) {
-    const overlap = overlapObject.overlap;
-    const amount = BigInt(overlapObject.firstDetails.arbitraryValue);
-
-    fetchedBalances.push(
-      new Balance({
-        amount: amount,
-        tokenIds: [overlap.tokenId],
-        ownershipTimes: [overlap.ownershipTime]
-      })
-    );
+  const fetched = new BalanceArray<T>();
+  if (remainingToFetch.length === 0) {
+    return fetched;
   }
 
-  // For those that were in toFetch but not currBalances, we return amount == 0
-  for (const detail of inSecondButNotFirst) {
-    fetchedBalances.push(
-      new Balance({
-        amount: 0n,
-        tokenIds: [detail.tokenId],
-        ownershipTimes: [detail.ownershipTime]
-      })
-    );
+  const overlaps: Rect2D[] = [];
+  for (let bIdx = 0; bIdx < balances.length; bIdx++) {
+    const balanceObj = balances[bIdx];
+    const amt = BigInt(balanceObj.amount);
+    const bTokenIds = balanceObj.tokenIds;
+    const bTimes = balanceObj.ownershipTimes;
+    for (let i = 0; i < bTokenIds.length; i++) {
+      const tr = bTokenIds[i];
+      const tStart = BigInt(tr.start);
+      const tEnd = BigInt(tr.end);
+      for (let j = 0; j < bTimes.length; j++) {
+        const or = bTimes[j];
+        const currRect: Rect2D = {
+          tStart,
+          tEnd,
+          oStart: BigInt(or.start),
+          oEnd: BigInt(or.end),
+          amount: amt
+        };
+        const nextRemaining: Rect2D[] = [];
+        for (let k = 0; k < remainingToFetch.length; k++) {
+          const ov = subtractRect2D(remainingToFetch[k], currRect, nextRemaining);
+          if (ov !== null) {
+            ov.amount = amt;
+            overlaps.push(ov);
+          }
+        }
+        remainingToFetch = nextRemaining;
+        if (remainingToFetch.length === 0) break;
+      }
+      if (remainingToFetch.length === 0) break;
+    }
+    if (remainingToFetch.length === 0) break;
   }
 
-  //Handle duplicates
-  return fetchedBalances.convert(convertFunction);
+  for (let i = 0; i < overlaps.length; i++) {
+    Array.prototype.push.call(fetched, rectToBalance(overlaps[i], convertFunction));
+  }
+  for (let i = 0; i < remainingToFetch.length; i++) {
+    Array.prototype.push.call(fetched, rectToBalance(remainingToFetch[i], convertFunction));
+  }
+
+  return fetched;
 }
 
 /**
@@ -588,62 +780,59 @@ function deleteBalances<T extends NumberType>(
   }
 
   const convertFunction = getConverterFunctionForBalances(balances);
-  const newBalances: BalanceArray<bigint> = BalanceArray.From([]);
-
-  const toDeletePermissionDetails: UniversalPermissionDetails[] = [];
-  for (const rangeToDelete of rangesToDelete) {
-    for (const timeToDelete of timesToDelete) {
-      toDeletePermissionDetails.push({
-        tokenId: new UintRange(rangeToDelete).convert(BigIntify),
-        ownershipTime: new UintRange(timeToDelete).convert(BigIntify),
-        transferTime: UintRange.FullRange(), //dummy range
-        timelineTime: UintRange.FullRange(), //dummy range
-        toList: AddressList.AllAddresses(),
-        fromList: AddressList.AllAddresses(),
-        initiatedByList: AddressList.AllAddresses(),
-        approvalIdList: AddressList.AllAddresses(),
-
-        permanentlyPermittedTimes: UintRangeArray.From([]),
-        permanentlyForbiddenTimes: UintRangeArray.From([]),
-        arbitraryValue: 0n
+  const deleteRects: Rect2D[] = [];
+  for (let i = 0; i < rangesToDelete.length; i++) {
+    const tr = rangesToDelete[i];
+    const tStart = BigInt(tr.start);
+    const tEnd = BigInt(tr.end);
+    for (let j = 0; j < timesToDelete.length; j++) {
+      const or = timesToDelete[j];
+      deleteRects.push({
+        tStart,
+        tEnd,
+        oStart: BigInt(or.start),
+        oEnd: BigInt(or.end),
+        amount: 0n
       });
     }
   }
 
-  for (const balanceObj of balances) {
-    const currPermissionDetails: UniversalPermissionDetails[] = [];
-    for (const currRange of balanceObj.tokenIds) {
-      for (const currTime of balanceObj.ownershipTimes) {
-        currPermissionDetails.push({
-          tokenId: new UintRange(currRange).convert(BigIntify),
-          ownershipTime: new UintRange(currTime).convert(BigIntify),
-          transferTime: UintRange.FullRange(), //dummy range
-          timelineTime: UintRange.FullRange(), //dummy range
-          toList: AddressList.AllAddresses(),
-          fromList: AddressList.AllAddresses(),
-          initiatedByList: AddressList.AllAddresses(),
-          approvalIdList: AddressList.AllAddresses(),
-
-          permanentlyPermittedTimes: UintRangeArray.From([]),
-          permanentlyForbiddenTimes: UintRangeArray.From([]),
-          arbitraryValue: balanceObj.amount
+  const out = new BalanceArray<T>();
+  for (let bIdx = 0; bIdx < balances.length; bIdx++) {
+    const balanceObj = balances[bIdx];
+    const amt = BigInt(balanceObj.amount);
+    let remaining: Rect2D[] = [];
+    for (let i = 0; i < balanceObj.tokenIds.length; i++) {
+      const tr = balanceObj.tokenIds[i];
+      const tStart = BigInt(tr.start);
+      const tEnd = BigInt(tr.end);
+      for (let j = 0; j < balanceObj.ownershipTimes.length; j++) {
+        const or = balanceObj.ownershipTimes[j];
+        remaining.push({
+          tStart,
+          tEnd,
+          oStart: BigInt(or.start),
+          oEnd: BigInt(or.end),
+          amount: amt
         });
       }
     }
 
-    const [, inOldButNotNew] = getOverlapsAndNonOverlaps(currPermissionDetails, toDeletePermissionDetails);
-    for (const remainingBalance of inOldButNotNew) {
-      newBalances.push(
-        new Balance<bigint>({
-          amount: BigInt(balanceObj.amount),
-          tokenIds: [remainingBalance.tokenId],
-          ownershipTimes: [remainingBalance.ownershipTime]
-        })
-      );
+    for (let dIdx = 0; dIdx < deleteRects.length && remaining.length > 0; dIdx++) {
+      const del = deleteRects[dIdx];
+      const nextRemaining: Rect2D[] = [];
+      for (let rIdx = 0; rIdx < remaining.length; rIdx++) {
+        subtractRect2D(remaining[rIdx], del, nextRemaining);
+      }
+      remaining = nextRemaining;
+    }
+
+    for (let rIdx = 0; rIdx < remaining.length; rIdx++) {
+      Array.prototype.push.call(out, rectToBalance(remaining[rIdx], convertFunction));
     }
   }
 
-  return BalanceArray.From(newBalances.map((x) => x.convert(convertFunction)));
+  return out;
 }
 
 /**
@@ -670,44 +859,46 @@ export function sortBalancesByAmount<T extends NumberType>(balances: iBalance<T>
  */
 export function cleanBalances<T extends NumberType>(balancesArr: iBalance<T>[]) {
   let balances = BalanceArray.From(balancesArr);
-  for (const balance of balances) {
-    balance.tokenIds.sortAndMerge();
-    balance.ownershipTimes.sortAndMerge();
+  for (let i = 0; i < balances.length; i++) {
+    balances[i].tokenIds.sortAndMerge();
+    balances[i].ownershipTimes.sortAndMerge();
   }
   balances = sortBalancesByAmount(balances);
 
-  //we also see if we can merge cross-balances
-  const newBalances: BalanceArray<T> = BalanceArray.From([]);
+  // Merge cross-balances with equal amounts (contiguous after sorting by amount)
+  const newBalances: BalanceArray<T> = new BalanceArray<T>();
+  let groupStart = 0;
+  let groupAmount: bigint | null = null;
+
   for (let i = 0; i < balances.length; i++) {
     const currBalance = balances[i];
     const currAmount = BigInt(currBalance.amount);
 
-    let merged = false;
-    for (let j = 0; j < newBalances.length; j++) {
-      const newBalance = newBalances[j];
-      const newAmount = BigInt(newBalance.amount);
+    if (groupAmount === null || currAmount !== groupAmount) {
+      groupStart = newBalances.length;
+      groupAmount = currAmount;
+      Array.prototype.push.call(newBalances, currBalance);
+      continue;
+    }
 
-      //If the balances are equal, we merge them
-      if (currAmount === newAmount) {
-        //If the balances are equal, we merge them
-        if (uintRangeArrsEqual(currBalance.tokenIds, newBalance.tokenIds)) {
-          newBalance.ownershipTimes.push(...currBalance.ownershipTimes);
-          newBalance.ownershipTimes.sortAndMerge();
-          merged = true;
-          break;
-        } else if (uintRangeArrsEqual(currBalance.ownershipTimes, newBalance.ownershipTimes)) {
-          newBalance.tokenIds.push(...currBalance.tokenIds);
-          newBalance.tokenIds.sortAndMerge();
-          merged = true;
-          break;
-        }
-      } else if (currAmount < newAmount) {
+    let merged = false;
+    for (let j = groupStart; j < newBalances.length; j++) {
+      const newBalance = newBalances[j];
+      if (uintRangeArrsEqual(currBalance.tokenIds, newBalance.tokenIds)) {
+        newBalance.ownershipTimes.push(...currBalance.ownershipTimes);
+        newBalance.ownershipTimes.sortAndMerge();
+        merged = true;
+        break;
+      } else if (uintRangeArrsEqual(currBalance.ownershipTimes, newBalance.ownershipTimes)) {
+        newBalance.tokenIds.push(...currBalance.tokenIds);
+        newBalance.tokenIds.sortAndMerge();
+        merged = true;
         break;
       }
     }
 
     if (!merged) {
-      newBalances.push(currBalance);
+      Array.prototype.push.call(newBalances, currBalance);
     }
   }
 
@@ -1012,7 +1203,9 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
   addBalances(balancesToAdd: iBalance<T>[] | BalanceArray<T>): this {
     const newBalances = addBalances(balancesToAdd, this);
     this.length = 0;
-    this.push(...newBalances);
+    for (let i = 0; i < newBalances.length; i++) {
+      Array.prototype.push.call(this, newBalances[i]);
+    }
     return this;
   }
 
@@ -1022,7 +1215,9 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
   addBalance(balanceToAdd: iBalance<T>): this {
     const newBalances = addBalance(this, balanceToAdd);
     this.length = 0;
-    this.push(...newBalances);
+    for (let i = 0; i < newBalances.length; i++) {
+      Array.prototype.push.call(this, newBalances[i]);
+    }
     return this;
   }
 
@@ -1032,7 +1227,9 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
   subtractBalances(balancesToSubtract: iBalance<T>[] | BalanceArray<T>, allowNegatives = false) {
     const newBalances = subtractBalances(balancesToSubtract, this, allowNegatives);
     this.length = 0;
-    this.push(...newBalances);
+    for (let i = 0; i < newBalances.length; i++) {
+      Array.prototype.push.call(this, newBalances[i]);
+    }
     return this;
   }
 

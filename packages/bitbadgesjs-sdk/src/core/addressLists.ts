@@ -185,9 +185,7 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
    * Gets the overlap details for two address lists. Returns [inFirstListButNotSecond, inBothLists, inSecondListButNotFirst].
    */
   getOverlapDetails(addressList: iAddressList): [AddressList, AddressList, AddressList] {
-    const [remaining, removed] = AddressList.getOverlapDetails(this, addressList);
-    const [remaining2] = AddressList.getOverlapDetails(addressList, this);
-    return [remaining, removed, remaining2];
+    return AddressList.getOverlapDetails(this, addressList);
   }
 
   /**
@@ -204,89 +202,90 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
     return AddressList.getReservedAddressList(addressListId);
   }
 
-  private static getRemainingAndRemoved(addressesToRemove: iAddressList, addressList: iAddressList) {
-    const duplicates = [];
-    const inToRemoveButNotList = [];
-    const inListButNotToRemove = [];
-
-    for (const address of addressesToRemove.addresses) {
-      // Check if address is in addressList.addresses
-      const found = addressList.addresses.includes(address);
-
-      if (found) {
-        duplicates.push(address);
-      } else {
-        inToRemoveButNotList.push(address);
-      }
-    }
-
-    for (const address of addressList.addresses) {
-      // Check if address is in addressesToRemove.addresses
-      const found = addressesToRemove.addresses.includes(address);
-
-      if (!found) {
-        inListButNotToRemove.push(address);
-      }
-    }
-
-    const removed = new AddressList({
-      addresses: [],
-      whitelist: false,
-      listId: '',
-      uri: '',
-      customData: '',
-      createdBy: ''
-    });
-
-    const remaining = new AddressList({
-      addresses: [],
-      whitelist: false,
-      listId: '',
-      uri: '',
-      customData: '',
-      createdBy: ''
-    });
-
-    if (addressesToRemove.whitelist && addressList.whitelist) {
-      // Case 1
-      removed.whitelist = true;
-      removed.addresses = duplicates;
-
-      remaining.whitelist = true;
-      remaining.addresses = inListButNotToRemove;
-    } else if (!addressesToRemove.whitelist && addressList.whitelist) {
-      // Case 2
-      removed.whitelist = true;
-      removed.addresses = inListButNotToRemove;
-
-      remaining.whitelist = true;
-      remaining.addresses = duplicates;
-    } else if (addressesToRemove.whitelist && !addressList.whitelist) {
-      // Case 3
-      removed.whitelist = true;
-      removed.addresses = inToRemoveButNotList;
-
-      remaining.whitelist = false;
-      remaining.addresses = [...inListButNotToRemove, ...inToRemoveButNotList, ...duplicates];
-    } else if (!addressesToRemove.whitelist && !addressList.whitelist) {
-      // Case 4
-      removed.whitelist = false;
-      removed.addresses = [...inListButNotToRemove, ...inToRemoveButNotList, ...duplicates];
-
-      remaining.whitelist = true;
-      remaining.addresses = inToRemoveButNotList;
-    }
-
-    return [remaining, removed];
-  }
-
   /**
    * Gets the overlap details between two address lists. Returns [inFirstButNotSecond, overlaps, inSecondButNotFirst].
    */
   static getOverlapDetails(firstList: iAddressList, secondList: iAddressList): [AddressList, AddressList, AddressList] {
-    const [inFirstButNotSecond, overlaps] = AddressList.getRemainingAndRemoved(secondList, firstList);
-    const [inSecondButNotFirst] = AddressList.getRemainingAndRemoved(firstList, secondList);
-    return [inFirstButNotSecond, overlaps, inSecondButNotFirst];
+    const makeList = (addresses: string[], whitelist: boolean) =>
+      new AddressList({
+        addresses,
+        whitelist,
+        listId: '',
+        uri: '',
+        customData: '',
+        createdBy: ''
+      });
+
+    const firstAddrs = firstList.addresses;
+    const secondAddrs = secondList.addresses;
+    const firstWhitelist = firstList.whitelist;
+    const secondWhitelist = secondList.whitelist;
+
+    // Fast path when both address lists have no explicit addresses (e.g., All vs All / None)
+    if (firstAddrs.length === 0 && secondAddrs.length === 0) {
+      if (firstWhitelist && secondWhitelist) {
+        return [makeList([], true), makeList([], true), makeList([], true)];
+      } else if (firstWhitelist && !secondWhitelist) {
+        return [makeList([], true), makeList([], true), makeList([], false)];
+      } else if (!firstWhitelist && secondWhitelist) {
+        return [makeList([], false), makeList([], true), makeList([], true)];
+      } else {
+        return [makeList([], true), makeList([], false), makeList([], true)];
+      }
+    }
+
+    const firstSet = new Set(firstAddrs);
+    const secondSet = new Set(secondAddrs);
+
+    const onlyInFirst: string[] = [];
+    const commonInFirst: string[] = [];
+    const needCommonInFirst = firstWhitelist !== secondWhitelist;
+
+    for (let i = 0; i < firstAddrs.length; i++) {
+      const addr = firstAddrs[i];
+      if (secondSet.has(addr)) {
+        if (needCommonInFirst) commonInFirst.push(addr);
+      } else {
+        onlyInFirst.push(addr);
+      }
+    }
+
+    const onlyInSecond: string[] = [];
+    const commonInSecond: string[] = [];
+    for (let i = 0; i < secondAddrs.length; i++) {
+      const addr = secondAddrs[i];
+      if (firstSet.has(addr)) {
+        commonInSecond.push(addr);
+      } else {
+        onlyInSecond.push(addr);
+      }
+    }
+
+    if (firstWhitelist && secondWhitelist) {
+      // Case 1: Whitelist vs Whitelist
+      return [makeList(onlyInFirst, true), makeList(commonInSecond, true), makeList(onlyInSecond, true)];
+    } else if (firstWhitelist && !secondWhitelist) {
+      // Case 2: Whitelist vs Blacklist
+      return [
+        makeList(commonInSecond, true),
+        makeList(onlyInFirst, true),
+        makeList([...onlyInSecond, ...onlyInFirst, ...commonInFirst], false)
+      ];
+    } else if (!firstWhitelist && secondWhitelist) {
+      // Case 3: Blacklist vs Whitelist
+      return [
+        makeList([...onlyInFirst, ...onlyInSecond, ...commonInSecond], false),
+        makeList(onlyInSecond, true),
+        makeList(commonInFirst, true)
+      ];
+    } else {
+      // Case 4: Blacklist vs Blacklist
+      return [
+        makeList(onlyInSecond, true),
+        makeList([...onlyInFirst, ...onlyInSecond, ...commonInSecond], false),
+        makeList(onlyInFirst, true)
+      ];
+    }
   }
 
   /**

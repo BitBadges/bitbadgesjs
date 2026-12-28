@@ -14,7 +14,10 @@ import {
   iPathMetadataWithDetails,
   iEVMQueryChallenge
 } from '@/interfaces/types/core.js';
-import { tokenization as prototokenization } from '@/proto/index.js';
+import * as protocollections from '@/proto/tokenization/collections_pb.js';
+import * as protometadata from '@/proto/tokenization/metadata_pb.js';
+import * as protochallenges from '@/proto/tokenization/challenges_pb.js';
+import * as prototx from '@/proto/tokenization/tx_pb.js';
 import type { NumberType } from '../common/string-numbers.js';
 import type { JsonReadOptions, JsonValue } from '@bufbuild/protobuf';
 import { Balance } from './balances.js';
@@ -45,7 +48,7 @@ export class ConversionSideAWithDenom<T extends NumberType>
   }
 
   static fromProto<T extends NumberType>(
-    data: prototokenization.ConversionSideAWithDenom,
+    data: protocollections.ConversionSideAWithDenom,
     convertFunction: (val: NumberType) => T
   ): ConversionSideAWithDenom<T> {
     return new ConversionSideAWithDenom({
@@ -74,7 +77,7 @@ export class ConversionSideA<T extends NumberType> extends BaseNumberTypeClass<C
     return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ConversionSideA<U>;
   }
 
-  static fromProto<T extends NumberType>(data: prototokenization.ConversionSideA, convertFunction: (val: NumberType) => T): ConversionSideA<T> {
+  static fromProto<T extends NumberType>(data: protocollections.ConversionSideA, convertFunction: (val: NumberType) => T): ConversionSideA<T> {
     return new ConversionSideA({
       amount: convertFunction(data.amount)
     });
@@ -102,17 +105,17 @@ export class Conversion<T extends NumberType> extends BaseNumberTypeClass<Conver
     return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as Conversion<U>;
   }
 
-  static fromProto<T extends NumberType>(data: prototokenization.Conversion, convertFunction: (val: NumberType) => T): Conversion<T> {
+  static fromProto<T extends NumberType>(data: protocollections.Conversion, convertFunction: (val: NumberType) => T): Conversion<T> {
     return new Conversion({
       sideA: data.sideA ? ConversionSideAWithDenom.fromProto(data.sideA, convertFunction) : { amount: convertFunction('0'), denom: '' },
       sideB: data.sideB.map((balance) => Balance.fromProto(balance, convertFunction))
     });
   }
 
-  toProto(): prototokenization.Conversion {
-    return new prototokenization.Conversion({
+  toProto(): protocollections.Conversion {
+    return new protocollections.Conversion({
       sideA: this.sideA
-        ? new prototokenization.ConversionSideAWithDenom({
+        ? new protocollections.ConversionSideAWithDenom({
             amount: this.sideA.amount.toString(),
             denom: this.sideA.denom
           })
@@ -147,7 +150,7 @@ export class ConversionWithoutDenom<T extends NumberType>
   }
 
   static fromProto<T extends NumberType>(
-    data: prototokenization.ConversionWithoutDenom,
+    data: protocollections.ConversionWithoutDenom,
     convertFunction: (val: NumberType) => T
   ): ConversionWithoutDenom<T> {
     return new ConversionWithoutDenom({
@@ -156,10 +159,10 @@ export class ConversionWithoutDenom<T extends NumberType>
     });
   }
 
-  toProto(): prototokenization.ConversionWithoutDenom {
-    return new prototokenization.ConversionWithoutDenom({
+  toProto(): protocollections.ConversionWithoutDenom {
+    return new protocollections.ConversionWithoutDenom({
       sideA: this.sideA
-        ? new prototokenization.ConversionSideA({
+        ? new protocollections.ConversionSideA({
             amount: this.sideA.amount.toString()
           })
         : undefined,
@@ -193,7 +196,7 @@ export class DenomUnit<T extends NumberType> extends BaseNumberTypeClass<DenomUn
     return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as DenomUnit<U>;
   }
 
-  static fromProto<T extends NumberType>(data: prototokenization.DenomUnit, convertFunction: (val: NumberType) => T): DenomUnit<T> {
+  static fromProto<T extends NumberType>(data: protocollections.DenomUnit, convertFunction: (val: NumberType) => T): DenomUnit<T> {
     return new DenomUnit({
       decimals: convertFunction(data.decimals),
       symbol: data.symbol,
@@ -218,22 +221,22 @@ export class PathMetadata extends CustomTypeClass<PathMetadata> implements iPath
     this.customData = pathMetadata.customData;
   }
 
-  toProto(): prototokenization.PathMetadata {
-    return new prototokenization.PathMetadata({
+  toProto(): protometadata.PathMetadata {
+    return new protometadata.PathMetadata({
       uri: this.uri,
       customData: this.customData
     });
   }
 
   static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): PathMetadata {
-    return PathMetadata.fromProto(prototokenization.PathMetadata.fromJson(jsonValue, options));
+    return PathMetadata.fromProto(protometadata.PathMetadata.fromJson(jsonValue, options));
   }
 
   static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): PathMetadata {
-    return PathMetadata.fromProto(prototokenization.PathMetadata.fromJsonString(jsonString, options));
+    return PathMetadata.fromProto(protometadata.PathMetadata.fromJsonString(jsonString, options));
   }
 
-  static fromProto(item: prototokenization.PathMetadata): PathMetadata {
+  static fromProto(item: protometadata.PathMetadata): PathMetadata {
     return new PathMetadata({
       uri: item.uri,
       customData: item.customData
@@ -279,7 +282,7 @@ export class DenomUnitWithDetails<T extends NumberType> extends DenomUnit<T> imp
     return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as DenomUnitWithDetails<U>;
   }
 
-  static fromProto<T extends NumberType>(data: prototokenization.DenomUnit, convertFunction: (val: NumberType) => T): DenomUnitWithDetails<T> {
+  static fromProto<T extends NumberType>(data: protocollections.DenomUnit, convertFunction: (val: NumberType) => T): DenomUnitWithDetails<T> {
     return new DenomUnitWithDetails({
       decimals: convertFunction(data.decimals),
       symbol: data.symbol,
@@ -330,7 +333,7 @@ export class CosmosCoinWrapperPathAddObject<T extends NumberType>
   }
 
   static fromProto<T extends NumberType>(
-    data: prototokenization.CosmosCoinWrapperPathAddObject,
+    data: prototx.CosmosCoinWrapperPathAddObject,
     convertFunction: (val: NumberType) => T
   ): CosmosCoinWrapperPathAddObject<T> {
     return new CosmosCoinWrapperPathAddObject({
@@ -345,13 +348,13 @@ export class CosmosCoinWrapperPathAddObject<T extends NumberType>
     });
   }
 
-  toProto(): prototokenization.CosmosCoinWrapperPathAddObject {
-    return new prototokenization.CosmosCoinWrapperPathAddObject({
+  toProto(): prototx.CosmosCoinWrapperPathAddObject {
+    return new prototx.CosmosCoinWrapperPathAddObject({
       denom: this.denom,
       conversion: this.conversion.toProto(),
       symbol: this.symbol,
       denomUnits: this.denomUnits.map((unit) => {
-        const protoUnit = new prototokenization.DenomUnit({
+        const protoUnit = new protocollections.DenomUnit({
           decimals: unit.decimals.toString(),
           symbol: unit.symbol,
           isDefaultDisplay: unit.isDefaultDisplay
@@ -394,7 +397,7 @@ export class AliasPathAddObject<T extends NumberType> extends BaseNumberTypeClas
     return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as AliasPathAddObject<U>;
   }
 
-  static fromProto<T extends NumberType>(data: prototokenization.AliasPathAddObject, convertFunction: (val: NumberType) => T): AliasPathAddObject<T> {
+  static fromProto<T extends NumberType>(data: prototx.AliasPathAddObject, convertFunction: (val: NumberType) => T): AliasPathAddObject<T> {
     return new AliasPathAddObject({
       denom: data.denom,
       conversion: data.conversion
@@ -406,13 +409,13 @@ export class AliasPathAddObject<T extends NumberType> extends BaseNumberTypeClas
     });
   }
 
-  toProto(): prototokenization.AliasPathAddObject {
-    return new prototokenization.AliasPathAddObject({
+  toProto(): prototx.AliasPathAddObject {
+    return new prototx.AliasPathAddObject({
       denom: this.denom,
       conversion: this.conversion.toProto(),
       symbol: this.symbol,
       denomUnits: this.denomUnits.map((unit) => {
-        const protoUnit = new prototokenization.DenomUnit({
+        const protoUnit = new protocollections.DenomUnit({
           decimals: unit.decimals.toString(),
           symbol: unit.symbol,
           isDefaultDisplay: unit.isDefaultDisplay
@@ -450,7 +453,7 @@ export class CosmosCoinBackedPathAddObject<T extends NumberType>
   }
 
   static fromProto<T extends NumberType>(
-    data: prototokenization.CosmosCoinBackedPathAddObject,
+    data: prototx.CosmosCoinBackedPathAddObject,
     convertFunction: (val: NumberType) => T
   ): CosmosCoinBackedPathAddObject<T> {
     return new CosmosCoinBackedPathAddObject({
@@ -460,12 +463,12 @@ export class CosmosCoinBackedPathAddObject<T extends NumberType>
     });
   }
 
-  toProto(): prototokenization.CosmosCoinBackedPathAddObject {
-    return new prototokenization.CosmosCoinBackedPathAddObject({
+  toProto(): prototx.CosmosCoinBackedPathAddObject {
+    return new prototx.CosmosCoinBackedPathAddObject({
       conversion: this.conversion
-        ? new prototokenization.Conversion({
+        ? new protocollections.Conversion({
             sideA: this.conversion.sideA
-              ? new prototokenization.ConversionSideAWithDenom({
+              ? new protocollections.ConversionSideAWithDenom({
                   amount: this.conversion.sideA.amount.toString(),
                   denom: this.conversion.sideA.denom
                 })
@@ -509,7 +512,7 @@ export class InvariantsAddObject<T extends NumberType> extends BaseNumberTypeCla
     return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as InvariantsAddObject<U>;
   }
 
-  static fromProto<T extends NumberType>(data: prototokenization.InvariantsAddObject, convertFunction: (val: NumberType) => T): InvariantsAddObject<T> {
+  static fromProto<T extends NumberType>(data: prototx.InvariantsAddObject, convertFunction: (val: NumberType) => T): InvariantsAddObject<T> {
     return new InvariantsAddObject({
       noCustomOwnershipTimes: data.noCustomOwnershipTimes,
       maxSupplyPerId: convertFunction(data.maxSupplyPerId),
@@ -530,15 +533,15 @@ export class InvariantsAddObject<T extends NumberType> extends BaseNumberTypeCla
     });
   }
 
-  toProto(): prototokenization.InvariantsAddObject {
-    return new prototokenization.InvariantsAddObject({
+  toProto(): prototx.InvariantsAddObject {
+    return new prototx.InvariantsAddObject({
       noCustomOwnershipTimes: this.noCustomOwnershipTimes,
       maxSupplyPerId: this.maxSupplyPerId.toString(),
       cosmosCoinBackedPath: this.cosmosCoinBackedPath ? this.cosmosCoinBackedPath.toProto() : undefined,
       noForcefulPostMintTransfers: this.noForcefulPostMintTransfers,
       disablePoolCreation: this.disablePoolCreation,
       evmQueryChallenges: this.evmQueryChallenges?.map((c) =>
-        new prototokenization.EVMQueryChallenge({
+        new protochallenges.EVMQueryChallenge({
           contractAddress: c.contractAddress,
           calldata: c.calldata,
           expectedResult: c.expectedResult ?? '',
