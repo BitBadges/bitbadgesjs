@@ -1,15 +1,13 @@
 name: Publish to npm
 
 # Publishes packages/bitbadgesjs-sdk to npm with npm trusted publishing (OIDC).
-# No NPM_TOKEN is stored. The job waits for approval on the `npm-publish`
-# environment before anything is published.
+# No NPM_TOKEN is stored; pushing a matching `vX.Y.Z` tag publishes directly.
 #
 # Release checklist:
 # 1. Bump "version" in packages/bitbadgesjs-sdk/package.json on main.
-# 2. Push a matching tag (e.g. `git tag v0.45.15 && git push origin v0.45.15`;
+# 2. Push a matching tag (e.g. `git tag v0.45.19 && git push origin v0.45.19`;
 #    creating a GitHub Release with a new tag also pushes it).
-# 3. Approve the `npm-publish` environment deployment when asked.
-# 4. After npm publish succeeds, this workflow dispatches `sdk-version-bump`
+# 3. After npm publish succeeds, this workflow dispatches `sdk-version-bump`
 #    to BitBadges/bitbadgeschain so `install.sh` (`install.bitbadges.io`)
 #    pins the new SDK version. That dispatch needs the INSTALL_SH_BUMP_PAT
 #    secret on this repo (a token that can trigger workflows on
