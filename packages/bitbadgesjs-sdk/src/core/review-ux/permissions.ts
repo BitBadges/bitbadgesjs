@@ -4,27 +4,16 @@
 
 import type { Finding } from '../review-types.js';
 import type { UxCheck } from './shared.js';
-import { MAX_UINT } from './shared.js';
+import { evaluatePermissionState, hasScopedMintApprovalLock } from './shared.js';
 
 export const permissionsChecks: UxCheck[] = [
-  // permanentlyPermittedTimes set to FOREVER on permissions
+  // permanentlyPermittedTimes set to FOREVER on permissions (first-match-wins)
   (value) => {
     const out: Finding[] = [];
     const permissions = value?.collectionPermissions || {};
     for (const [permName, permEntries] of Object.entries(permissions)) {
       if (!Array.isArray(permEntries)) continue;
-      let flagged = false;
-      for (const entry of permEntries as any[]) {
-        const pt = entry.permanentlyPermittedTimes;
-        if (
-          Array.isArray(pt) &&
-          pt.some((t: any) => t.start === 1n && t.end === MAX_UINT)
-        ) {
-          flagged = true;
-          break;
-        }
-      }
-      if (flagged) {
+      if (evaluatePermissionState(permName, permEntries) === 'PERMITTED') {
         out.push({
           code: 'review.ux.permission_permanently_permitted_' + permName.toLowerCase(),
           severity: 'warning',
@@ -45,17 +34,13 @@ export const permissionsChecks: UxCheck[] = [
     return out;
   },
 
-  // Backed path requires Mint approval permissions locked
+  // Backed path requires Mint approval permissions locked across full scope (first-match-wins)
   (value) => {
     const out: Finding[] = [];
     const invariants = value?.invariants || {};
     if (!invariants.cosmosCoinBackedPath) return out;
     const permEntries: any[] = value?.collectionPermissions?.canUpdateCollectionApprovals || [];
-    const hasMintLock = permEntries.some((e: any) => {
-      const ft = e.permanentlyForbiddenTimes;
-      const isForbidden = Array.isArray(ft) && ft.some((t: any) => t.start === 1n && t.end === MAX_UINT);
-      return isForbidden && (e.fromListId === 'Mint' || e.fromListId === 'All');
-    });
+    const hasMintLock = hasScopedMintApprovalLock(permEntries);
     if (!hasMintLock) {
       out.push({
         code: 'review.ux.backed_path_mint_not_locked',

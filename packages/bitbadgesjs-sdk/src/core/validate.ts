@@ -8,6 +8,7 @@
  */
 
 import { AddressList } from './addressLists.js';
+import { parseNonNegativeBigInt } from './review-ux/shared.js';
 import {
   isValidMLDSA65PublicKeyHex,
   isValidSignatureAlgorithm,
@@ -511,6 +512,22 @@ export function validateSubscriptionApproval(approval: Record<string, unknown>, 
  */
 export type ApprovalLevel = 'collection' | 'outgoing' | 'incoming';
 
+/**
+ * True if `listId` is a reserved address list that explicitly targets "Mint"
+ * (such as `"Mint"`, `"Mint:bb1..."`, `"AllWithMint"`, or `"!AllWithoutMint"`),
+ * while allowing generic wildcards (`"All"`, `"!bb1..."`), Mint exclusions
+ * (`"!Mint"`, `"AllWithoutMint"`, `"!Mint:bb1..."`), and custom non-reserved IDs.
+ */
+function listIdTargetsMint(listId: string): boolean {
+  try {
+    const list = AddressList.getReservedAddressList(listId);
+    if (!list.checkAddress('Mint')) return false;
+    return list.whitelist || listId === 'AllWithMint';
+  } catch {
+    return false;
+  }
+}
+
 export function validateApprovals(
   approvals: unknown[],
   path: string,
@@ -549,14 +566,14 @@ export function validateApprovals(
     // `initiatedByListId: "Mint"` is nonsense everywhere. On incoming,
     // `fromListId: "Mint"` IS legitimate (receiving from the mint source)
     // and is intentionally not checked here.
-    if (typeof a.toListId === 'string' && (a.toListId === 'Mint' || (a.toListId as string).includes('Mint'))) {
+    if (typeof a.toListId === 'string' && listIdTargetsMint(a.toListId)) {
       issues.push({
         severity: 'error',
         message: `toListId cannot be "Mint". "Mint" is only valid as a fromListId (minting source). To burn tokens, use fromListId: "!Mint" and toListId: "bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7gvmv" (the zero/burn address, 41 chars).`,
         path: `${approvalPath}.toListId`
       });
     }
-    if (typeof a.initiatedByListId === 'string' && (a.initiatedByListId === 'Mint' || (a.initiatedByListId as string).includes('Mint'))) {
+    if (typeof a.initiatedByListId === 'string' && listIdTargetsMint(a.initiatedByListId)) {
       issues.push({
         severity: 'error',
         message: `initiatedByListId cannot be "Mint". "Mint" is only valid as a fromListId (minting source).`,
@@ -587,7 +604,7 @@ export function validateApprovals(
       }
 
       // Check backing address approvals should NOT have overridesFromOutgoingApprovals: true
-      if (typeof a.fromListId === 'string' && (a.fromListId as string).startsWith('bb1') && !(a.fromListId as string).includes('Mint')) {
+      if (typeof a.fromListId === 'string' && (a.fromListId as string).startsWith('bb1') && !listIdTargetsMint(a.fromListId)) {
         const criteria = a.approvalCriteria as Record<string, unknown> | undefined;
         if (criteria && criteria.overridesFromOutgoingApprovals === true && criteria.allowBackedMinting === true) {
           issues.push({
@@ -928,16 +945,18 @@ export function validateApprovalCriteria(approvals: unknown[], path: string, iss
       if (Array.isArray(claimPlugins)) {
         const numUsesP = (claimPlugins as any[]).find((p: any) => p?.pluginId === 'numUses');
         const offChainMaxUses = numUsesP?.publicParams?.maxUses;
-        if (offChainMaxUses != null && offChainMaxUses > 0) {
+        const offChainMaxBig = parseNonNegativeBigInt(offChainMaxUses);
+        if (offChainMaxBig !== null && offChainMaxBig > 0n) {
           const mnt = criteria.maxNumTransfers as Record<string, unknown> | undefined;
           const onChainOverall = mnt?.overallMaxNumTransfers;
-          if (!onChainOverall || onChainOverall === '0') {
+          const onChainOverallBig = parseNonNegativeBigInt(onChainOverall);
+          if (!onChainOverall || onChainOverall === '0' || onChainOverallBig === 0n) {
             issues.push({
               severity: 'warning',
               message: `Claim has numUses maxUses=${offChainMaxUses} but on-chain overallMaxNumTransfers is unset or "0". Users may claim off-chain but fail on-chain. Set overallMaxNumTransfers to "${offChainMaxUses}" to sync limits.`,
               path: `${approvalPath}.approvalCriteria.maxNumTransfers.overallMaxNumTransfers`
             });
-          } else if (onChainOverall !== String(offChainMaxUses) && Number(onChainOverall) < offChainMaxUses) {
+          } else if (onChainOverallBig !== null && onChainOverallBig < offChainMaxBig) {
             issues.push({
               severity: 'warning',
               message: `Off-chain numUses maxUses (${offChainMaxUses}) exceeds on-chain overallMaxNumTransfers (${onChainOverall}). Users may claim off-chain but fail on-chain. Set overallMaxNumTransfers to "${offChainMaxUses}".`,
@@ -1238,14 +1257,14 @@ export function validateMsgConstructorFields(value: Record<string, unknown>, bas
             }
           });
           // "Mint" must only appear in fromListId
-          if (typeof a.toListId === 'string' && (a.toListId === 'Mint' || (a.toListId as string).includes('Mint'))) {
+          if (typeof a.toListId === 'string' && listIdTargetsMint(a.toListId)) {
             issues.push({
               severity: 'error',
               message: `defaultBalances.${field}[${index}].toListId cannot be "Mint". To burn tokens, use: bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7gvmv`,
               path: `${basePath}.defaultBalances.${field}[${index}].toListId`
             });
           }
-          if (typeof a.initiatedByListId === 'string' && (a.initiatedByListId === 'Mint' || (a.initiatedByListId as string).includes('Mint'))) {
+          if (typeof a.initiatedByListId === 'string' && listIdTargetsMint(a.initiatedByListId)) {
             issues.push({
               severity: 'error',
               message: `defaultBalances.${field}[${index}].initiatedByListId cannot be "Mint". To burn tokens, use: bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7gvmv`,

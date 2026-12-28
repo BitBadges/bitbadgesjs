@@ -1104,4 +1104,107 @@ describe('validateTransaction', () => {
     });
     expect(boolResult.issues.some((i) => i.message.includes('UintRange "start" must be a string'))).toBe(true);
   });
+
+  it('uses reserved-list semantics for Mint checks in toListId / initiatedByListId', () => {
+    const USER = 'bb1xvenxvenxvenxvenxvenxvenxvenxvenlrd2nm';
+
+    // Valid Mint exclusions pass without Mint-in-toListId / initiatedByListId errors
+    for (const allowedList of ['!Mint', '!(Mint)', 'AllWithoutMint', `!Mint:${USER}`, 'All', `!${USER}`]) {
+      const issues: ValidationIssue[] = [];
+      validateApprovals(
+        [{ fromListId: '!Mint', toListId: allowedList, initiatedByListId: allowedList, approvalId: 'a1' }],
+        'approvals',
+        issues
+      );
+      expect(issues.filter((i) => i.message.includes('cannot be "Mint"'))).toHaveLength(0);
+
+      const dbIssues: ValidationIssue[] = [];
+      validateMsgConstructorFields(
+        {
+          defaultBalances: {
+            balances: [],
+            outgoingApprovals: [{ toListId: allowedList, initiatedByListId: allowedList, approvalId: 'o1' }],
+            incomingApprovals: []
+          }
+        },
+        'msg',
+        dbIssues
+      );
+      expect(dbIssues.filter((i) => i.message.includes('cannot be "Mint"'))).toHaveLength(0);
+    }
+
+    // Explicit Mint targets are rejected in both toListId and initiatedByListId
+    for (const rejectedList of ['Mint', `Mint:${USER}`, `${USER}:Mint`, 'AllWithMint', '!AllWithoutMint']) {
+      const issues: ValidationIssue[] = [];
+      validateApprovals(
+        [{ fromListId: '!Mint', toListId: rejectedList, initiatedByListId: rejectedList, approvalId: 'a1' }],
+        'approvals',
+        issues
+      );
+      expect(issues.some((i) => i.path === 'approvals[0].toListId' && i.message.includes('cannot be "Mint"'))).toBe(true);
+      expect(
+        issues.some((i) => i.path === 'approvals[0].initiatedByListId' && i.message.includes('cannot be "Mint"'))
+      ).toBe(true);
+
+      const dbIssues: ValidationIssue[] = [];
+      validateMsgConstructorFields(
+        {
+          defaultBalances: {
+            balances: [],
+            outgoingApprovals: [{ toListId: rejectedList, initiatedByListId: rejectedList, approvalId: 'o1' }],
+            incomingApprovals: []
+          }
+        },
+        'msg',
+        dbIssues
+      );
+      expect(dbIssues.some((i) => i.path?.endsWith('.toListId') && i.message.includes('cannot be "Mint"'))).toBe(true);
+      expect(
+        dbIssues.some((i) => i.path?.endsWith('.initiatedByListId') && i.message.includes('cannot be "Mint"'))
+      ).toBe(true);
+    }
+
+    // Custom non-reserved list IDs containing "Mint" do not throw or emit the Mint-target error
+    const customIssues: ValidationIssue[] = [];
+    validateApprovals(
+      [{ fromListId: '!Mint', toListId: 'custom-Mint-list', initiatedByListId: 'custom-Mint-list', approvalId: 'a1' }],
+      'approvals',
+      customIssues
+    );
+    expect(customIssues.filter((i) => i.message.includes('cannot be "Mint"'))).toHaveLength(0);
+  });
+
+  it('compares uint64 overallMaxNumTransfers against off-chain numUses.maxUses with BigInt precision', () => {
+    const baseApproval = (offChainMaxUses: string, overallMaxNumTransfers: string) => ({
+      approvalId: 'claim-1',
+      approvalCriteria: {
+        maxNumTransfers: {
+          overallMaxNumTransfers,
+          perToAddressMaxNumTransfers: '0',
+          perFromAddressMaxNumTransfers: '0',
+          perInitiatedByAddressMaxNumTransfers: '0',
+          amountTrackerId: 'claim-1',
+          resetTimeIntervals: { startTime: '0', intervalLength: '0' }
+        },
+        merkleChallenges: [
+          {
+            root: 'ab'.repeat(32),
+            expectedProofLength: '1',
+            challengeTrackerId: 'c1',
+            claimConfig: {
+              plugins: [{ pluginId: 'numUses', publicParams: { maxUses: offChainMaxUses } }]
+            }
+          }
+        ]
+      }
+    });
+
+    const mismatchIssues: ValidationIssue[] = [];
+    validateApprovalCriteria([baseApproval('9007199254740993', '9007199254740992')], 'approvals', mismatchIssues);
+    expect(mismatchIssues.some((i) => i.message.includes('exceeds on-chain overallMaxNumTransfers'))).toBe(true);
+
+    const exactIssues: ValidationIssue[] = [];
+    validateApprovalCriteria([baseApproval('9007199254740993', '9007199254740993')], 'approvals', exactIssues);
+    expect(exactIssues.some((i) => i.message.includes('exceeds on-chain overallMaxNumTransfers'))).toBe(false);
+  });
 });
