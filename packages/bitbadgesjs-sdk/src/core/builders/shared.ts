@@ -120,7 +120,7 @@ export interface EpochSecondsErrorDetails {
   input: string;
   flag?: string;
   detectedUnit: 'epoch_seconds' | 'epoch_seconds_with_ms_suffix' | 'epoch_seconds_with_s_suffix';
-  expectedUnit: 'unix_ms_or_duration' | 'relative_duration';
+  expectedUnit: 'unix_ms_or_duration' | 'unix_ms' | 'relative_duration';
   suggestedMs: string;
   isoUtc: string;
   impliedRelativeDays?: number;
@@ -158,10 +158,11 @@ export function isEpochSecondsValue(value: number | bigint): boolean {
  */
 export function assertNotEpochSeconds(
   input: string,
-  opts: { mode?: 'timestamp' | 'duration'; flag?: string } = {}
+  opts: { mode?: 'timestamp' | 'unix_ms_only' | 'duration'; allowDuration?: boolean; flag?: string } = {}
 ): void {
   const trimmed = input.trim();
   const mode = opts.mode ?? 'timestamp';
+  const allowDuration = mode === 'unix_ms_only' ? false : (opts.allowDuration ?? mode === 'timestamp');
   const flagPrefix = opts.flag ? ` for ${opts.flag}` : '';
 
   if (/^\d+$/.test(trimmed)) {
@@ -169,20 +170,21 @@ export function assertNotEpochSeconds(
     if (isEpochSecondsValue(n)) {
       const suggestedMs = String(n * 1000n);
       const isoUtc = new Date(Number(n) * 1000).toISOString();
-      const fixHint =
-        mode === 'timestamp'
+      const isTimestampMode = mode === 'timestamp' || mode === 'unix_ms_only';
+      const fixHint = isTimestampMode
+        ? allowDuration
           ? `Multiply Unix seconds by 1000 for milliseconds ("${suggestedMs}") or pass a duration shorthand (e.g. "24h", "7d").`
-          : `Pass a relative duration shorthand (e.g. "24h", "7d", "30d"). If you meant an absolute deadline timestamp, pass Unix ms ("${suggestedMs}") on a deadline/expiration flag.`;
-      const message =
-        mode === 'timestamp'
-          ? `[${EPOCH_SECONDS_WARNING_CODE}] Value "${input}"${flagPrefix} looks like a Unix timestamp in SECONDS (${isoUtc}), not milliseconds. BitBadges timestamps use Unix milliseconds (13 digits). Fix: ${fixHint}`
-          : `[${EPOCH_SECONDS_WARNING_CODE}] Value "${input}"${flagPrefix} looks like a Unix timestamp in SECONDS (${isoUtc}), but a relative duration is expected (e.g. "24h", "7d"). Fix: ${fixHint}`;
+          : `Multiply Unix seconds by 1000 for Unix epoch milliseconds ("${suggestedMs}").`
+        : `Pass a relative duration shorthand (e.g. "24h", "7d", "30d"). If you meant an absolute deadline timestamp, pass Unix ms ("${suggestedMs}") on a deadline/expiration flag.`;
+      const message = isTimestampMode
+        ? `[${EPOCH_SECONDS_WARNING_CODE}] Value "${input}"${flagPrefix} looks like a Unix timestamp in SECONDS (${isoUtc}), not milliseconds. BitBadges timestamps use Unix milliseconds (13 digits). Fix: ${fixHint}`
+        : `[${EPOCH_SECONDS_WARNING_CODE}] Value "${input}"${flagPrefix} looks like a Unix timestamp in SECONDS (${isoUtc}), but a relative duration is expected (e.g. "24h", "7d"). Fix: ${fixHint}`;
       throw new EpochSecondsInputError(message, {
         warningCode: EPOCH_SECONDS_WARNING_CODE,
         input,
         ...(opts.flag ? { flag: opts.flag } : {}),
         detectedUnit: 'epoch_seconds',
-        expectedUnit: mode === 'timestamp' ? 'unix_ms_or_duration' : 'relative_duration',
+        expectedUnit: isTimestampMode ? (allowDuration ? 'unix_ms_or_duration' : 'unix_ms') : 'relative_duration',
         suggestedMs,
         isoUtc,
         fixHint

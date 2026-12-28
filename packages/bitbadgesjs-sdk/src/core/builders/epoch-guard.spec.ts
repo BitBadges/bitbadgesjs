@@ -146,7 +146,7 @@ describe('epoch-seconds guard (WARN_EPOCH_SECONDS_INSTEAD_OF_MS)', () => {
         buildPaymentRequest({ ...META, amount: 5, denom: 'USDC', payer: ADDR_A, recipient: ADDR_B, expiration: '1800000000' })
       ).toThrow(EpochSecondsInputError);
 
-      expect(() =>
+      try {
         buildSpendableCredit({
           ...META,
           paymentDenom: 'USDC',
@@ -155,8 +155,16 @@ describe('epoch-seconds guard (WARN_EPOCH_SECONDS_INSTEAD_OF_MS)', () => {
           pricePerPack: '1000000',
           creditsPerPack: '10',
           expiresAt: '1800000000'
-        })
-      ).toThrow(EpochSecondsInputError);
+        });
+        throw new Error('expected throw');
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(EpochSecondsInputError);
+        expect(err.details.expectedUnit).toBe('unix_ms');
+        expect(err.details.suggestedMs).toBe('1800000000000');
+        expect(err.fixHint).toContain('1800000000000');
+        expect(err.fixHint).not.toMatch(/7d|24h|duration shorthand/i);
+        expect(err.message).not.toMatch(/7d|24h|duration shorthand/i);
+      }
     });
   });
 });

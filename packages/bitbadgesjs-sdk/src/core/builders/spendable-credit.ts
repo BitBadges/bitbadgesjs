@@ -60,7 +60,7 @@ export function buildSpendableCredit(params: SpendableCreditParams): any {
   };
   positive(params.expiresAt ?? MAX_UINT64, 'expiresAt');
   if (params.expiresAt !== undefined) {
-    assertNotEpochSeconds(params.expiresAt, { mode: 'timestamp', flag: '--expires-at' });
+    assertNotEpochSeconds(params.expiresAt, { mode: 'unix_ms_only', flag: '--expires-at' });
   }
   const normalized = options.map((option) => {
     positive(option.pricePerPack, 'pricePerPack');

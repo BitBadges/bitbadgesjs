@@ -208,11 +208,17 @@ describe('build CLI agent ergonomics (BB-312)', () => {
     expect(() => validateCreatorFlag('bb1broken')).toThrow(/Invalid --creator/);
   });
 
-  it('parseNumericFlag rejects non-numeric and missing required values with invalid_input', () => {
+  it('parseNumericFlag rejects non-numeric and missing required values with invalid_input, accepts scientific notation, and flags embedded units', () => {
     expect(parseNumericFlag('10', '--price', { required: true })).toBe(10);
+    expect(parseNumericFlag('1e-7', '--amount', { required: true })).toBe(1e-7);
+    expect(parseNumericFlag('5e-8', '--amount', { required: true })).toBe(5e-8);
+    expect(parseNumericFlag('1e6', '--amount', { required: true })).toBe(1_000_000);
+    expect(parseNumericFlag('1.5e3', '--amount', { required: true })).toBe(1500);
     expect(parseNumericFlag(undefined, '--limit')).toBeUndefined();
     expect(() => parseNumericFlag(undefined, '--price', { required: true })).toThrow(/--price/);
     expect(() => parseNumericFlag('abc', '--price', { required: true })).toThrow(/Invalid numeric value "abc" for --price/);
+    expect(() => parseNumericFlag('10 USDC', '--amount', { required: true })).toThrow(/do not include coin\/unit names/);
+    expect(() => parseNumericFlag('10ubadge', '--amount', { required: true })).toThrow(/do not include coin\/unit names/);
   });
 
   it('bb build rejects --creator notanaddress with invalid_address envelope', () => {
@@ -418,6 +424,32 @@ describe('build CLI agent ergonomics (BB-312)', () => {
     const baseEnv = JSON.parse(baseOk.stdout);
     expect(baseEnv.ok).toBe(true);
     expect(baseEnv.data.value.mintEscrowCoinsToTransfer).toEqual([{ amount: '1500000000', denom: 'ubadge' }]);
+
+    // --base-units rejects integers that lose exact base-unit precision during float round-trip
+    // (e.g. 9007199254740990 is a safe integer, yet (9007199254740990 / 1e9) * 1e9 rounds to 9007199254740991)
+    const impreciseBase = runCliTs([
+      'build',
+      'bounty',
+      '--amount',
+      '9007199254740990',
+      '--denom',
+      'ubadge',
+      '--base-units',
+      '--verifier',
+      verifier,
+      '--recipient',
+      recipient,
+      '--submitter',
+      submitter,
+      '--uri',
+      'ipfs://meta',
+      '--json-only'
+    ]);
+    expect(impreciseBase.status).not.toBe(0);
+    const impreciseEnv = JSON.parse(impreciseBase.stdout);
+    expect(impreciseEnv.ok).toBe(false);
+    expect(impreciseEnv.error.code).toBe('invalid_input');
+    expect(impreciseEnv.error.message).toMatch(/precision loss/i);
 
     // Embedded unit string in --amount is rejected cleanly
     const embedded = runCliTs([

@@ -73,16 +73,16 @@ export function parseNumericFlag(
   if (str === '') {
     throw bbError(BBErrorCode.INVALID_INPUT, `Invalid numeric value "" for ${flagName}. Expected a finite number.`);
   }
-  const embeddedUnitMatch = str.match(/^(-?\d+(?:\.\d+)?)\s*([a-zA-Z/][a-zA-Z0-9_.:/-]*)$/);
-  if (embeddedUnitMatch) {
-    throw bbError(
-      BBErrorCode.INVALID_INPUT,
-      `Ambiguous value "${raw}" for ${flagName}: do not include coin/unit names inside ${flagName}. Pass a plain number (${embeddedUnitMatch[1]}) and specify the coin via --denom.`,
-      `Use ${flagName} ${embeddedUnitMatch[1]} with --denom <symbol|denom>.`
-    );
-  }
   const n = Number(str);
   if (!Number.isFinite(n)) {
+    const embeddedUnitMatch = str.match(/^(-?\d+(?:\.\d+)?)\s*([a-zA-Z/][a-zA-Z0-9_.:/-]*)$/);
+    if (embeddedUnitMatch) {
+      throw bbError(
+        BBErrorCode.INVALID_INPUT,
+        `Ambiguous value "${raw}" for ${flagName}: do not include coin/unit names inside ${flagName}. Pass a plain number (${embeddedUnitMatch[1]}) and specify the coin via --denom.`,
+        `Use ${flagName} ${embeddedUnitMatch[1]} with --denom <symbol|denom>.`
+      );
+    }
     throw bbError(BBErrorCode.INVALID_INPUT, `Invalid numeric value "${raw}" for ${flagName}. Expected a finite number.`);
   }
   if (options.nonNegative && n < 0) {
@@ -693,13 +693,14 @@ sharedOpts(
       );
     }
     const baseNum = Number(cleaned);
-    if (!Number.isSafeInteger(baseNum)) {
+    const scale = 10 ** coin.decimals;
+    if (!Number.isSafeInteger(baseNum) || Math.round((baseNum / scale) * scale) !== baseNum) {
       throw bbError(
         BBErrorCode.INVALID_INPUT,
-        `Invalid --amount "${opts.amount}" with --base-units: exceeds safe integer precision.`
+        `Invalid --amount "${opts.amount}" with --base-units: cannot preserve exact integer base units through ${coin.decimals}-decimal conversion without floating-point precision loss.`
       );
     }
-    displayAmount = baseNum / 10 ** coin.decimals;
+    displayAmount = baseNum / scale;
   } else {
     displayAmount = parseNumericFlag(opts.amount, '--amount', { required: true, nonNegative: true })!;
     if (isRawChainBaseDenom(rawDenom)) {
