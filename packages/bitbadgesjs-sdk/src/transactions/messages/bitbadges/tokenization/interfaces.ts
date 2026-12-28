@@ -422,4 +422,9 @@ export interface iMsgCastVote<T extends NumberType> {
   proposalId: string;
   /** The percentage weight (0-100) allocated to "yes" vote. The remaining percentage (100 - yesWeight) is allocated to "no" vote. */
   yesWeight: T;
+  /**
+   * Optional 64-char lowercase hex canonical transfer digest for payload-bound voting challenges.
+   * Required when the target VotingChallenge has `bindTransferPayload = true`; must be empty when false.
+   */
+  transferDigest?: string;
 }

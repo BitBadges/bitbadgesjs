@@ -1061,6 +1061,11 @@ export class QueryGetVoteRequest extends Message<QueryGetVoteRequest> {
    */
   voterAddress = "";
 
+  /**
+   * @generated from field: string transferDigest = 7;
+   */
+  transferDigest = "";
+
   constructor(data?: PartialMessage<QueryGetVoteRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1075,6 +1080,7 @@ export class QueryGetVoteRequest extends Message<QueryGetVoteRequest> {
     { no: 4, name: "approvalId", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "proposalId", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "voterAddress", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 7, name: "transferDigest", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): QueryGetVoteRequest {
@@ -1164,6 +1170,11 @@ export class QueryGetVotesRequest extends Message<QueryGetVotesRequest> {
    */
   proposalId = "";
 
+  /**
+   * @generated from field: string transferDigest = 6;
+   */
+  transferDigest = "";
+
   constructor(data?: PartialMessage<QueryGetVotesRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1177,6 +1188,7 @@ export class QueryGetVotesRequest extends Message<QueryGetVotesRequest> {
     { no: 3, name: "approverAddress", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "approvalId", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "proposalId", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 6, name: "transferDigest", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): QueryGetVotesRequest {

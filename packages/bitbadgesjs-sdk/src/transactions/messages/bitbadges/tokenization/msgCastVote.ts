@@ -21,6 +21,7 @@ export class MsgCastVote<T extends NumberType> extends CustomTypeClass<MsgCastVo
   approvalId: string;
   proposalId: string;
   yesWeight: T;
+  transferDigest?: string;
 
   constructor(msg: iMsgCastVote<T>) {
     super();
@@ -31,6 +32,9 @@ export class MsgCastVote<T extends NumberType> extends CustomTypeClass<MsgCastVo
     this.approvalId = msg.approvalId;
     this.proposalId = msg.proposalId;
     this.yesWeight = msg.yesWeight;
+    if (msg.transferDigest !== undefined) {
+      this.transferDigest = msg.transferDigest;
+    }
   }
 
   toProto(): prototokenization.MsgCastVote {
@@ -41,7 +45,8 @@ export class MsgCastVote<T extends NumberType> extends CustomTypeClass<MsgCastVo
       approverAddress: this.approverAddress,
       approvalId: this.approvalId,
       proposalId: this.proposalId,
-      yesWeight: this.yesWeight.toString()
+      yesWeight: this.yesWeight.toString(),
+      ...(this.transferDigest !== undefined ? { transferDigest: this.transferDigest } : {})
     });
   }
 
@@ -61,7 +66,8 @@ export class MsgCastVote<T extends NumberType> extends CustomTypeClass<MsgCastVo
       approverAddress: protoMsg.approverAddress,
       approvalId: protoMsg.approvalId,
       proposalId: protoMsg.proposalId,
-      yesWeight: protoMsg.yesWeight
+      yesWeight: protoMsg.yesWeight,
+      ...(protoMsg.transferDigest ? { transferDigest: protoMsg.transferDigest } : {})
     });
   }
 
@@ -73,7 +79,8 @@ export class MsgCastVote<T extends NumberType> extends CustomTypeClass<MsgCastVo
       approverAddress: getConvertFunctionFromPrefix(prefix)(this.approverAddress),
       approvalId: this.approvalId,
       proposalId: this.proposalId,
-      yesWeight: this.yesWeight
+      yesWeight: this.yesWeight,
+      ...(this.transferDigest !== undefined ? { transferDigest: this.transferDigest } : {})
     });
   }
 

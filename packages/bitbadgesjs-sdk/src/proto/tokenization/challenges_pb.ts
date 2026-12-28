@@ -215,6 +215,14 @@ export class ETHSignatureChallenge extends Message<ETHSignatureChallenge> {
    */
   algorithm = SignatureAlgorithm.UNSPECIFIED;
 
+  /**
+   * If true, signatures must sign ETHSignatureChallengeMessageBound (v3), binding the
+   * signature to the canonical transfer digest of (from, to, balances).
+   *
+   * @generated from field: bool bindTransferPayload = 6;
+   */
+  bindTransferPayload = false;
+
   constructor(data?: PartialMessage<ETHSignatureChallenge>) {
     super();
     proto3.util.initPartial(data, this);
@@ -228,6 +236,7 @@ export class ETHSignatureChallenge extends Message<ETHSignatureChallenge> {
     { no: 3, name: "uri", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "customData", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 5, name: "algorithm", kind: "enum", T: proto3.getEnumType(SignatureAlgorithm) },
+    { no: 6, name: "bindTransferPayload", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ETHSignatureChallenge {
@@ -470,6 +479,14 @@ export class VotingChallenge extends Message<VotingChallenge> {
    */
   delayAfterQuorum = "";
 
+  /**
+   * If true, votes and quorum tracking are scoped to the canonical transfer digest of
+   * (from, to, balances). Voters must specify the exact 64-char hex transferDigest in MsgCastVote.
+   *
+   * @generated from field: bool bindTransferPayload = 8;
+   */
+  bindTransferPayload = false;
+
   constructor(data?: PartialMessage<VotingChallenge>) {
     super();
     proto3.util.initPartial(data, this);
@@ -485,6 +502,7 @@ export class VotingChallenge extends Message<VotingChallenge> {
     { no: 5, name: "customData", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "resetAfterExecution", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 7, name: "delayAfterQuorum", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 8, name: "bindTransferPayload", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): VotingChallenge {
@@ -589,6 +607,14 @@ export class VoteProof extends Message<VoteProof> {
    */
   votedAt = "";
 
+  /**
+   * Optional 64-char lowercase hex canonical transfer digest this vote is bound to.
+   * Empty for unbound voting challenges (bindTransferPayload = false).
+   *
+   * @generated from field: string transferDigest = 5;
+   */
+  transferDigest = "";
+
   constructor(data?: PartialMessage<VoteProof>) {
     super();
     proto3.util.initPartial(data, this);
@@ -601,6 +627,7 @@ export class VoteProof extends Message<VoteProof> {
     { no: 2, name: "voter", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "yesWeight", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "votedAt", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 5, name: "transferDigest", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): VoteProof {

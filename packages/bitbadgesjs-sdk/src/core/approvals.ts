@@ -376,6 +376,7 @@ export class OutgoingApprovalCriteria<T extends NumberType>
       ...converted,
       merkleChallenges: this.merkleChallenges?.map((x) => x.toProto()),
       ethSignatureChallenges: this.ethSignatureChallenges?.map((x) => x.toProto()),
+      votingChallenges: this.votingChallenges?.map((x) => x.toProto()),
       evmQueryChallenges: this.evmQueryChallenges?.map((x) => x.toProto())
     });
   }
@@ -1273,6 +1274,7 @@ export class IncomingApprovalCriteria<T extends NumberType>
       ...converted,
       merkleChallenges: this.merkleChallenges?.map((x) => x.toProto()),
       ethSignatureChallenges: this.ethSignatureChallenges?.map((x) => x.toProto()),
+      votingChallenges: this.votingChallenges?.map((x) => x.toProto()),
       evmQueryChallenges: this.evmQueryChallenges?.map((x) => x.toProto())
     });
   }
@@ -1850,6 +1852,7 @@ export class ApprovalCriteria<T extends NumberType> extends BaseNumberTypeClass<
       ...converted,
       merkleChallenges: this.merkleChallenges?.map((x) => x.toProto()),
       ethSignatureChallenges: this.ethSignatureChallenges?.map((x) => x.toProto()),
+      votingChallenges: this.votingChallenges?.map((x) => x.toProto()),
       evmQueryChallenges: this.evmQueryChallenges?.map((x) => x.toProto())
     });
   }
