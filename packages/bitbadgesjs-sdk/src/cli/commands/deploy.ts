@@ -83,12 +83,21 @@ function parseWaitFlag(raw: unknown): number | undefined {
  * `/cosmos/tx/v1beta1/txs/<hash>` route (block must be committed +
  * indexed).
  */
+const TX_HASH_HEX_RE = /^[0-9a-fA-F]{64}$/;
+
+function validateTxHash(txHash: string): string | undefined {
+  const trimmed = txHash.trim();
+  return TX_HASH_HEX_RE.test(trimmed) ? trimmed : undefined;
+}
+
 async function fetchTxEvents(nodeUrl: string, txHash: string): Promise<any[] | undefined> {
+  const safeHash = validateTxHash(txHash);
+  if (!safeHash) return undefined;
   const attempts = 10;
   const delayMs = 1_500;
   for (let i = 0; i < attempts; i++) {
     try {
-      const res = await fetch(`${nodeUrl}/cosmos/tx/v1beta1/txs/${txHash}`);
+      const res = await fetch(`${nodeUrl}/cosmos/tx/v1beta1/txs/${encodeURIComponent(safeHash)}`);
       if (res.ok) {
         const data = await res.json();
         const events = (data as any)?.tx_response?.events;
@@ -126,11 +135,13 @@ interface ChainTxResult {
  * matches what burner/browser emit.
  */
 async function fetchTxResult(nodeUrl: string, txHash: string): Promise<ChainTxResult | undefined> {
+  const safeHash = validateTxHash(txHash);
+  if (!safeHash) return undefined;
   const attempts = 10;
   const delayMs = 1_500;
   for (let i = 0; i < attempts; i++) {
     try {
-      const res = await fetch(`${nodeUrl}/cosmos/tx/v1beta1/txs/${txHash}`);
+      const res = await fetch(`${nodeUrl}/cosmos/tx/v1beta1/txs/${encodeURIComponent(safeHash)}`);
       if (res.ok) {
         const data = await res.json();
         const tr = (data as any)?.tx_response;

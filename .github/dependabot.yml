@@ -29,6 +29,10 @@ updates:
       - dependency-name: "ts-patch"
         versions:
           - ">=4.0.0"
+      # typia@12 + ts-patch@3 require TypeScript 5.x (TypeScript 6/7 breaks ts-patch AST transforms)
+      - dependency-name: "typescript"
+        versions:
+          - ">=6.0.0"
       # typia v13+ drops TypeScript 5.x + ts-patch AST transforms and removes the `typia` CLI binary in favor of Go-based ttsc
       - dependency-name: "typia"
         versions:
