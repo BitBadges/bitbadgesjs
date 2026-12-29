@@ -28,7 +28,7 @@ import {
 } from '../utils/indexer-options.js';
 import { requireBb1AddressStrict } from '../utils/address.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
-import { normalizeCollection, validateCollectionOrExit } from '../utils/collection-options.js';
+import { createCollectionValidator, fetchCollection } from '../utils/collection-options.js';
 import {
   inspectSmartTokenCollection,
   selectSmartTokenApproval,
@@ -37,10 +37,6 @@ import {
   buildSmartTokenWithdrawMsg
 } from '../../core/smart-tokens.js';
 import { resolveCoin } from '../../core/builders/shared.js';
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  return normalizeCollection(await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts));
-}
-
 function describeCollection(collection: any) {
   const inspection = inspectSmartTokenCollection(collection);
   return {
@@ -52,9 +48,7 @@ function describeCollection(collection: any) {
   };
 }
 
-function validateOrExit(collection: any, ctx: string): void {
-  validateCollectionOrExit(collection, ctx, validateSmartTokenCollection, 'Smart Token');
-}
+const validateOrExit = createCollectionValidator(validateSmartTokenCollection, 'Smart Token');
 
 /**
  * Resolve the smart-token `--amount` into base units of the backing

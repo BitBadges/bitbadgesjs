@@ -1183,7 +1183,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload?: iGetGatedContentForClaimPayload
   ): Promise<GetGatedContentForClaimSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetGatedContentForClaimPayload> = typia.validate<iGetGatedContentForClaimPayload>({});
+      const validateRes: typia.IValidation<iGetGatedContentForClaimPayload> = typia.validate<iGetGatedContentForClaimPayload>(payload ?? {});
       if (!validateRes.success) {
         throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
       }
@@ -3884,21 +3884,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     collectionId: CollectionId,
     payload: iFilterTokensInCollectionPayload
   ): Promise<FilterTokensInCollectionSuccessResponse<T>> {
-    try {
-      const validateRes: typia.IValidation<iFilterTokensInCollectionPayload> = typia.validate<iFilterTokensInCollectionPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
-
-      const response = await this.axios.post<FilterTokensInCollectionSuccessResponse<string>>(
-        `${this.BACKEND_URL}${BitBadgesApiRoutes.FilterTokensInCollectionRoute(collectionId)}`,
-        payload
-      );
-      return new FilterTokensInCollectionSuccessResponse(response.data).convert(this.ConvertFunction);
-    } catch (error) {
-      await this.handleApiError(error);
-      return Promise.reject(error);
-    }
+    return this.FilterTokensInCollection(collectionId, payload);
   }
 
   /**

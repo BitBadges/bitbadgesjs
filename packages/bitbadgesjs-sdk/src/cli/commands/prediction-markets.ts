@@ -26,7 +26,7 @@ import {
 import { requireBb1AddressStrict } from '../utils/address.js';
 import { bbError, BBErrorCode } from '../utils/envelope.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
-import { normalizeCollection, validateCollectionOrExit } from '../utils/collection-options.js';
+import { createCollectionValidator, fetchCollection } from '../utils/collection-options.js';
 import { resolveAmount } from '../utils/amount.js';
 import { addExpiryOption, resolveExpiry } from '../utils/expiry-options.js';
 import {
@@ -41,12 +41,7 @@ import {
   quotePredictionMarketRedemption
 } from '../../core/prediction-markets.js';
 import { UintRangeArray } from '../../core/uintRanges.js';
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  return normalizeCollection(await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts));
-}
-function validateOrExit(collection: any, ctx: string): void {
-  validateCollectionOrExit(collection, ctx, validatePredictionMarketCollection, 'Prediction Market');
-}
+const validateOrExit = createCollectionValidator(validatePredictionMarketCollection, 'Prediction Market');
 
 /** Resolve settlement approval ids by inspecting collection approvals. */
 function findSettlementApprovals(collection: any): {

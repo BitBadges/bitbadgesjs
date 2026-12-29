@@ -12,7 +12,6 @@ import { Command } from 'commander';
 import {
   addIndexerNetworkOptions as addNetworkFlags,
   addIndexerOutputOptions as addOutputFlags,
-  callIndexer as callApi,
   emitIndexerResult as emit,
   emitIndexerError as emitError,
   type IndexerNetworkFlags as NetworkFlags,
@@ -20,7 +19,7 @@ import {
 } from '../utils/indexer-options.js';
 import { requireBb1AddressStrict } from '../utils/address.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
-import { normalizeCollection, validateCollectionOrExit } from '../utils/collection-options.js';
+import { createCollectionValidator, fetchCollection } from '../utils/collection-options.js';
 import {
   inspectIbcTokenCollection,
   validateIbcTokenCollection,
@@ -31,13 +30,7 @@ import {
   buildIbcTokenUnwrapMsg
 } from '../../core/ibc-tokens.js';
 
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  return normalizeCollection(await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts));
-}
-
-function validateOrExit(collection: any, ctx: string): void {
-  validateCollectionOrExit(collection, ctx, validateIbcTokenCollection, 'IBC Token Factory');
-}
+const validateOrExit = createCollectionValidator(validateIbcTokenCollection, 'IBC Token Factory');
 
 // ── ibc-token (parent) ───────────────────────────────────────────────────────
 

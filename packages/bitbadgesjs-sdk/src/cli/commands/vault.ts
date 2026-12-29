@@ -23,7 +23,7 @@ import {
 } from '../utils/indexer-options.js';
 import { requireBb1AddressStrict } from '../utils/address.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
-import { normalizeCollection, validateCollectionOrExit } from '../utils/collection-options.js';
+import { createCollectionValidator, fetchCollection } from '../utils/collection-options.js';
 import {
   inspectVaultCollection,
   validateVaultCollection,
@@ -34,13 +34,7 @@ import {
 } from '../../core/vaults.js';
 import { resolveCoin } from '../../core/builders/shared.js';
 
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  return normalizeCollection(await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts));
-}
-
-function validateOrExit(collection: any, ctx: string): void {
-  validateCollectionOrExit(collection, ctx, validateVaultCollection, 'Vault');
-}
+const validateOrExit = createCollectionValidator(validateVaultCollection, 'Vault');
 
 function resolveBackingAmount(rawAmount: string, baseUnits: boolean, backingDenom: string): string {
   if (!/^(0|[1-9][0-9]*)(\.[0-9]+)?$/.test(rawAmount)) throw new Error('--amount must be a positive decimal string');

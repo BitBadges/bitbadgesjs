@@ -30,7 +30,7 @@ import {
 } from '../utils/indexer-options.js';
 import { requireBb1Address, requireBb1AddressStrict } from '../utils/address.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
-import { normalizeCollection, validateCollectionOrExit } from '../utils/collection-options.js';
+import { fetchCollection, validateCollectionOrExit } from '../utils/collection-options.js';
 import {
   doesCollectionFollowPaymentRequestProtocol,
   validatePaymentRequestCollection,
@@ -63,10 +63,6 @@ export function hasOpenPaymentRequest(collection: any): boolean {
   }
   const details = extractPaymentRequestDetails(collection.collectionApprovals);
   return !!details && resolveStatus(collection, details.expirationTime) === 'pending';
-}
-
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  return normalizeCollection(await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts));
 }
 
 /**

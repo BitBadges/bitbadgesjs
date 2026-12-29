@@ -7,7 +7,6 @@ import { Command } from 'commander';
 import {
   addIndexerNetworkOptions as addNetworkFlags,
   addIndexerOutputOptions as addOutputFlags,
-  callIndexer as callApi,
   emitIndexerResult as emit,
   emitIndexerError as emitError,
   type IndexerNetworkFlags as NetworkFlags,
@@ -15,19 +14,14 @@ import {
 } from '../utils/indexer-options.js';
 import { requireBb1AddressStrict } from '../utils/address.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
-import { normalizeCollection, validateCollectionOrExit } from '../utils/collection-options.js';
+import { createCollectionValidator, fetchCollection } from '../utils/collection-options.js';
 import {
   doesCollectionFollowProductCatalogProtocol,
   validateProductCatalogCollection,
   extractAllProducts,
   buildPurchaseProductMsg
 } from '../../core/products.js';
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  return normalizeCollection(await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts));
-}
-function validateOrExit(collection: any, ctx: string): void {
-  validateCollectionOrExit(collection, ctx, validateProductCatalogCollection, 'Product catalog');
-}
+const validateOrExit = createCollectionValidator(validateProductCatalogCollection, 'Product catalog');
 
 export const productsCommand = new Command('products').description(
   'End-user surface for the Products standard — list / show / purchase. Build new via `bb build product-catalog`.'

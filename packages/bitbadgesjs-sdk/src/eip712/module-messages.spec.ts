@@ -119,7 +119,7 @@ it.each(fixtures)('$name signs and verifies with the transaction sign-in verifie
   const body = TxBody.fromBinary(tx.bodyBytes);
   body.memo = 'tampered';
   const tampered = tx.clone();
-  tampered.bodyBytes = body.toBinary();
+  tampered.bodyBytes = new Uint8Array(body.toBinary());
   await expect(verifyEip712Tx(tampered.toBinary(), options)).rejects.toThrow();
 });
 it('matches the cross-repo chain hash fixtures', () => {

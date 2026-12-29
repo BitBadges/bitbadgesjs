@@ -31,17 +31,10 @@ import {
   type IndexerOutputFlags as OutputFlags,
 } from '../utils/indexer-options.js';
 import { emitValidationError } from '../utils/envelope.js';
-import { BitBadgesCollection } from '../../api-indexer/BitBadgesCollection.js';
-import { BigIntify } from '../../common/string-numbers.js';
+import { fetchCollection } from '../utils/collection-options.js';
 
 function fail(code: number, message: string): never {
   return emitValidationError(message, { exitCode: code });
-}
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  const res = await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts);
-  const raw = res?.collection ?? res;
-  if (!raw) return raw;
-  try { return new BitBadgesCollection(raw).convert(BigIntify); } catch { return raw; }
 }
 
 /** Resolve a symbol-or-denom string to { denom, decimals, symbol }, or accept --decimals as override. */

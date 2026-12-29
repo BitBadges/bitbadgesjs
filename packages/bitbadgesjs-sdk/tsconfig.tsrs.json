@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "fast-check": ["./node_modules/fast-check/lib/fast-check.d.ts"]
+    },
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["DOM", "es2019", "es2021", "es2022", "es2023"],
+    "strict": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "types": ["node", "jest"],
+    "strictNullChecks": true,
+    "noEmit": true
+  },
+  "exclude": ["node_modules", "dist", "docs", "./dist", "examples/spendable-credit-provider"],
+  "include": ["src", "src/**/*.test.ts", "src/**/*.spec.ts", "scripts/**/*.spec.ts"]
+}

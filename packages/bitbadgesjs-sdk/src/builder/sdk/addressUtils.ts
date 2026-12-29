@@ -4,7 +4,6 @@
  */
 
 import { bech32 } from 'bech32';
-import crypto from 'crypto';
 
 const BITBADGES_PREFIX = 'bb';
 

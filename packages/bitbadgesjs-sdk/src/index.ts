@@ -8,13 +8,6 @@ BigInt.prototype.toJSON = function () {
   return this.toString();
 };
 
-//check if process is defined
-if (typeof process === 'undefined') {
-  //for the chrome extension
-} else {
-  process.env.BBS_SIGNATURES_MODE = 'WASM';
-}
-
 export * from './core/index.js';
 export * from './api-indexer/index.js';
 export * from './common/index.js';

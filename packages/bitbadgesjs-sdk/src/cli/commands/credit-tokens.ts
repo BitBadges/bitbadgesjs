@@ -14,7 +14,6 @@ import { Command } from 'commander';
 import {
   addIndexerNetworkOptions as addNetworkFlags,
   addIndexerOutputOptions as addOutputFlags,
-  callIndexer as callApi,
   emitIndexerResult as emit,
   emitIndexerError as emitError,
   type IndexerNetworkFlags as NetworkFlags,
@@ -23,7 +22,7 @@ import {
 import { requireBb1AddressStrict } from '../utils/address.js';
 import { resolveNetwork } from '../utils/io.js';
 import { addDeployOptions, runEmitOrDeploy, type DeployOpts } from '../utils/deploy-options.js';
-import { normalizeCollection } from '../utils/collection-options.js';
+import { createCollectionPredicateValidator, fetchCollection } from '../utils/collection-options.js';
 import {
   doesCollectionFollowCreditTokenProtocol,
   extractCreditTokenTiers,
@@ -51,16 +50,7 @@ function parsePurchaseUnits(input: string): bigint {
   return BigInt(input);
 }
 
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  return normalizeCollection(await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts));
-}
-
-function validateOrExit(collection: any, ctx: string): void {
-  if (!collection) throw new Error(`Collection not found while running ${ctx}. Re-read the collection before retrying.`);
-  if (!doesCollectionFollowCreditTokenProtocol(collection)) {
-    throw new Error(`Collection is not a valid Credit Token collection (failed in ${ctx}). Inspect the collection and choose a supported standard action.`);
-  }
-}
+const validateOrExit = createCollectionPredicateValidator(doesCollectionFollowCreditTokenProtocol, 'Credit Token');
 
 // ── credit-tokens (parent) ────────────────────────────────────────────────
 
