@@ -1348,7 +1348,6 @@ const pruneMetadataToFetch = <T extends NumberType>(cachedCollection: BitBadgesC
       }
 
       tokenIdsLeft.remove(allTokenIdsNotInMetadata);
-      tokenIdsLeft.sortAndMerge();
 
       let infiniteLoopPreventer = 0;
       //Intutition: check singular, starting token ID. If it is same as others, handle all together. Else, just handle that and continue
@@ -1358,7 +1357,6 @@ const pruneMetadataToFetch = <T extends NumberType>(cachedCollection: BitBadgesC
 
         //At any point, we should only have one tokenId to check because we remove the others
         //And, we should always have it because it will be there even if unpopulated
-        const allMatchingBadgeUintRanges = UintRangeArray.From({ start: currBadgeUintRange.start, end: currBadgeUintRange.start });
         let handled = false;
         for (const metadataDetails of tokenMetadata) {
           if (metadataDetails.tokenIds.searchIfExists(currBadgeUintRange.start)) {
@@ -1369,18 +1367,14 @@ const pruneMetadataToFetch = <T extends NumberType>(cachedCollection: BitBadgesC
               //If it has a placeholder, the URI only applies to this tokenId. Else, we can apply it to all tokenIds that map to this metadataId
               if (metadataDetails.uri.includes('{id}')) {
                 metadataToFetch.uris.push(metadataDetails.uri.replace('{id}', currBadgeUintRange.start.toString()));
-                tokenIdsLeft.remove(allMatchingBadgeUintRanges);
+                tokenIdsLeft.remove({ start: currBadgeUintRange.start, end: currBadgeUintRange.start });
               } else {
                 metadataToFetch.uris.push(metadataDetails.uri);
-                allMatchingBadgeUintRanges.push(...metadataDetails.tokenIds.convert(BigIntify));
-                allMatchingBadgeUintRanges.sortAndMerge();
-                tokenIdsLeft.remove(allMatchingBadgeUintRanges);
+                tokenIdsLeft.remove(metadataDetails.tokenIds as unknown as iUintRange<bigint>[]);
               }
             } else {
               //We have metadata already and the fetchedUri applys to all these tokenIds so we can remove them all at once
-              allMatchingBadgeUintRanges.push(...metadataDetails.tokenIds.convert(BigIntify));
-              allMatchingBadgeUintRanges.sortAndMerge();
-              tokenIdsLeft.remove(allMatchingBadgeUintRanges);
+              tokenIdsLeft.remove(metadataDetails.tokenIds as unknown as iUintRange<bigint>[]);
             }
 
             //else we don't have a metadataId for this token which means its manually updated and thus doesn't need to be fetched
@@ -1391,8 +1385,6 @@ const pruneMetadataToFetch = <T extends NumberType>(cachedCollection: BitBadgesC
         if (!handled) {
           throw new Error('Token ID not found in metadata'); //Shouldn't reach here since we handled above
         }
-
-        tokenIdsLeft.sortAndMerge();
       }
     }
   }

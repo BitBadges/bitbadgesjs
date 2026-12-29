@@ -19,7 +19,7 @@ import { BigIntify, Stringify, type NumberType } from '../common/string-numbers.
 import * as prototokenization from '../proto/tokenization/permissions_pb.js';
 import { AddressList, convertListIdToBech32 } from './addressLists.js';
 import type { UniversalPermission, UniversalPermissionDetails } from './overlaps.js';
-import { GetFirstMatchOnly, getOverlapsAndNonOverlaps, universalRemoveOverlaps } from './overlaps.js';
+import { GetFirstMatchOnly, getOverlapsAndNonOverlaps, universalPermissionDetailsOverlap } from './overlaps.js';
 import { UintRange, UintRangeArray } from './uintRanges.js';
 import { AllDefaultValues } from './validate-utils.js';
 
@@ -1148,13 +1148,19 @@ function checkNotForbiddenForAllOverlaps(
 
   // Validate that for each updated timeline time, the current time is permitted
   // We iterate through all explicitly defined permissions (permissionDetails)
-  // If we find a match for some timeline time, we check that the current time is not forbidden
-  for (const permissionDetail of permissionDetails) {
-    for (const detailToCheck of detailsToCheck) {
-      const [, overlap] = universalRemoveOverlaps(permissionDetail, detailToCheck);
+  // Pre-filter by permanentlyForbiddenTimes and use zero-alloc 8D overlap check while
+  // preserving exact outer (permissionDetails) -> inner (detailsToCheck) error ordering.
+  const blockTime = time ?? BigInt(Date.now());
+  for (let pi = 0; pi < permissionDetails.length; pi++) {
+    const permissionDetail = permissionDetails[pi];
+    if (!permissionDetail.permanentlyForbiddenTimes.searchIfExists(blockTime)) {
+      continue;
+    }
 
-      if (overlap.length > 0) {
-        const err = checkNotForbidden(permissionDetail, time); // permanentlyForbiddenTimes and permanentlyPermittedTimes are stored in here
+    for (let di = 0; di < detailsToCheck.length; di++) {
+      const detailToCheck = detailsToCheck[di];
+      if (universalPermissionDetailsOverlap(permissionDetail, detailToCheck)) {
+        const err = checkNotForbidden(permissionDetail, blockTime);
         if (err) {
           let errStr = err.message;
           if (usesTimelineTimes) {

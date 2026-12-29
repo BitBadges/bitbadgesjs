@@ -52,7 +52,15 @@ import { AddressList, convertListIdToBech32 } from './addressLists.js';
 import { Balance, BalanceArray } from './balances.js';
 import { CoinTransfer, ETHSignatureChallenge, EVMQueryChallenge, EVMQueryChallengeWithDetails, MerkleChallenge, MustOwnTokens, VotingChallenge } from './misc.js';
 import type { UniversalPermission, UniversalPermissionDetails } from './overlaps.js';
-import { GetListIdWithOptions, GetListWithOptions, GetUintRangesWithOptions, getOverlapsAndNonOverlaps } from './overlaps.js';
+import {
+  GetListIdWithOptions,
+  GetListWithOptions,
+  GetUintRangesWithOptions,
+  getOverlapsAndNonOverlaps,
+  universalPermissionDetailsOverlap,
+  universalRemoveOverlapFromValuesRemainingOnly,
+  universalRemoveOverlaps
+} from './overlaps.js';
 import type { CollectionApprovalPermissionWithDetails } from './permissions.js';
 import { CollectionApprovalPermission } from './permissions.js';
 import { UintRange, UintRangeArray } from './uintRanges.js';
@@ -2485,77 +2493,93 @@ export function getFirstMatchOnlyWithApprovalCriteria(permissions: UniversalPerm
               approvalCriteria: approvalCriteria
             };
 
-            const brokenDown: UniversalPermissionDetails[] = [
-              {
-                tokenId: tokenId,
-                timelineTime: timelineTime,
-                transferTime: transferTime,
-                ownershipTime: ownershipTime,
-                toList: permission.toList,
-                fromList: permission.fromList,
-                initiatedByList: permission.initiatedByList,
-                approvalIdList: permission.approvalIdList,
-                permanentlyPermittedTimes: permanentlyPermittedTimes,
-                permanentlyForbiddenTimes: permanentlyForbiddenTimes,
-                arbitraryValue: arbValue
+            const single: UniversalPermissionDetails = {
+              tokenId: tokenId,
+              timelineTime: timelineTime,
+              transferTime: transferTime,
+              ownershipTime: ownershipTime,
+              toList: permission.toList,
+              fromList: permission.fromList,
+              initiatedByList: permission.initiatedByList,
+              approvalIdList: permission.approvalIdList,
+              permanentlyPermittedTimes: permanentlyPermittedTimes,
+              permanentlyForbiddenTimes: permanentlyForbiddenTimes,
+              arbitraryValue: arbValue
+            };
+
+            // `handled` elements are mutually disjoint, so a single O(H) pass splits
+            // each overlapping element in `handled` and subtracts overlaps from `single`.
+            const nextHandled: UniversalPermissionDetails[] = [];
+            const newOverlaps: UniversalPermissionDetails[] = [];
+            let inBrokenDownButNotHandled: UniversalPermissionDetails[] = [single];
+
+            for (let hi = 0; hi < handled.length; hi++) {
+              const h = handled[hi];
+              if (!universalPermissionDetailsOverlap(single, h)) {
+                nextHandled.push(h);
+                continue;
               }
-            ];
 
-            const [overlaps, inBrokenDownButNotHandled, inHandledButNotBrokenDown] = getOverlapsAndNonOverlaps(brokenDown, handled);
-            handled = [];
+              const [, ovs] = universalRemoveOverlaps(h, single);
+              if (ovs.length === 0) {
+                nextHandled.push(h);
+                continue;
+              }
 
-            handled.push(...inHandledButNotBrokenDown);
-            handled.push(...inBrokenDownButNotHandled);
-
-            for (const overlap of overlaps) {
-              const mergedApprovalCriteria: (ApprovalCriteria<bigint> | null)[] = overlap.secondDetails.arbitraryValue.approvalCriteria.concat(
-                overlap.firstDetails.arbitraryValue.approvalCriteria
+              let remH: UniversalPermissionDetails[] = [h];
+              const mergedApprovalCriteria: (ApprovalCriteria<bigint> | null)[] = h.arbitraryValue.approvalCriteria.concat(
+                single.arbitraryValue.approvalCriteria
               );
-
-              const isApprovedFirst: boolean = overlap.firstDetails.arbitraryValue.isApproved;
-              const isApprovedSecond: boolean = overlap.secondDetails.arbitraryValue.isApproved;
-              const isApproved: boolean = isApprovedFirst && isApprovedSecond;
-
-              const newArbValue: ApprovalCriteriaWithIsApproved = {
-                isApproved: isApproved,
+              const mergedArbValue: ApprovalCriteriaWithIsApproved = {
+                isApproved: single.arbitraryValue.isApproved && h.arbitraryValue.isApproved,
                 approvalCriteria: mergedApprovalCriteria
               };
 
-              handled.push({
-                timelineTime: overlap.overlap.timelineTime,
-                tokenId: overlap.overlap.tokenId,
-                transferTime: overlap.overlap.transferTime,
-                ownershipTime: overlap.overlap.ownershipTime,
-                toList: overlap.overlap.toList,
-                fromList: overlap.overlap.fromList,
-                initiatedByList: overlap.overlap.initiatedByList,
-                approvalIdList: overlap.overlap.approvalIdList,
-                permanentlyPermittedTimes: permanentlyPermittedTimes,
-                permanentlyForbiddenTimes: permanentlyForbiddenTimes,
-                arbitraryValue: newArbValue
-              });
+              for (let oi = 0; oi < ovs.length; oi++) {
+                const ov = ovs[oi];
+                remH = universalRemoveOverlapFromValuesRemainingOnly(ov, remH);
+                if (inBrokenDownButNotHandled.length > 0) {
+                  inBrokenDownButNotHandled = universalRemoveOverlapFromValuesRemainingOnly(ov, inBrokenDownButNotHandled);
+                }
+                newOverlaps.push({
+                  timelineTime: ov.timelineTime,
+                  tokenId: ov.tokenId,
+                  transferTime: ov.transferTime,
+                  ownershipTime: ov.ownershipTime,
+                  toList: ov.toList,
+                  fromList: ov.fromList,
+                  initiatedByList: ov.initiatedByList,
+                  approvalIdList: ov.approvalIdList,
+                  permanentlyPermittedTimes: permanentlyPermittedTimes,
+                  permanentlyForbiddenTimes: permanentlyForbiddenTimes,
+                  arbitraryValue: mergedArbValue
+                });
+              }
+
+              for (let ri = 0; ri < remH.length; ri++) {
+                nextHandled.push(remH[ri]);
+              }
             }
+
+            for (let bi = 0; bi < inBrokenDownButNotHandled.length; bi++) {
+              nextHandled.push(inBrokenDownButNotHandled[bi]);
+            }
+            for (let oi = 0; oi < newOverlaps.length; oi++) {
+              nextHandled.push(newOverlaps[oi]);
+            }
+            handled = nextHandled;
           }
         }
       }
     }
   }
 
-  const returnArr: UniversalPermissionDetails[] = [];
-
-  for (const handledItem of handled) {
-    let idxToInsert: number = 0;
-
-    while (idxToInsert < returnArr.length && handledItem.tokenId.start > returnArr[idxToInsert].tokenId.start) {
-      idxToInsert++;
-    }
-
-    returnArr.push(null as any);
-    returnArr.copyWithin(idxToInsert + 1, idxToInsert);
-    returnArr[idxToInsert] = handledItem;
-  }
-
-  return returnArr;
+  // Reversing before ES2019+ stable ascending sort preserves the exact tie-breaking order
+  // of the original `handledItem.tokenId.start > returnArr[idx].tokenId.start` insertion sort
+  // (later equal-start items placed before earlier ones) in O(H log H).
+  handled.reverse();
+  handled.sort((a, b) => (a.tokenId.start < b.tokenId.start ? -1 : a.tokenId.start > b.tokenId.start ? 1 : 0));
+  return handled;
 }
 
 /**

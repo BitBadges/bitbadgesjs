@@ -133,8 +133,8 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
    * The result contains all addresses that are in either list.
    */
   static computeUnion(first: iAddressList, second: iAddressList): AddressList {
-    const firstAddrs = new Set(first.addresses);
-    const secondAddrs = new Set(second.addresses);
+    const firstAddrs = first.addresses;
+    const secondAddrs = second.addresses;
 
     let resultAddresses: string[];
     let resultWhitelist: boolean;
@@ -142,22 +142,53 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
     if (first.whitelist && second.whitelist) {
       // Case 1: Whitelist ∪ Whitelist = Whitelist with combined addresses
       resultWhitelist = true;
-      resultAddresses = [...new Set([...first.addresses, ...second.addresses])];
+      if (firstAddrs.length === 0 && secondAddrs.length === 0) {
+        resultAddresses = [];
+      } else if (firstAddrs.length === 0) {
+        resultAddresses = Array.from(new Set(secondAddrs));
+      } else if (secondAddrs.length === 0) {
+        resultAddresses = Array.from(new Set(firstAddrs));
+      } else {
+        const merged = new Set(firstAddrs);
+        for (let i = 0; i < secondAddrs.length; i++) {
+          merged.add(secondAddrs[i]);
+        }
+        resultAddresses = Array.from(merged);
+      }
     } else if (first.whitelist && !second.whitelist) {
       // Case 2: Whitelist ∪ Blacklist = Blacklist with (second - first)
       // Union allows all of first, plus all not in second = all except (second minus first)
       resultWhitelist = false;
-      resultAddresses = second.addresses.filter((addr) => !firstAddrs.has(addr));
+      if (secondAddrs.length === 0) {
+        resultAddresses = [];
+      } else if (firstAddrs.length === 0) {
+        resultAddresses = secondAddrs.slice();
+      } else {
+        const firstSet = new Set(firstAddrs);
+        resultAddresses = secondAddrs.filter((addr) => !firstSet.has(addr));
+      }
     } else if (!first.whitelist && second.whitelist) {
       // Case 3: Blacklist ∪ Whitelist = Blacklist with (first - second)
       // Union allows all of second, plus all not in first = all except (first minus second)
       resultWhitelist = false;
-      resultAddresses = first.addresses.filter((addr) => !secondAddrs.has(addr));
+      if (firstAddrs.length === 0) {
+        resultAddresses = [];
+      } else if (secondAddrs.length === 0) {
+        resultAddresses = firstAddrs.slice();
+      } else {
+        const secondSet = new Set(secondAddrs);
+        resultAddresses = firstAddrs.filter((addr) => !secondSet.has(addr));
+      }
     } else {
       // Case 4: Blacklist ∪ Blacklist = Blacklist with intersection
       // All except first OR all except second = all except (first AND second)
       resultWhitelist = false;
-      resultAddresses = first.addresses.filter((addr) => secondAddrs.has(addr));
+      if (firstAddrs.length === 0 || secondAddrs.length === 0) {
+        resultAddresses = [];
+      } else {
+        const secondSet = new Set(secondAddrs);
+        resultAddresses = firstAddrs.filter((addr) => secondSet.has(addr));
+      }
     }
 
     return new AddressList({
@@ -203,6 +234,59 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
   }
 
   /**
+   * Fast overlap existence check equivalent to `!AddressList.getOverlapDetails(firstList, secondList)[1].isEmpty()`,
+   * avoiding intermediate AddressList/array allocations and short-circuiting on the first match.
+   */
+  static hasOverlap(firstList: iAddressList, secondList: iAddressList): boolean {
+    const firstWhitelist = firstList.whitelist;
+    const secondWhitelist = secondList.whitelist;
+
+    // Two blacklists always overlap over the infinite address universe
+    if (!firstWhitelist && !secondWhitelist) {
+      return true;
+    }
+
+    const firstAddrs = firstList.addresses;
+    const secondAddrs = secondList.addresses;
+
+    if (firstWhitelist && secondWhitelist) {
+      if (firstAddrs.length === 0 || secondAddrs.length === 0) return false;
+      if (firstAddrs.length * secondAddrs.length <= 64) {
+        for (let i = 0; i < firstAddrs.length; i++) {
+          const a = firstAddrs[i];
+          for (let j = 0; j < secondAddrs.length; j++) {
+            if (a === secondAddrs[j]) return true;
+          }
+        }
+        return false;
+      }
+      const [smaller, larger] = firstAddrs.length <= secondAddrs.length ? [firstAddrs, secondAddrs] : [secondAddrs, firstAddrs];
+      const set = new Set(smaller);
+      for (let i = 0; i < larger.length; i++) {
+        if (set.has(larger[i])) return true;
+      }
+      return false;
+    }
+
+    // One whitelist, one blacklist: overlaps iff whitelist contains any address NOT excluded by blacklist
+    const wlAddrs = firstWhitelist ? firstAddrs : secondAddrs;
+    const blAddrs = firstWhitelist ? secondAddrs : firstAddrs;
+    if (wlAddrs.length === 0) return false;
+    if (blAddrs.length === 0) return true;
+    if (blAddrs.length <= 8) {
+      for (let i = 0; i < wlAddrs.length; i++) {
+        if (!blAddrs.includes(wlAddrs[i])) return true;
+      }
+      return false;
+    }
+    const blSet = new Set(blAddrs);
+    for (let i = 0; i < wlAddrs.length; i++) {
+      if (!blSet.has(wlAddrs[i])) return true;
+    }
+    return false;
+  }
+
+  /**
    * Gets the overlap details between two address lists. Returns [inFirstButNotSecond, overlaps, inSecondButNotFirst].
    */
   static getOverlapDetails(firstList: iAddressList, secondList: iAddressList): [AddressList, AddressList, AddressList] {
@@ -221,16 +305,43 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
     const firstWhitelist = firstList.whitelist;
     const secondWhitelist = secondList.whitelist;
 
-    // Fast path when both address lists have no explicit addresses (e.g., All vs All / None)
-    if (firstAddrs.length === 0 && secondAddrs.length === 0) {
+    if (firstList === secondList) {
+      return [makeList([], true), makeList(firstAddrs.slice(), firstWhitelist), makeList([], true)];
+    }
+
+    // Fast path when either or both address lists have no explicit addresses (All / None)
+    if (firstAddrs.length === 0) {
+      if (secondAddrs.length === 0) {
+        if (firstWhitelist && secondWhitelist) {
+          return [makeList([], true), makeList([], true), makeList([], true)];
+        } else if (firstWhitelist && !secondWhitelist) {
+          return [makeList([], true), makeList([], true), makeList([], false)];
+        } else if (!firstWhitelist && secondWhitelist) {
+          return [makeList([], false), makeList([], true), makeList([], true)];
+        } else {
+          return [makeList([], true), makeList([], false), makeList([], true)];
+        }
+      }
       if (firstWhitelist && secondWhitelist) {
-        return [makeList([], true), makeList([], true), makeList([], true)];
+        return [makeList([], true), makeList([], true), makeList(secondAddrs.slice(), true)];
       } else if (firstWhitelist && !secondWhitelist) {
-        return [makeList([], true), makeList([], true), makeList([], false)];
+        return [makeList([], true), makeList([], true), makeList(secondAddrs.slice(), false)];
       } else if (!firstWhitelist && secondWhitelist) {
-        return [makeList([], false), makeList([], true), makeList([], true)];
+        return [makeList(secondAddrs.slice(), false), makeList(secondAddrs.slice(), true), makeList([], true)];
       } else {
-        return [makeList([], true), makeList([], false), makeList([], true)];
+        return [makeList(secondAddrs.slice(), true), makeList(secondAddrs.slice(), false), makeList([], true)];
+      }
+    }
+
+    if (secondAddrs.length === 0) {
+      if (firstWhitelist && secondWhitelist) {
+        return [makeList(firstAddrs.slice(), true), makeList([], true), makeList([], true)];
+      } else if (firstWhitelist && !secondWhitelist) {
+        return [makeList([], true), makeList(firstAddrs.slice(), true), makeList(firstAddrs.slice(), false)];
+      } else if (!firstWhitelist && secondWhitelist) {
+        return [makeList(firstAddrs.slice(), false), makeList([], true), makeList([], true)];
+      } else {
+        return [makeList([], true), makeList(firstAddrs.slice(), false), makeList(firstAddrs.slice(), true)];
       }
     }
 
@@ -375,6 +486,7 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
         for (const address of addressesToCheck) {
           if (address != 'Mint' && !convertToBitBadgesAddress(address)) {
             allAreValid = false;
+            break;
           }
         }
       }
@@ -411,26 +523,29 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
    * @param {AddressList} addressList - The address list to generate the ID for
    */
   static generateReservedListId = (addressList: iAddressList): string => {
-    let listId = '';
+    const normalizeAddress = (x: string): string => {
+      // Preserve exact parity with `isAddressValid(x) ? convertToBitBadgesAddress(x) : x`
+      // without double Bech32/EIP-55 decoding:
+      // - 'Mint': isAddressValid('Mint') is true, convertToBitBadgesAddress('Mint') is ''
+      // - 40-char bare hex starting with 'bb': isAddressValid returns false (dispatches to COSMOS)
+      if (x === 'Mint') return '';
+      if (x.length === 40 && x.startsWith('bb')) return x;
+      const converted = convertToBitBadgesAddress(x);
+      return converted || x;
+    };
 
     // Logic to determine the listId based on the properties of addressList
     if (addressList.whitelist) {
       if (addressList.addresses.length > 0) {
-        const addresses = addressList.addresses.map((x) => (isAddressValid(x) ? convertToBitBadgesAddress(x) : x)).join(':');
-        listId = `${addresses}`;
-      } else {
-        listId = 'None';
+        return addressList.addresses.map(normalizeAddress).join(':');
       }
+      return 'None';
     } else {
       if (addressList.addresses.length > 0) {
-        const addresses = addressList.addresses.map((x) => (isAddressValid(x) ? convertToBitBadgesAddress(x) : x)).join(':');
-        listId = `!(${addresses})`;
-      } else {
-        listId = 'All';
+        return `!(${addressList.addresses.map(normalizeAddress).join(':')})`;
       }
+      return 'All';
     }
-
-    return listId;
   };
 
   toProto(): ProtoAddressList {
@@ -518,6 +633,26 @@ export function convertListIdToBech32(listId: string, prefix: string) {
   }
 
   const addresses = listId.split(':');
+  if (prefix === 'bb') {
+    const bech32Addresses = new Array<string>(addresses.length);
+    for (let i = 0; i < addresses.length; i++) {
+      const addr = addresses[i];
+      if (addr === 'Mint') {
+        bech32Addresses[i] = 'Mint';
+        continue;
+      }
+      if (addr === 'All' || addr === 'Total') {
+        return originalListId;
+      }
+      const converted = convertToBitBadgesAddress(addr);
+      if (!converted) {
+        return originalListId;
+      }
+      bech32Addresses[i] = converted;
+    }
+    return `${startStr}${bech32Addresses.join(':')}${endStr}`;
+  }
+
   const bech32Addresses = addresses.map((address) => convertFunction(address));
   const allAreValid = bech32Addresses.every((address) => isAddressValid(address));
 

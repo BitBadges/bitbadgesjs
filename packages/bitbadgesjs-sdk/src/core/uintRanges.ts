@@ -1,7 +1,7 @@
 import type { JsonValue, JsonReadOptions } from '@bufbuild/protobuf';
 import type { iUintRange } from '@/interfaces/types/core.js';
 import { BaseNumberTypeClass, ConvertOptions, getConverterFunction } from '@/common/base.js';
-import { safeSubtract, safeAddKeepLeft, GO_MAX_UINT_64, safeSubtractKeepLeft, bigIntMin, castNumberType, bigIntMax } from '../common/math.js';
+import { safeSubtract, safeAddKeepLeft, GO_MAX_UINT_64, safeSubtractKeepLeft, castNumberType } from '../common/math.js';
 import type { NumberType } from '../common/string-numbers.js';
 import { Stringify } from '../common/string-numbers.js';
 import * as prototokenization from '@/proto/tokenization/balances_pb.js';
@@ -167,67 +167,48 @@ export class UintRange<T extends NumberType> extends BaseNumberTypeClass<UintRan
       return [remaining, removed];
     }
 
-    const rangeObject = new UintRange({ start: this.start, end: this.end });
-    const idxsToRemove = toCheck;
-    if (BigInt(idxsToRemove.end) < BigInt(rangeObject.start) || BigInt(idxsToRemove.start) > BigInt(rangeObject.end)) {
-      // idxsToRemove doesn't overlap with rangeObject, so nothing is removed
-      return [UintRangeArray.From([rangeObject]), UintRangeArray.From([])];
+    const aStart = BigInt(this.start);
+    const aEnd = BigInt(this.end);
+    const bStart = BigInt(toCheck.start);
+    const bEnd = BigInt(toCheck.end);
+
+    const remaining = new UintRangeArray<T>();
+    const removed = new UintRangeArray<T>();
+
+    if (bEnd < aStart || bStart > aEnd) {
+      // toCheck doesn't overlap with this, so nothing is removed
+      Array.prototype.push.call(remaining, new UintRange<T>({ start: this.start, end: this.end }));
+      return [remaining, removed];
     }
 
-    const newRanges = UintRangeArray.From<T>([]);
-    let removedRanges = UintRangeArray.From<T>([]);
-    if (BigInt(idxsToRemove.start) <= BigInt(rangeObject.start) && BigInt(idxsToRemove.end) >= BigInt(rangeObject.end)) {
-      // idxsToRemove fully contains rangeObject, so nothing is left
-      return [newRanges, UintRangeArray.From([rangeObject])];
+    if (bStart <= aStart && bEnd >= aEnd) {
+      // toCheck fully contains this, so nothing is left
+      Array.prototype.push.call(removed, new UintRange<T>({ start: this.start, end: this.end }));
+      return [remaining, removed];
     }
 
-    if (BigInt(idxsToRemove.start) > BigInt(rangeObject.start)) {
-      // There's a range before idxsToRemove
-      // Underflow is not possible because idxsToRemove.start > rangeObject.start
-      newRanges.push(
-        new UintRange({
-          start: rangeObject.start,
-          end: safeSubtractKeepLeft(idxsToRemove.start, 1n)
-        })
+    if (bStart > aStart && bEnd < aEnd) {
+      // toCheck is strictly inside this: splits into left + right remaining, removed is toCheck
+      Array.prototype.push.call(
+        remaining,
+        new UintRange<T>({ start: this.start, end: safeSubtractKeepLeft(toCheck.start, 1n) }),
+        new UintRange<T>({ start: safeAddKeepLeft(toCheck.end, 1n), end: this.end })
       );
-
-      //get min of idxsToRemove.end and rangeObject.end
-      const minEnd = bigIntMin(BigInt(idxsToRemove.end), BigInt(rangeObject.end));
-
-      removedRanges.push(
-        new UintRange({
-          start: idxsToRemove.start,
-          end: castNumberType(idxsToRemove.end, minEnd)
-        })
-      );
+      Array.prototype.push.call(removed, new UintRange<T>({ start: toCheck.start, end: toCheck.end }));
+      return [remaining, removed];
     }
 
-    if (BigInt(idxsToRemove.end) < BigInt(rangeObject.end)) {
-      // There's a range after idxsToRemove
-      // Overflow is not possible because idxsToRemove.end < rangeObject.end
-      newRanges.push(
-        new UintRange({
-          start: safeAddKeepLeft(idxsToRemove.end, 1n),
-          end: rangeObject.end
-        })
-      );
-
-      const maxStart = bigIntMax(BigInt(idxsToRemove.start), BigInt(rangeObject.start));
-
-      removedRanges.push(
-        new UintRange({
-          start: castNumberType(idxsToRemove.start, maxStart),
-          end: idxsToRemove.end
-        })
-      );
+    if (bStart > aStart) {
+      // Right-side overlap: left portion remains, [bStart, aEnd] is removed
+      Array.prototype.push.call(remaining, new UintRange<T>({ start: this.start, end: safeSubtractKeepLeft(toCheck.start, 1n) }));
+      Array.prototype.push.call(removed, new UintRange<T>({ start: toCheck.start, end: castNumberType(toCheck.end, aEnd) }));
+      return [remaining, removed];
     }
 
-    if (BigInt(idxsToRemove.end) < BigInt(rangeObject.end) && BigInt(idxsToRemove.start) > BigInt(rangeObject.start)) {
-      // idxsToRemove is in the middle of rangeObject
-      removedRanges = UintRangeArray.From([idxsToRemove]);
-    }
-
-    return [newRanges, removedRanges];
+    // Left-side overlap (bEnd < aEnd): right portion remains, [aStart, bEnd] is removed
+    Array.prototype.push.call(remaining, new UintRange<T>({ start: safeAddKeepLeft(toCheck.end, 1n), end: this.end }));
+    Array.prototype.push.call(removed, new UintRange<T>({ start: castNumberType(toCheck.start, aStart), end: toCheck.end }));
+    return [remaining, removed];
   }
 
   /**
@@ -343,8 +324,11 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
    * Checks if the provided id ranges are full (i.e. they cover all possible IDs from 1 to max uint64).
    */
   isFull(): boolean {
+    const len = this.length;
+    if (len === 0) return false;
+    if (len === 1) return this[0].isFull();
     const clone = this.clone().sortAndMerge();
-    return clone.length == 1 && clone[0].isFull();
+    return clone.length === 1 && clone[0].isFull();
   }
 
   /**

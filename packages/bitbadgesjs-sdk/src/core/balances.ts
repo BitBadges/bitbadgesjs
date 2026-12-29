@@ -96,19 +96,173 @@ function rectToBalance<T extends NumberType>(rect: Rect2D, convert: (item: Numbe
   return bal;
 }
 
-function applyBalancesDelta2D<T extends NumberType>(
+interface RangeBigInt {
+  start: bigint;
+  end: bigint;
+}
+
+interface RawBalanceGroupEntry {
+  tokenIds: RangeBigInt[];
+  ownershipTimes: RangeBigInt[];
+}
+
+function encodeRangesBigIntKey(ranges: RangeBigInt[]): string {
+  const len = ranges.length;
+  if (len === 0) return '';
+  let out = `${ranges[0].start}-${ranges[0].end}`;
+  for (let i = 1; i < len; i++) {
+    out += `,${ranges[i].start}-${ranges[i].end}`;
+  }
+  return out;
+}
+
+function encodeUintRangeArrKey<T extends NumberType>(ranges: UintRangeArray<T>): string {
+  const len = ranges.length;
+  if (len === 0) return '';
+  let out = `${BigInt(ranges[0].start)}-${BigInt(ranges[0].end)}`;
+  for (let i = 1; i < len; i++) {
+    out += `,${BigInt(ranges[i].start)}-${BigInt(ranges[i].end)}`;
+  }
+  return out;
+}
+
+function mergeRangesBigInt(ranges: RangeBigInt[]): RangeBigInt[] {
+  const len = ranges.length;
+  if (len <= 1) return ranges;
+  ranges.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.end < b.end ? -1 : a.end > b.end ? 1 : 0));
+  let writeIdx = 0;
+  let cur = ranges[0];
+  for (let i = 1; i < len; i++) {
+    const r = ranges[i];
+    if (r.start <= cur.end + 1n) {
+      if (r.end > cur.end) cur.end = r.end;
+    } else {
+      ranges[writeIdx++] = cur;
+      cur = r;
+    }
+  }
+  ranges[writeIdx++] = cur;
+  ranges.length = writeIdx;
+  return ranges;
+}
+
+/**
+ * Map-grouped two-pass canonical merger for same-amount 2D balance entries.
+ * Replaces O(G^2 * R + G^2 log G) pairwise scanning with O(G * R log R) bucket grouping
+ * with a single sort-and-merge per merged bucket.
+ */
+function mergeSameAmountRawEntries(entries: RawBalanceGroupEntry[], startByTime = false): RawBalanceGroupEntry[] {
+  let current = entries;
+  if (current.length <= 1) return current;
+
+  const mergeByToken = () => {
+    const byToken = new Map<string, RawBalanceGroupEntry[]>();
+    for (let i = 0; i < current.length; i++) {
+      const e = current[i];
+      const key = encodeRangesBigIntKey(e.tokenIds);
+      const bucket = byToken.get(key);
+      if (bucket) bucket.push(e);
+      else byToken.set(key, [e]);
+    }
+    if (byToken.size >= current.length) return false;
+    const next: RawBalanceGroupEntry[] = [];
+    for (const bucket of byToken.values()) {
+      if (bucket.length === 1) {
+        next.push(bucket[0]);
+      } else {
+        const allTimes: RangeBigInt[] = [];
+        for (let i = 0; i < bucket.length; i++) {
+          const ot = bucket[i].ownershipTimes;
+          for (let j = 0; j < ot.length; j++) {
+            allTimes.push({ start: ot[j].start, end: ot[j].end });
+          }
+        }
+        next.push({ tokenIds: bucket[0].tokenIds, ownershipTimes: mergeRangesBigInt(allTimes) });
+      }
+    }
+    current = next;
+    return true;
+  };
+
+  const mergeByTime = () => {
+    const byTime = new Map<string, RawBalanceGroupEntry[]>();
+    for (let i = 0; i < current.length; i++) {
+      const e = current[i];
+      const key = encodeRangesBigIntKey(e.ownershipTimes);
+      const bucket = byTime.get(key);
+      if (bucket) bucket.push(e);
+      else byTime.set(key, [e]);
+    }
+    if (byTime.size >= current.length) return false;
+    const next: RawBalanceGroupEntry[] = [];
+    for (const bucket of byTime.values()) {
+      if (bucket.length === 1) {
+        next.push(bucket[0]);
+      } else {
+        const allTokens: RangeBigInt[] = [];
+        for (let i = 0; i < bucket.length; i++) {
+          const ti = bucket[i].tokenIds;
+          for (let j = 0; j < ti.length; j++) {
+            allTokens.push({ start: ti[j].start, end: ti[j].end });
+          }
+        }
+        next.push({ tokenIds: mergeRangesBigInt(allTokens), ownershipTimes: bucket[0].ownershipTimes });
+      }
+    }
+    current = next;
+    return true;
+  };
+
+  let mergedAny = true;
+  let firstIter = true;
+  while (mergedAny && current.length > 1) {
+    mergedAny = false;
+    if (firstIter && startByTime) {
+      if (mergeByTime()) mergedAny = true;
+      if (current.length > 1 && mergeByToken()) mergedAny = true;
+      firstIter = false;
+    } else {
+      if (mergeByToken()) mergedAny = true;
+      if (current.length > 1 && mergeByTime()) mergedAny = true;
+    }
+  }
+
+  return current;
+}
+
+function rawEntryToBalance<T extends NumberType>(
+  amount: bigint,
+  tokenIds: RangeBigInt[],
+  ownershipTimes: RangeBigInt[],
+  convert: (item: NumberType) => T
+): Balance<T> {
+  const bal = Object.create(Balance.prototype) as Balance<T>;
+  bal.amount = convert(amount);
+  const tArr = new UintRangeArray<T>();
+  for (let i = 0; i < tokenIds.length; i++) {
+    Array.prototype.push.call(tArr, new UintRange<T>({ start: convert(tokenIds[i].start), end: convert(tokenIds[i].end) }));
+  }
+  const oArr = new UintRangeArray<T>();
+  for (let i = 0; i < ownershipTimes.length; i++) {
+    Array.prototype.push.call(oArr, new UintRange<T>({ start: convert(ownershipTimes[i].start), end: convert(ownershipTimes[i].end) }));
+  }
+  bal.tokenIds = tArr;
+  bal.ownershipTimes = oArr;
+  return bal;
+}
+
+/**
+ * Legacy sequential rectangle-splitting fallback used only for rare corner cases:
+ * - explicit zero-amount entries in existingBalances (where untouched zeros are retained)
+ * - negative existing/delta amounts during strict no-underflow subtraction
+ */
+function applyBalancesDelta2DLegacy<T extends NumberType>(
   existingBalances: iBalance<T>[],
   deltaBalances: iBalance<T>[],
   mode: 'add' | 'subtract',
-  allowUnderflow: boolean
+  allowUnderflow: boolean,
+  convert: (item: NumberType) => T
 ): BalanceArray<T> {
-  if (deltaBalances.length === 0) {
-    return BalanceArray.From(existingBalances).clone();
-  }
-
-  let sampleType: string | undefined = existingBalances.length > 0 ? typeof existingBalances[0].amount : undefined;
-  const convert = getConverterFunction(existingBalances.length > 0 ? existingBalances[0].amount : deltaBalances[0].amount);
-
   let rects: Rect2D[] = [];
   for (let bIdx = 0; bIdx < existingBalances.length; bIdx++) {
     const bal = existingBalances[bIdx];
@@ -121,39 +275,15 @@ function applyBalancesDelta2D<T extends NumberType>(
       const tEnd = BigInt(tr.end);
       for (let j = 0; j < oTimes.length; j++) {
         const or = oTimes[j];
-        rects.push({
-          tStart,
-          tEnd,
-          oStart: BigInt(or.start),
-          oEnd: BigInt(or.end),
-          amount: amt
-        });
+        rects.push({ tStart, tEnd, oStart: BigInt(or.start), oEnd: BigInt(or.end), amount: amt });
       }
     }
   }
 
   for (let dIdx = 0; dIdx < deltaBalances.length; dIdx++) {
     const deltaBal = deltaBalances[dIdx];
-    if (deltaBal.tokenIds.length === 0) {
-      throw new Error('invalid idRanges');
-    }
-
-    if (sampleType !== undefined && typeof deltaBal.amount !== sampleType) {
-      throw new Error(mode === 'add' ? 'mismatched types for uint64 addition' : 'mismatched types for uint64 subtraction');
-    }
-    if (sampleType === undefined) {
-      sampleType = typeof deltaBal.amount;
-    }
-
-    if (deltaBal.ownershipTimes.length === 0) {
-      continue;
-    }
-
+    if (deltaBal.ownershipTimes.length === 0) continue;
     const delta = BigInt(deltaBal.amount);
-    if (mode === 'add' && delta < 0n) {
-      throw new Error('Negative inputs are not allowed for uint64 addition');
-    }
-
     const tRanges = normalizeRanges2D(deltaBal.tokenIds);
     const oRanges = normalizeRanges2D(deltaBal.ownershipTimes);
 
@@ -161,14 +291,7 @@ function applyBalancesDelta2D<T extends NumberType>(
       const tr = tRanges[ti];
       for (let oi = 0; oi < oRanges.length; oi++) {
         const or = oRanges[oi];
-        const inc: Rect2D = {
-          tStart: tr.start,
-          tEnd: tr.end,
-          oStart: or.start,
-          oEnd: or.end,
-          amount: delta
-        };
-
+        const inc: Rect2D = { tStart: tr.start, tEnd: tr.end, oStart: or.start, oEnd: or.end, amount: delta };
         let uncovered: Rect2D[] = [inc];
         const nextRects: Rect2D[] = [];
 
@@ -178,7 +301,6 @@ function applyBalancesDelta2D<T extends NumberType>(
             nextRects.push(r);
             continue;
           }
-
           const ov = subtractRect2D(r, inc, nextRects);
           if (ov !== null) {
             const newAmt = mode === 'add' ? r.amount + delta : r.amount - delta;
@@ -189,7 +311,6 @@ function applyBalancesDelta2D<T extends NumberType>(
               ov.amount = newAmt;
               nextRects.push(ov);
             }
-
             if (uncovered.length > 0) {
               const nextUncovered: Rect2D[] = [];
               for (let uIdx = 0; uIdx < uncovered.length; uIdx++) {
@@ -219,42 +340,457 @@ function applyBalancesDelta2D<T extends NumberType>(
     }
   }
 
-  rects.sort((a, b) => (a.amount < b.amount ? -1 : a.amount > b.amount ? 1 : 0));
-
-  // Merge rects with identical amounts sharing tokenIds or ownershipTimes in a single pass
-  const newBalances = new BalanceArray<T>();
-  let groupStart = 0;
-  let groupAmount: bigint | null = null;
-
+  const byAmount = new Map<bigint, RawBalanceGroupEntry[]>();
   for (let i = 0; i < rects.length; i++) {
     const r = rects[i];
-    const currBalance = rectToBalance(r, convert);
+    const entry: RawBalanceGroupEntry = {
+      tokenIds: [{ start: r.tStart, end: r.tEnd }],
+      ownershipTimes: [{ start: r.oStart, end: r.oEnd }]
+    };
+    const group = byAmount.get(r.amount);
+    if (group) group.push(entry);
+    else byAmount.set(r.amount, [entry]);
+  }
 
-    if (groupAmount === null || r.amount !== groupAmount) {
-      groupStart = newBalances.length;
-      groupAmount = r.amount;
-      Array.prototype.push.call(newBalances, currBalance);
-      continue;
+  const amounts = Array.from(byAmount.keys()).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const out = new BalanceArray<T>();
+  for (let ai = 0; ai < amounts.length; ai++) {
+    const amt = amounts[ai];
+    const mergedEntries = mergeSameAmountRawEntries(byAmount.get(amt)!);
+    for (let j = 0; j < mergedEntries.length; j++) {
+      Array.prototype.push.call(out, rawEntryToBalance(amt, mergedEntries[j].tokenIds, mergedEntries[j].ownershipTimes, convert));
     }
+  }
+  return out;
+}
 
-    let merged = false;
-    for (let j = groupStart; j < newBalances.length; j++) {
-      const existingBal = newBalances[j];
-      if (uintRangeArrsEqual(currBalance.tokenIds, existingBal.tokenIds)) {
-        Array.prototype.push.call(existingBal.ownershipTimes, currBalance.ownershipTimes[0]);
-        existingBal.ownershipTimes.sortAndMerge();
-        merged = true;
-        break;
-      } else if (uintRangeArrsEqual(currBalance.ownershipTimes, existingBal.ownershipTimes)) {
-        Array.prototype.push.call(existingBal.tokenIds, currBalance.tokenIds[0]);
-        existingBal.tokenIds.sortAndMerge();
-        merged = true;
-        break;
+/**
+ * Runs a 1D tokenId sweep-line with time diff-array over signed weighted rectangles.
+ * Returns null if `earlyStop` predicate triggers; otherwise returns Map<amount, RawBalanceGroupEntry[]>.
+ */
+function sweepRects2D(
+  rects: Rect2D[],
+  checkUnderflow: boolean
+): Map<bigint, RawBalanceGroupEntry[]> {
+  const byAmount = new Map<bigint, RawBalanceGroupEntry[]>();
+  const numRects = rects.length;
+  if (numRects === 0) return byAmount;
+
+  // Check for the common 1D single-time-window fast path (e.g. FullRanges 1..MAX)
+  const firstOStart = rects[0].oStart;
+  const firstOEnd = rects[0].oEnd;
+  let singleTimeWindow = true;
+  for (let i = 1; i < numRects; i++) {
+    if (rects[i].oStart !== firstOStart || rects[i].oEnd !== firstOEnd) {
+      singleTimeWindow = false;
+      break;
+    }
+  }
+
+  if (singleTimeWindow) {
+    const events: Array<{ x: bigint; w: bigint }> = new Array(numRects * 2);
+    for (let i = 0; i < numRects; i++) {
+      const r = rects[i];
+      events[i * 2] = { x: r.tStart, w: r.amount };
+      events[i * 2 + 1] = { x: r.tEnd + 1n, w: -r.amount };
+    }
+    events.sort((a, b) => (a.x < b.x ? -1 : a.x > b.x ? 1 : 0));
+
+    const tokenRangesByAmount = new Map<bigint, RangeBigInt[]>();
+    let curAmt = 0n;
+    const evLen = events.length;
+    let idx = 0;
+    while (idx < evLen) {
+      const x = events[idx].x;
+      while (idx < evLen && events[idx].x === x) {
+        curAmt += events[idx].w;
+        idx++;
+      }
+      if (idx >= evLen) break;
+      const nextX = events[idx].x;
+      if (x >= nextX) continue;
+      if (checkUnderflow && curAmt < 0n) {
+        throw new Error('Underflow when subtracting uint64s');
+      }
+      if (curAmt !== 0n) {
+        const segEnd = nextX - 1n;
+        let list = tokenRangesByAmount.get(curAmt);
+        if (list) {
+          const last = list[list.length - 1];
+          if (x <= last.end + 1n) {
+            if (segEnd > last.end) last.end = segEnd;
+          } else {
+            list.push({ start: x, end: segEnd });
+          }
+        } else {
+          tokenRangesByAmount.set(curAmt, [{ start: x, end: segEnd }]);
+        }
       }
     }
 
-    if (!merged) {
-      Array.prototype.push.call(newBalances, currBalance);
+    for (const [amt, tokenIds] of tokenRangesByAmount.entries()) {
+      byAmount.set(amt, [{ tokenIds, ownershipTimes: [{ start: firstOStart, end: firstOEnd }] }]);
+    }
+    return byAmount;
+  }
+
+  // General 2D case: coordinate-compress Y endpoints, sweep X-events with Y diff-array
+  const rawYs: bigint[] = new Array(numRects * 2);
+  for (let i = 0; i < numRects; i++) {
+    rawYs[i * 2] = rects[i].oStart;
+    rawYs[i * 2 + 1] = rects[i].oEnd + 1n;
+  }
+  rawYs.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  const ys: bigint[] = [rawYs[0]];
+  for (let i = 1; i < rawYs.length; i++) {
+    if (rawYs[i] !== rawYs[i - 1]) {
+      ys.push(rawYs[i]);
+    }
+  }
+  const U = ys.length;
+  const yToIdx = new Map<bigint, number>();
+  for (let i = 0; i < U; i++) {
+    yToIdx.set(ys[i], i);
+  }
+
+  const events: Array<{ x: bigint; y0: number; y1: number; w: bigint }> = new Array(numRects * 2);
+  for (let i = 0; i < numRects; i++) {
+    const r = rects[i];
+    const y0 = yToIdx.get(r.oStart)!;
+    const y1 = yToIdx.get(r.oEnd + 1n)!;
+    events[i * 2] = { x: r.tStart, y0, y1, w: r.amount };
+    events[i * 2 + 1] = { x: r.tEnd + 1n, y0, y1, w: -r.amount };
+  }
+  events.sort((a, b) => (a.x < b.x ? -1 : a.x > b.x ? 1 : 0));
+
+  const emitSlabEntry = (amt: bigint, xStart: bigint, xEnd: bigint, oStart: bigint, oEnd: bigint, slabEntries: Map<bigint, RangeBigInt[]>) => {
+    let times = slabEntries.get(amt);
+    if (times) {
+      const last = times[times.length - 1];
+      if (oStart <= last.end + 1n) {
+        if (oEnd > last.end) last.end = oEnd;
+      } else {
+        times.push({ start: oStart, end: oEnd });
+      }
+    } else {
+      slabEntries.set(amt, [{ start: oStart, end: oEnd }]);
+    }
+  };
+
+  const evLen = events.length;
+  if (U <= 128) {
+    // Dense Y diff-array fast path (cache-friendly, coalesce adjacent same-amount Y runs before Map lookup)
+    const diff: bigint[] = new Array(U).fill(0n);
+    const slabEntries = new Map<bigint, RangeBigInt[]>();
+    let idx = 0;
+    while (idx < evLen) {
+      const x = events[idx].x;
+      while (idx < evLen && events[idx].x === x) {
+        const ev = events[idx];
+        diff[ev.y0] += ev.w;
+        diff[ev.y1] -= ev.w;
+        idx++;
+      }
+      if (idx >= evLen) break;
+      const nextX = events[idx].x;
+      if (x >= nextX) continue;
+      const xEnd = nextX - 1n;
+
+      slabEntries.clear();
+      let curAmt = 0n;
+      let runAmt = 0n;
+      let runStart = 0n;
+      for (let yi = 0; yi < U - 1; yi++) {
+        curAmt += diff[yi];
+        if (checkUnderflow && curAmt < 0n) {
+          throw new Error('Underflow when subtracting uint64s');
+        }
+        if (curAmt !== runAmt) {
+          if (runAmt !== 0n) {
+            emitSlabEntry(runAmt, x, xEnd, runStart, ys[yi] - 1n, slabEntries);
+          }
+          runAmt = curAmt;
+          runStart = ys[yi];
+        }
+      }
+      if (runAmt !== 0n) {
+        emitSlabEntry(runAmt, x, xEnd, runStart, ys[U - 1] - 1n, slabEntries);
+      }
+
+      for (const [amt, ownershipTimes] of slabEntries.entries()) {
+        const entry: RawBalanceGroupEntry = { tokenIds: [{ start: x, end: xEnd }], ownershipTimes };
+        const group = byAmount.get(amt);
+        if (group) group.push(entry);
+        else byAmount.set(amt, [entry]);
+      }
+    }
+  } else {
+    // Sparse Y diff-map path for very large distinct Y counts
+    const nonZeroY = new Map<number, bigint>();
+    let idx = 0;
+    while (idx < evLen) {
+      const x = events[idx].x;
+      while (idx < evLen && events[idx].x === x) {
+        const ev = events[idx];
+        const v0 = (nonZeroY.get(ev.y0) ?? 0n) + ev.w;
+        if (v0 === 0n) nonZeroY.delete(ev.y0);
+        else nonZeroY.set(ev.y0, v0);
+
+        const v1 = (nonZeroY.get(ev.y1) ?? 0n) - ev.w;
+        if (v1 === 0n) nonZeroY.delete(ev.y1);
+        else nonZeroY.set(ev.y1, v1);
+        idx++;
+      }
+      if (idx >= evLen) break;
+      const nextX = events[idx].x;
+      if (x >= nextX || nonZeroY.size === 0) continue;
+      const xEnd = nextX - 1n;
+
+      const activeYs = Array.from(nonZeroY.keys()).sort((a, b) => a - b);
+      const slabEntries = new Map<bigint, RangeBigInt[]>();
+      let curAmt = 0n;
+      for (let k = 0; k < activeYs.length - 1; k++) {
+        const yi = activeYs[k];
+        curAmt += nonZeroY.get(yi)!;
+        if (checkUnderflow && curAmt < 0n) {
+          throw new Error('Underflow when subtracting uint64s');
+        }
+        if (curAmt !== 0n) {
+          emitSlabEntry(curAmt, x, xEnd, ys[yi], ys[activeYs[k + 1]] - 1n, slabEntries);
+        }
+      }
+
+      for (const [amt, ownershipTimes] of slabEntries.entries()) {
+        const entry: RawBalanceGroupEntry = { tokenIds: [{ start: x, end: xEnd }], ownershipTimes };
+        const group = byAmount.get(amt);
+        if (group) group.push(entry);
+        else byAmount.set(amt, [entry]);
+      }
+    }
+  }
+
+  return byAmount;
+}
+
+/**
+ * Zero-output sweep-line predicate: verifies that every point (tokenId, time) satisfies
+ * `predicate(curAmt)` (e.g. `curAmt === 0n` for equality or `curAmt >= 0n` for threshold).
+ * Returns false immediately upon the first violating slab without allocating Balance objects.
+ */
+function checkSweepInvariant2D(rects: Rect2D[], mode: 'allZero' | 'allNonNegative'): boolean {
+  const numRects = rects.length;
+  if (numRects === 0) return true;
+
+  const firstOStart = rects[0].oStart;
+  const firstOEnd = rects[0].oEnd;
+  let singleTimeWindow = true;
+  for (let i = 1; i < numRects; i++) {
+    if (rects[i].oStart !== firstOStart || rects[i].oEnd !== firstOEnd) {
+      singleTimeWindow = false;
+      break;
+    }
+  }
+
+  if (singleTimeWindow) {
+    const events: Array<{ x: bigint; w: bigint }> = new Array(numRects * 2);
+    for (let i = 0; i < numRects; i++) {
+      const r = rects[i];
+      events[i * 2] = { x: r.tStart, w: r.amount };
+      events[i * 2 + 1] = { x: r.tEnd + 1n, w: -r.amount };
+    }
+    events.sort((a, b) => (a.x < b.x ? -1 : a.x > b.x ? 1 : 0));
+
+    let curAmt = 0n;
+    const evLen = events.length;
+    let idx = 0;
+    while (idx < evLen) {
+      const x = events[idx].x;
+      while (idx < evLen && events[idx].x === x) {
+        curAmt += events[idx].w;
+        idx++;
+      }
+      if (idx >= evLen) break;
+      if (x >= events[idx].x) continue;
+      if (mode === 'allZero' ? curAmt !== 0n : curAmt < 0n) return false;
+    }
+    return true;
+  }
+
+  const rawYs: bigint[] = new Array(numRects * 2);
+  for (let i = 0; i < numRects; i++) {
+    rawYs[i * 2] = rects[i].oStart;
+    rawYs[i * 2 + 1] = rects[i].oEnd + 1n;
+  }
+  rawYs.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  const ys: bigint[] = [rawYs[0]];
+  for (let i = 1; i < rawYs.length; i++) {
+    if (rawYs[i] !== rawYs[i - 1]) ys.push(rawYs[i]);
+  }
+  const U = ys.length;
+  const yToIdx = new Map<bigint, number>();
+  for (let i = 0; i < U; i++) yToIdx.set(ys[i], i);
+
+  const events: Array<{ x: bigint; y0: number; y1: number; w: bigint }> = new Array(numRects * 2);
+  for (let i = 0; i < numRects; i++) {
+    const r = rects[i];
+    events[i * 2] = { x: r.tStart, y0: yToIdx.get(r.oStart)!, y1: yToIdx.get(r.oEnd + 1n)!, w: r.amount };
+    events[i * 2 + 1] = { x: r.tEnd + 1n, y0: yToIdx.get(r.oStart)!, y1: yToIdx.get(r.oEnd + 1n)!, w: -r.amount };
+  }
+  events.sort((a, b) => (a.x < b.x ? -1 : a.x > b.x ? 1 : 0));
+
+  const evLen = events.length;
+  if (U <= 128) {
+    const diff: bigint[] = new Array(U).fill(0n);
+    let idx = 0;
+    while (idx < evLen) {
+      const x = events[idx].x;
+      while (idx < evLen && events[idx].x === x) {
+        const ev = events[idx];
+        diff[ev.y0] += ev.w;
+        diff[ev.y1] -= ev.w;
+        idx++;
+      }
+      if (idx >= evLen) break;
+      if (x >= events[idx].x) continue;
+
+      let curAmt = 0n;
+      for (let yi = 0; yi < U - 1; yi++) {
+        curAmt += diff[yi];
+        if (mode === 'allZero' ? curAmt !== 0n : curAmt < 0n) return false;
+      }
+    }
+    return true;
+  }
+
+  const nonZeroY = new Map<number, bigint>();
+  let idx = 0;
+  while (idx < evLen) {
+    const x = events[idx].x;
+    while (idx < evLen && events[idx].x === x) {
+      const ev = events[idx];
+      const v0 = (nonZeroY.get(ev.y0) ?? 0n) + ev.w;
+      if (v0 === 0n) nonZeroY.delete(ev.y0);
+      else nonZeroY.set(ev.y0, v0);
+
+      const v1 = (nonZeroY.get(ev.y1) ?? 0n) - ev.w;
+      if (v1 === 0n) nonZeroY.delete(ev.y1);
+      else nonZeroY.set(ev.y1, v1);
+      idx++;
+    }
+    if (idx >= evLen) break;
+    if (x >= events[idx].x || nonZeroY.size === 0) continue;
+
+    const activeYs = Array.from(nonZeroY.keys()).sort((a, b) => a - b);
+    let curAmt = 0n;
+    for (let k = 0; k < activeYs.length - 1; k++) {
+      curAmt += nonZeroY.get(activeYs[k])!;
+      if (mode === 'allZero' ? curAmt !== 0n : curAmt < 0n) return false;
+    }
+  }
+  return true;
+}
+
+function applyBalancesDelta2D<T extends NumberType>(
+  existingBalances: iBalance<T>[],
+  deltaBalances: iBalance<T>[],
+  mode: 'add' | 'subtract',
+  allowUnderflow: boolean
+): BalanceArray<T> {
+  if (deltaBalances.length === 0) {
+    return BalanceArray.From(existingBalances);
+  }
+
+  let sampleType: string | undefined = existingBalances.length > 0 ? typeof existingBalances[0].amount : undefined;
+  const convert = getConverterFunction(existingBalances.length > 0 ? existingBalances[0].amount : deltaBalances[0].amount);
+
+  // Validate all deltas in exact order and detect rare legacy corner cases
+  let deltaHasNegative = false;
+  for (let dIdx = 0; dIdx < deltaBalances.length; dIdx++) {
+    const deltaBal = deltaBalances[dIdx];
+    if (deltaBal.tokenIds.length === 0) {
+      throw new Error('invalid idRanges');
+    }
+
+    if (sampleType !== undefined && typeof deltaBal.amount !== sampleType) {
+      throw new Error(mode === 'add' ? 'mismatched types for uint64 addition' : 'mismatched types for uint64 subtraction');
+    }
+    if (sampleType === undefined) {
+      sampleType = typeof deltaBal.amount;
+    }
+
+    if (deltaBal.ownershipTimes.length === 0) {
+      continue;
+    }
+
+    const delta = BigInt(deltaBal.amount);
+    if (mode === 'add' && delta < 0n) {
+      throw new Error('Negative inputs are not allowed for uint64 addition');
+    }
+    if (delta < 0n) {
+      deltaHasNegative = true;
+    }
+  }
+
+  let existingHasZero = false;
+  let existingHasNeg = false;
+  const rects: Rect2D[] = [];
+
+  for (let bIdx = 0; bIdx < existingBalances.length; bIdx++) {
+    const bal = existingBalances[bIdx];
+    const amt = BigInt(bal.amount);
+    if (amt === 0n) existingHasZero = true;
+    else if (amt < 0n) existingHasNeg = true;
+    const tIds = bal.tokenIds;
+    const oTimes = bal.ownershipTimes;
+    for (let i = 0; i < tIds.length; i++) {
+      const tr = tIds[i];
+      const tStart = BigInt(tr.start);
+      const tEnd = BigInt(tr.end);
+      for (let j = 0; j < oTimes.length; j++) {
+        const or = oTimes[j];
+        rects.push({ tStart, tEnd, oStart: BigInt(or.start), oEnd: BigInt(or.end), amount: amt });
+      }
+    }
+  }
+
+  // Rare edge cases (untouched 0n slots in existingBalances, or negative inputs in strict subtract)
+  if (existingHasZero || (mode === 'subtract' && !allowUnderflow && (existingHasNeg || deltaHasNegative))) {
+    return applyBalancesDelta2DLegacy(existingBalances, deltaBalances, mode, allowUnderflow, convert);
+  }
+
+  const sign = mode === 'add' ? 1n : -1n;
+  for (let dIdx = 0; dIdx < deltaBalances.length; dIdx++) {
+    const deltaBal = deltaBalances[dIdx];
+    if (deltaBal.ownershipTimes.length === 0) continue;
+    const w = BigInt(deltaBal.amount) * sign;
+    if (w === 0n) continue;
+
+    const tRanges = normalizeRanges2D(deltaBal.tokenIds);
+    const oRanges = normalizeRanges2D(deltaBal.ownershipTimes);
+    for (let ti = 0; ti < tRanges.length; ti++) {
+      const tr = tRanges[ti];
+      for (let oi = 0; oi < oRanges.length; oi++) {
+        const or = oRanges[oi];
+        rects.push({ tStart: tr.start, tEnd: tr.end, oStart: or.start, oEnd: or.end, amount: w });
+      }
+    }
+  }
+
+  if (rects.length === 0) {
+    return new BalanceArray<T>();
+  }
+
+  const byAmount = sweepRects2D(rects, mode === 'subtract' && !allowUnderflow);
+  const amounts = Array.from(byAmount.keys()).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+  const newBalances = new BalanceArray<T>();
+  for (let ai = 0; ai < amounts.length; ai++) {
+    const amt = amounts[ai];
+    const mergedEntries = mergeSameAmountRawEntries(byAmount.get(amt)!, true);
+    for (let j = 0; j < mergedEntries.length; j++) {
+      Array.prototype.push.call(newBalances, rawEntryToBalance(amt, mergedEntries[j].tokenIds, mergedEntries[j].ownershipTimes, convert));
     }
   }
 
@@ -522,17 +1058,85 @@ export function filterZeroBalances<T extends NumberType>(balances: iBalance<T>[]
  *
  * @category Balances
  */
-export function doBalancesExceedThreshold<T extends NumberType>(balances: iBalance<T>[], thresholdBalances: iBalance<T>[]) {
-  //Check if we exceed the threshold; will underflow if we do exceed it
-  const thresholdCopy = BalanceArray.From(thresholdBalances).clone();
-
-  try {
-    subtractBalances(balances, thresholdCopy, false);
-  } catch (e) {
-    return true;
+function doBalancesExceedThresholdCore<T extends NumberType, U extends NumberType>(
+  balances: iBalance<T>[],
+  thresholdBalances: iBalance<U>[],
+  enforceSameNumberType: boolean
+): boolean {
+  if (balances.length === 0) {
+    return false;
   }
 
-  return false;
+  let sampleType: string | undefined = thresholdBalances.length > 0 ? typeof thresholdBalances[0].amount : undefined;
+  let hasSpecial = false;
+  const rects: Rect2D[] = [];
+
+  for (let i = 0; i < thresholdBalances.length; i++) {
+    const bal = thresholdBalances[i];
+    const amt = BigInt(bal.amount);
+    if (amt <= 0n) hasSpecial = true;
+    const tIds = bal.tokenIds;
+    const oTimes = bal.ownershipTimes;
+    for (let ti = 0; ti < tIds.length; ti++) {
+      const tr = tIds[ti];
+      const tStart = BigInt(tr.start);
+      const tEnd = BigInt(tr.end);
+      for (let oi = 0; oi < oTimes.length; oi++) {
+        const or = oTimes[oi];
+        rects.push({ tStart, tEnd, oStart: BigInt(or.start), oEnd: BigInt(or.end), amount: amt });
+      }
+    }
+  }
+
+  for (let i = 0; i < balances.length; i++) {
+    const bal = balances[i];
+    if (bal.tokenIds.length === 0) {
+      return true; // subtractBalances would throw 'invalid idRanges'
+    }
+    if (enforceSameNumberType) {
+      if (sampleType !== undefined && typeof bal.amount !== sampleType) {
+        return true; // subtractBalances would throw mismatched types
+      }
+      if (sampleType === undefined) sampleType = typeof bal.amount;
+    }
+    if (bal.ownershipTimes.length === 0) continue;
+    const amt = BigInt(bal.amount);
+    if (amt < 0n) {
+      hasSpecial = true;
+      break;
+    }
+    if (amt === 0n) continue;
+    const tRanges = normalizeRanges2D(bal.tokenIds);
+    const oRanges = normalizeRanges2D(bal.ownershipTimes);
+    for (let ti = 0; ti < tRanges.length; ti++) {
+      const tr = tRanges[ti];
+      for (let oi = 0; oi < oRanges.length; oi++) {
+        const or = oRanges[oi];
+        rects.push({ tStart: tr.start, tEnd: tr.end, oStart: or.start, oEnd: or.end, amount: -amt });
+      }
+    }
+  }
+
+  if (hasSpecial) {
+    try {
+      subtractBalances(
+        enforceSameNumberType ? balances : (balances.map((b) => new Balance(b).convert(BigIntify)) as unknown as iBalance<T>[]),
+        enforceSameNumberType
+          ? (thresholdBalances as unknown as iBalance<T>[])
+          : (thresholdBalances.map((b) => new Balance(b).convert(BigIntify)) as unknown as iBalance<T>[]),
+        false
+      );
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
+  return !checkSweepInvariant2D(rects, 'allNonNegative');
+}
+
+export function doBalancesExceedThreshold<T extends NumberType>(balances: iBalance<T>[], thresholdBalances: iBalance<T>[]) {
+  return doBalancesExceedThresholdCore(balances, thresholdBalances, true);
 }
 
 /**
@@ -571,29 +1175,77 @@ export function addBalancesAndCheckIfExceedsThreshold<T extends NumberType>(
  *
  * @category Balances
  */
+function areBalancesEqualCore<T extends NumberType, U extends NumberType>(
+  expected: iBalance<T>[],
+  actual: iBalance<U>[],
+  checkZeroBalances: boolean,
+  enforceSameNumberType: boolean
+): boolean {
+  const collectSide = (
+    input: iBalance<any>[],
+    sign: 1n | -1n,
+    outRects: Rect2D[]
+  ): { hasNonZero: boolean; sampleType: string | undefined } => {
+    let sampleType: string | undefined = undefined;
+    let hasNonZero = false;
+    for (let i = 0; i < input.length; i++) {
+      const bal = input[i];
+      if (!bal || typeof bal !== 'object') continue;
+      const amt = BigInt(bal.amount);
+      const tLen = bal.tokenIds?.length ?? 0;
+      const oLen = bal.ownershipTimes?.length ?? 0;
+
+      if (!checkZeroBalances) {
+        // Matches filterZeroBalances: drops amount <= 0 or empty tokenIds/ownershipTimes
+        if (amt <= 0n || tLen === 0 || oLen === 0) continue;
+      }
+
+      if (tLen === 0) {
+        throw new Error('invalid idRanges');
+      }
+      if (enforceSameNumberType) {
+        if (sampleType !== undefined && typeof bal.amount !== sampleType) {
+          throw new Error('mismatched types for uint64 addition');
+        }
+        if (sampleType === undefined) sampleType = typeof bal.amount;
+      }
+      if (oLen === 0) continue;
+      if (amt < 0n) {
+        throw new Error('Negative inputs are not allowed for uint64 addition');
+      }
+      if (amt === 0n) continue;
+
+      hasNonZero = true;
+      const tRanges = normalizeRanges2D(bal.tokenIds);
+      const oRanges = normalizeRanges2D(bal.ownershipTimes);
+      const w = amt * sign;
+      for (let ti = 0; ti < tRanges.length; ti++) {
+        const tr = tRanges[ti];
+        for (let oi = 0; oi < oRanges.length; oi++) {
+          const or = oRanges[oi];
+          outRects.push({ tStart: tr.start, tEnd: tr.end, oStart: or.start, oEnd: or.end, amount: w });
+        }
+      }
+    }
+    return { hasNonZero, sampleType };
+  };
+
+  const rects: Rect2D[] = [];
+  const expInfo = collectSide(expected, -1n, rects);
+  const actInfo = collectSide(actual, 1n, rects);
+
+  if (!expInfo.hasNonZero && !actInfo.hasNonZero) return true;
+  if (!expInfo.hasNonZero || !actInfo.hasNonZero) return false;
+  if (enforceSameNumberType && expInfo.sampleType !== actInfo.sampleType) {
+    // Matches `try { subtractBalances(expected, actual, false) } catch { return false }`
+    return false;
+  }
+
+  return checkSweepInvariant2D(rects, 'allZero');
+}
+
 export function areBalancesEqual<T extends NumberType>(expected: iBalance<T>[], actual: iBalance<T>[], checkZeroBalances: boolean) {
-  expected = BalanceArray.From(expected).clone();
-  actual = BalanceArray.From(actual).clone();
-
-  if (!checkZeroBalances) {
-    expected = filterZeroBalances(expected);
-    actual = filterZeroBalances(actual);
-  }
-
-  expected = handleDuplicateTokenIdsInBalances(expected);
-  actual = handleDuplicateTokenIdsInBalances(actual);
-
-  try {
-    actual = subtractBalances(expected, actual, false);
-  } catch (e) {
-    return false;
-  }
-
-  if (actual.length !== 0) {
-    return false;
-  }
-
-  return true;
+  return areBalancesEqualCore(expected, actual, checkZeroBalances, true);
 }
 
 /**
@@ -892,47 +1544,92 @@ export function sortBalancesByAmount<T extends NumberType>(balances: iBalance<T>
  * @category Balances
  */
 export function cleanBalances<T extends NumberType>(balancesArr: iBalance<T>[]) {
-  let balances = BalanceArray.From(balancesArr);
-  for (let i = 0; i < balances.length; i++) {
-    balances[i].tokenIds.sortAndMerge();
-    balances[i].ownershipTimes.sortAndMerge();
+  const balances = BalanceArray.From(balancesArr);
+  const len = balances.length;
+  if (len === 0) return balances;
+
+  const byAmount = new Map<bigint, Balance<T>[]>();
+  for (let i = 0; i < len; i++) {
+    const b = balances[i];
+    b.tokenIds.sortAndMerge();
+    b.ownershipTimes.sortAndMerge();
+    const amt = BigInt(b.amount);
+    const group = byAmount.get(amt);
+    if (group) group.push(b);
+    else byAmount.set(amt, [b]);
   }
-  balances = sortBalancesByAmount(balances);
 
-  // Merge cross-balances with equal amounts (contiguous after sorting by amount)
-  const newBalances: BalanceArray<T> = new BalanceArray<T>();
-  let groupStart = 0;
-  let groupAmount: bigint | null = null;
+  const sortedAmounts = Array.from(byAmount.keys()).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const newBalances = new BalanceArray<T>();
 
-  for (let i = 0; i < balances.length; i++) {
-    const currBalance = balances[i];
-    const currAmount = BigInt(currBalance.amount);
+  for (let ai = 0; ai < sortedAmounts.length; ai++) {
+    let group = byAmount.get(sortedAmounts[ai])!;
+    let mergedAny = true;
 
-    if (groupAmount === null || currAmount !== groupAmount) {
-      groupStart = newBalances.length;
-      groupAmount = currAmount;
-      Array.prototype.push.call(newBalances, currBalance);
-      continue;
-    }
+    while (mergedAny && group.length > 1) {
+      mergedAny = false;
 
-    let merged = false;
-    for (let j = groupStart; j < newBalances.length; j++) {
-      const newBalance = newBalances[j];
-      if (uintRangeArrsEqual(currBalance.tokenIds, newBalance.tokenIds)) {
-        newBalance.ownershipTimes.push(...currBalance.ownershipTimes);
-        newBalance.ownershipTimes.sortAndMerge();
-        merged = true;
-        break;
-      } else if (uintRangeArrsEqual(currBalance.ownershipTimes, newBalance.ownershipTimes)) {
-        newBalance.tokenIds.push(...currBalance.tokenIds);
-        newBalance.tokenIds.sortAndMerge();
-        merged = true;
-        break;
+      // Pass 1: group by canonical tokenIds key -> single sortAndMerge per bucket
+      const byToken = new Map<string, Balance<T>[]>();
+      for (let i = 0; i < group.length; i++) {
+        const b = group[i];
+        const key = encodeUintRangeArrKey(b.tokenIds);
+        const bucket = byToken.get(key);
+        if (bucket) bucket.push(b);
+        else byToken.set(key, [b]);
+      }
+      if (byToken.size < group.length) {
+        mergedAny = true;
+        const next: Balance<T>[] = [];
+        for (const bucket of byToken.values()) {
+          const base = bucket[0];
+          if (bucket.length > 1) {
+            for (let k = 1; k < bucket.length; k++) {
+              const ot = bucket[k].ownershipTimes;
+              for (let r = 0; r < ot.length; r++) {
+                Array.prototype.push.call(base.ownershipTimes, ot[r]);
+              }
+            }
+            base.ownershipTimes.sortAndMerge();
+          }
+          next.push(base);
+        }
+        group = next;
+      }
+
+      if (group.length <= 1) break;
+
+      // Pass 2: group by canonical ownershipTimes key -> single sortAndMerge per bucket
+      const byTime = new Map<string, Balance<T>[]>();
+      for (let i = 0; i < group.length; i++) {
+        const b = group[i];
+        const key = encodeUintRangeArrKey(b.ownershipTimes);
+        const bucket = byTime.get(key);
+        if (bucket) bucket.push(b);
+        else byTime.set(key, [b]);
+      }
+      if (byTime.size < group.length) {
+        mergedAny = true;
+        const next: Balance<T>[] = [];
+        for (const bucket of byTime.values()) {
+          const base = bucket[0];
+          if (bucket.length > 1) {
+            for (let k = 1; k < bucket.length; k++) {
+              const ti = bucket[k].tokenIds;
+              for (let r = 0; r < ti.length; r++) {
+                Array.prototype.push.call(base.tokenIds, ti[r]);
+              }
+            }
+            base.tokenIds.sortAndMerge();
+          }
+          next.push(base);
+        }
+        group = next;
       }
     }
 
-    if (!merged) {
-      Array.prototype.push.call(newBalances, currBalance);
+    for (let i = 0; i < group.length; i++) {
+      Array.prototype.push.call(newBalances, group[i]);
     }
   }
 
@@ -1064,11 +1761,7 @@ export function uintRangeArrsEqual<T extends NumberType>(arr1: UintRangeArray<T>
  * @category Balances
  */
 export function sortAndMergeBalances<T extends NumberType>(balances: iBalance<T>[]) {
-  balances = handleDuplicateTokenIdsInBalances(balances);
-  balances = cleanBalances(balances);
-  balances = sortBalancesByAmount(balances);
-
-  return balances;
+  return applyBalancesDelta2D<T>([], balances, 'add', false);
 }
 
 /**
@@ -1079,9 +1772,7 @@ export function sortAndMergeBalances<T extends NumberType>(balances: iBalance<T>
  * @category Balances
  */
 export function handleDuplicateTokenIdsInBalances<T extends NumberType>(balances: iBalance<T>[]) {
-  let newBalances: BalanceArray<T> = BalanceArray.From([]);
-  newBalances.addBalances(balances);
-  return newBalances;
+  return applyBalancesDelta2D<T>([], balances, 'add', false);
 }
 
 interface BalanceFunctions<T extends NumberType> {
@@ -1130,14 +1821,14 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
     if (arr === null || arr === undefined) return out;
     if (!Array.isArray(arr)) {
       if (typeof arr === 'object') {
-        Array.prototype.push.call(out, new Balance(arr));
+        Array.prototype.push.call(out, arr instanceof Balance ? arr.clone() : new Balance(arr));
       }
       return out;
     }
     for (let i = 0; i < arr.length; i++) {
       const item = arr[i];
       if (item !== null && item !== undefined && typeof item === 'object') {
-        Array.prototype.push.call(out, new Balance(item));
+        Array.prototype.push.call(out, item instanceof Balance ? item.clone() : new Balance(item));
       }
     }
     return out;
@@ -1230,22 +1921,14 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
    * Checks if the current balances are a subset of the threshold balances (i.e. doesn't exceed the threshold).
    */
   subsetOf(threshold: iBalance<T>[] | BalanceArray<T>) {
-    const res = doBalancesExceedThreshold(
-      this.map((x) => x.convert(BigIntify)),
-      BalanceArray.From(threshold).map((x) => x.convert(BigIntify))
-    );
-    return !res;
+    return !doBalancesExceedThresholdCore(this, threshold, false);
   }
 
   /**
    * {@inheritDoc areBalancesEqual}
    */
   equalBalances(other: iBalance<T>[] | BalanceArray<T>, checkZeroBalances = false) {
-    return areBalancesEqual(
-      this.map((x) => x.convert(BigIntify)),
-      BalanceArray.From(other).map((x) => x.convert(BigIntify)),
-      checkZeroBalances
-    );
+    return areBalancesEqualCore(this, other, checkZeroBalances, false);
   }
 
   /**

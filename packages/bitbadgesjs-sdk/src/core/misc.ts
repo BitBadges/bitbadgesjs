@@ -127,11 +127,121 @@ export class TokenMetadata<T extends NumberType> extends BaseNumberTypeClass<Tok
    */
   static getFirstMatches<T extends NumberType>(tokenMetadata: TokenMetadata<T>[]): TokenMetadata<T>[] {
     const metadataArr = tokenMetadata.map((b) => b.clone());
-    for (let i = 0; i < metadataArr.length; i++) {
-      const metadata = metadataArr[i];
-      for (let j = i + 1; j < metadataArr.length; j++) {
-        const otherMetadata = metadataArr[j];
-        otherMetadata.tokenIds.remove(metadata.tokenIds);
+    if (metadataArr.length <= 1) return metadataArr;
+
+    const normalize = (ranges: UintRangeArray<T>): Array<{ start: bigint; end: bigint }> => {
+      const len = ranges.length;
+      if (len === 0) return [];
+      const raw: Array<{ start: bigint; end: bigint }> = new Array(len);
+      let sorted = true;
+      let prevStart = 0n;
+      for (let i = 0; i < len; i++) {
+        const s = BigInt(ranges[i].start);
+        const e = BigInt(ranges[i].end);
+        if (i > 0 && s < prevStart) sorted = false;
+        prevStart = s;
+        raw[i] = { start: s, end: e };
+      }
+      if (len === 1) return raw;
+      if (!sorted) {
+        raw.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.end < b.end ? -1 : a.end > b.end ? 1 : 0));
+      }
+      let writeIdx = 0;
+      let cur = raw[0];
+      for (let i = 1; i < len; i++) {
+        const r = raw[i];
+        if (r.start <= cur.end + 1n) {
+          if (r.end > cur.end) cur.end = r.end;
+        } else {
+          raw[writeIdx++] = cur;
+          cur = r;
+        }
+      }
+      raw[writeIdx++] = cur;
+      raw.length = writeIdx;
+      return raw;
+    };
+
+    // Maintain sorted, disjoint, non-adjacent `seen` intervals.
+    const seen: Array<{ start: bigint; end: bigint }> = normalize(metadataArr[0].tokenIds);
+
+    // Binary search for first index in `seen` with seen[idx].end >= target
+    const lowerBoundEnd = (target: bigint): number => {
+      let lo = 0;
+      let hi = seen.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (seen[mid].end < target) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+
+    // Insert a range guaranteed disjoint from `seen`, merging with adjacent neighbors
+    const insertDisjointIntoSeen = (start: bigint, end: bigint) => {
+      let lo = 0;
+      let hi = seen.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (seen[mid].start < start) lo = mid + 1;
+        else hi = mid;
+      }
+      const mergeLeft = lo > 0 && seen[lo - 1].end + 1n === start;
+      const mergeRight = lo < seen.length && end + 1n === seen[lo].start;
+      if (mergeLeft && mergeRight) {
+        seen[lo - 1].end = seen[lo].end;
+        seen.splice(lo, 1);
+      } else if (mergeLeft) {
+        seen[lo - 1].end = end;
+      } else if (mergeRight) {
+        seen[lo].start = start;
+      } else {
+        seen.splice(lo, 0, { start, end });
+      }
+    };
+
+    for (let i = 1; i < metadataArr.length; i++) {
+      const otherMetadata = metadataArr[i];
+      const origRanges = otherMetadata.tokenIds;
+      if (origRanges.length === 0) continue;
+
+      const sample = origRanges[0].start;
+      const convert: (v: bigint) => T =
+        typeof sample === 'bigint'
+          ? (v) => v as unknown as T
+          : typeof sample === 'string'
+            ? (v) => v.toString() as unknown as T
+            : (v) => Number(v) as unknown as T;
+
+      const normalized = normalize(origRanges);
+      const remaining: Array<{ start: bigint; end: bigint }> = [];
+
+      for (let k = 0; k < normalized.length; k++) {
+        let curStart = normalized[k].start;
+        const curEnd = normalized[k].end;
+        let idx = lowerBoundEnd(curStart);
+        while (idx < seen.length && seen[idx].start <= curEnd) {
+          const s = seen[idx];
+          if (curStart < s.start) {
+            remaining.push({ start: curStart, end: s.start - 1n });
+          }
+          if (s.end >= curEnd) {
+            curStart = curEnd + 1n;
+            break;
+          }
+          curStart = s.end + 1n;
+          idx++;
+        }
+        if (curStart <= curEnd) {
+          remaining.push({ start: curStart, end: curEnd });
+        }
+      }
+
+      origRanges.length = 0;
+      for (let r = 0; r < remaining.length; r++) {
+        const rem = remaining[r];
+        Array.prototype.push.call(origRanges, new UintRange<T>({ start: convert(rem.start), end: convert(rem.end) }));
+        insertDisjointIntoSeen(rem.start, rem.end);
       }
     }
 
