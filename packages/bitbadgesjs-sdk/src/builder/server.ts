@@ -21,7 +21,8 @@ import {
   GetPromptRequestSchema
 } from '@modelcontextprotocol/sdk/types.js';
 
-import { toolRegistry, listTools, callTool, isToolRemoteSafe } from './tools/registry.js';
+import { toolRegistry, listTools, callTool, isToolRemoteSafe, parseToolsetsEnv } from './tools/registry.js';
+import { preloadStandardActionSurfaces } from './tools/standardActions.js';
 import { listResources, readResourceAsync } from './resources/registry.js';
 
 /**
@@ -320,6 +321,12 @@ export function createServer(options: CreateServerOptions = {}): Server {
 
   // ListTools — dump registered tools in registry order (honoring BITBADGES_MCP_TOOLSETS + remoteSafe + MCP annotations).
   server.setRequestHandler(ListToolsRequestSchema, async () => {
+    if (mode === 'local') {
+      const active = parseToolsetsEnv(options.toolsets !== undefined ? options.toolsets : process.env.BITBADGES_MCP_TOOLSETS);
+      if (!active || active.has('standards')) {
+        await preloadStandardActionSurfaces();
+      }
+    }
     const tools = listTools(options.toolsets, { remoteOnly: mode === 'remote' }).map((t) => ({
       ...t,
       annotations: inferToolAnnotations(t.name)

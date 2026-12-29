@@ -95,6 +95,8 @@ import { standardBuilderTools } from './builders/buildStandard.js';
 import {
   createStandardActionTools,
   executeInstalledCli,
+  getStandardActionSurfaceForTool,
+  preloadStandardActionSurfaces,
   STANDARD_ACTION_TOOL_NAMES,
   STANDARD_ACTION_TOOL_NAME_SET
 } from './standardActions.js';
@@ -282,7 +284,10 @@ const preStandardToolEntries: Record<string, ToolEntry> = {
     { name: 'environment_diagnostics', description: 'Inspect local lifecycle runner availability and configured service readiness without returning credentials or making network calls.', inputSchema: { type: 'object', properties: {} } },
     async (args) => {
       z.object({}).strict().parse(args);
-      const { lifecycleDiagnostics } = await import('../lifecycle.js');
+      const [{ lifecycleDiagnostics }] = await Promise.all([
+        import('../lifecycle.js'),
+        preloadStandardActionSurfaces()
+      ]);
       return {
         version: 1,
         catalogHash: getCapabilityCatalog().catalogHash,
@@ -322,7 +327,12 @@ const postStandardToolEntries: Record<string, ToolEntry> = {
       description: 'Discover installed standard lifecycle support and limitations. Supply id for builders, actions, required inputs, and unsupported operations. Equivalent to bb dev standards [id]. Offline; does not evaluate live eligibility.',
       inputSchema: { type: 'object', additionalProperties: false, properties: { id: { type: 'string' } } }
     },
-    (args) => getStandardCatalog(args.id)
+    async (args) => {
+      if (args?.id !== undefined) {
+        await preloadStandardActionSurfaces();
+      }
+      return getStandardCatalog(args.id);
+    }
   ),
   get_capabilities: entry(
     {
@@ -330,7 +340,10 @@ const postStandardToolEntries: Record<string, ToolEntry> = {
       description: 'Discover installed CLI/MCP operations without fetching full schemas. Supply id for one operation schema. Equivalent to bb dev capabilities [id].',
       inputSchema: { type: 'object', additionalProperties: false, properties: { id: { type: 'string' } } }
     },
-    (args) => getCapabilityCatalog(args.id)
+    async (args) => {
+      await preloadStandardActionSurfaces();
+      return getCapabilityCatalog(args.id);
+    }
   ),
   list_skills: entry(
     {
@@ -978,6 +991,12 @@ function formatToolError(err: unknown): string {
  * Invoke a tool by name. Never throws — errors are captured into the result.
  */
 export async function callTool(name: string, args: any): Promise<CallToolResult> {
+  if (STANDARD_ACTION_TOOL_NAME_SET.has(name)) {
+    const surface = getStandardActionSurfaceForTool(name);
+    if (surface) {
+      await preloadStandardActionSurfaces([surface]);
+    }
+  }
   const tool = Object.prototype.hasOwnProperty.call(toolRegistry, name) ? toolRegistry[name] : undefined;
   if (!tool) {
     return { text: `Unknown tool: ${name}`, result: null, isError: true, error: toolFailure(null, 'unknown_tool') };

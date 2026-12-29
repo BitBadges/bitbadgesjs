@@ -1060,7 +1060,10 @@ function parseListIdInversion(id: string): { inverted: boolean; inner: string } 
 }
 
 function isValidReservedOrChainAddress(part: string): boolean {
-  return part === 'Mint' || isAddressValid(part);
+  // Match on-chain `ValidateAddress(part, true)` in bitbadgeschain/x/tokenization/types:
+  // only `"Mint"` and canonical `bb1...` account addresses resolve statically; `0x...`
+  // and `bbvaloper1...` are treated as unresolved custom list IDs.
+  return part === 'Mint' || (part.startsWith('bb1') && isAddressValid(part));
 }
 
 function resolveStaticAddressList(id: string): { whitelist: boolean; addresses: string[]; known: boolean } {

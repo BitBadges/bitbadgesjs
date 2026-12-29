@@ -9,6 +9,8 @@ interface StandardSurfaceSpec {
   actions: readonly string[];
   modulePath: string;
   exportName: string;
+  /** Static-literal dynamic import so bundlers (Next.js/webpack/esbuild/Vercel) can statically trace all 14 CLI commands. */
+  load: () => Promise<Command>;
 }
 
 const SURFACE_SPECS: readonly StandardSurfaceSpec[] = [
@@ -16,85 +18,99 @@ const SURFACE_SPECS: readonly StandardSurfaceSpec[] = [
     parentName: 'pay-requests',
     actions: ['list', 'show', 'status', 'pay', 'deny'],
     modulePath: '../../cli/commands/pay-requests.js',
-    exportName: 'payRequestsCommand'
+    exportName: 'payRequestsCommand',
+    load: async () => (await import('../../cli/commands/pay-requests.js')).payRequestsCommand
   },
   {
     parentName: 'subscriptions',
     actions: ['list', 'status', 'claim', 'enable-renewal', 'cancel', 'subscribe', 'charge-due'],
     modulePath: '../../cli/commands/subscriptions.js',
-    exportName: 'subscriptionsCommand'
+    exportName: 'subscriptionsCommand',
+    load: async () => (await import('../../cli/commands/subscriptions.js')).subscriptionsCommand
   },
   {
     parentName: 'standards',
     actions: ['inspect'],
     modulePath: '../../cli/commands/standards.js',
-    exportName: 'standardsCommand'
+    exportName: 'standardsCommand',
+    load: async () => (await import('../../cli/commands/standards.js')).standardsCommand
   },
   {
     parentName: 'smart-tokens',
     actions: ['list', 'show', 'status', 'deposit', 'withdraw'],
     modulePath: '../../cli/commands/smart-tokens.js',
-    exportName: 'smartTokensCommand'
+    exportName: 'smartTokensCommand',
+    load: async () => (await import('../../cli/commands/smart-tokens.js')).smartTokensCommand
   },
   {
     parentName: 'vault',
     actions: ['list', 'show', 'status', 'deposit', 'withdraw', 'emergency-migrate'],
     modulePath: '../../cli/commands/vault.js',
-    exportName: 'vaultCommand'
+    exportName: 'vaultCommand',
+    load: async () => (await import('../../cli/commands/vault.js')).vaultCommand
   },
   {
     parentName: 'ibc-token',
     actions: ['show', 'status', 'wrap', 'unwrap'],
     modulePath: '../../cli/commands/ibc-token.js',
-    exportName: 'ibcTokenCommand'
+    exportName: 'ibcTokenCommand',
+    load: async () => (await import('../../cli/commands/ibc-token.js')).ibcTokenCommand
   },
   {
     parentName: 'issuer-controlled',
     actions: ['show', 'status', 'mint', 'transfer', 'revoke', 'freeze'],
     modulePath: '../../cli/commands/issuer-controlled.js',
-    exportName: 'issuerControlledCommand'
+    exportName: 'issuerControlledCommand',
+    load: async () => (await import('../../cli/commands/issuer-controlled.js')).issuerControlledCommand
   },
   {
     parentName: 'spendable-credits',
     actions: ['show', 'quote', 'purchase', 'consume'],
     modulePath: '../../cli/commands/spendable-credits.js',
-    exportName: 'spendableCreditsCommand'
+    exportName: 'spendableCreditsCommand',
+    load: async () => (await import('../../cli/commands/spendable-credits.js')).spendableCreditsCommand
   },
   {
     parentName: 'credit-tokens',
     actions: ['list', 'show', 'quote', 'purchase'],
     modulePath: '../../cli/commands/credit-tokens.js',
-    exportName: 'creditTokensCommand'
+    exportName: 'creditTokensCommand',
+    load: async () => (await import('../../cli/commands/credit-tokens.js')).creditTokensCommand
   },
   {
     parentName: 'products',
     actions: ['list', 'show', 'purchase'],
     modulePath: '../../cli/commands/products.js',
-    exportName: 'productsCommand'
+    exportName: 'productsCommand',
+    load: async () => (await import('../../cli/commands/products.js')).productsCommand
   },
   {
     parentName: 'auctions',
     actions: ['list', 'show', 'status', 'place-bid', 'cancel-bid', 'accept-bid'],
     modulePath: '../../cli/commands/auctions.js',
-    exportName: 'auctionsCommand'
+    exportName: 'auctionsCommand',
+    load: async () => (await import('../../cli/commands/auctions.js')).auctionsCommand
   },
   {
     parentName: 'crowdfunds',
     actions: ['list', 'show', 'status', 'contribute', 'withdraw', 'refund'],
     modulePath: '../../cli/commands/crowdfunds.js',
-    exportName: 'crowdfundsCommand'
+    exportName: 'crowdfundsCommand',
+    load: async () => (await import('../../cli/commands/crowdfunds.js')).crowdfundsCommand
   },
   {
     parentName: 'bounties',
     actions: ['list', 'show', 'status', 'accept', 'deny', 'claim-refund'],
     modulePath: '../../cli/commands/bounties.js',
-    exportName: 'bountiesCommand'
+    exportName: 'bountiesCommand',
+    load: async () => (await import('../../cli/commands/bounties.js')).bountiesCommand
   },
   {
     parentName: 'prediction-markets',
     actions: ['list', 'show', 'status', 'quote', 'buy-yes', 'buy-no', 'sell-yes', 'sell-no', 'cancel', 'deposit', 'redeem', 'resolve'],
     modulePath: '../../cli/commands/prediction-markets.js',
-    exportName: 'predictionMarketsCommand'
+    exportName: 'predictionMarketsCommand',
+    load: async () => (await import('../../cli/commands/prediction-markets.js')).predictionMarketsCommand
   }
 ];
 
@@ -202,9 +218,47 @@ export interface StandardActionToolEntry {
 
 const commandCache = new Map<string, Command>();
 
+const specByParentName = new Map<string, StandardSurfaceSpec>(
+  SURFACE_SPECS.map((spec) => [spec.parentName, spec])
+);
+
+/** Return the CLI surface `parentName` (e.g. `'vault'`) that owns `toolName`, if any. */
+export function getStandardActionSurfaceForTool(toolName: string): string | undefined {
+  return toolNameToSurface.get(toolName)?.parentName;
+}
+
+/** True when `parentName`'s CLI Command tree has already been loaded into `commandCache`. */
+export function isStandardActionSurfaceLoaded(parentName: string): boolean {
+  const spec = specByParentName.get(parentName);
+  return spec ? commandCache.has(spec.modulePath) : false;
+}
+
+/**
+ * Asynchronously preload one or all 14 standard CLI command trees using
+ * static-literal `import(...)` loaders so bundled runtimes (Next.js, webpack,
+ * esbuild, Vercel) populate `commandCache` without relying on dynamic
+ * `loadSyncModule` resolution.
+ */
+export async function preloadStandardActionSurfaces(parentNames?: readonly string[]): Promise<void> {
+  const targets =
+    parentNames && parentNames.length > 0
+      ? parentNames.map((name) => specByParentName.get(name)).filter((s): s is StandardSurfaceSpec => Boolean(s))
+      : SURFACE_SPECS;
+
+  await Promise.all(
+    targets.map(async (spec) => {
+      if (commandCache.has(spec.modulePath)) return;
+      const cmd = await spec.load();
+      if (!cmd) throw new Error(`Missing exported CLI command "${spec.exportName}" in ${spec.modulePath}`);
+      commandCache.set(spec.modulePath, cmd);
+    })
+  );
+}
+
 function loadSurfaceCommand(spec: StandardSurfaceSpec): Command {
   const cached = commandCache.get(spec.modulePath);
   if (cached) return cached;
+  // Unbundled sync fallback for direct synchronous `toolRegistry[name]` access.
   const cjsReq = typeof module !== 'undefined' && typeof module.require === 'function' ? module.require.bind(module) : undefined;
   const dirHint = typeof __dirname === 'string' ? __dirname : undefined;
   const mod = loadSyncModule<Record<string, Command>>('builder/tools/standardActions', spec.modulePath, cjsReq, dirHint);

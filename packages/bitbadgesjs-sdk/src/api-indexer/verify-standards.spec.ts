@@ -414,4 +414,92 @@ describe('verifyStandardsCompliance — Agent Wallet parity with bitbadgeschain 
     expect(awViolations.some((v) => /cosmosCoinBackedPath|escrow-funded/i.test(v.message))).toBe(true);
     expect(awViolations.some((v) => /at least one active spending or backed approval/i.test(v.message))).toBe(true);
   });
+
+  it('treats 0x... and bbvaloper1... fromListId in earlier permission rules as unresolved custom list IDs (chain ValidateAddress parity)', () => {
+    const backingAddr = generateAliasAddressForIBCBackedDenom(USDC_IBC);
+    // Mint is frozen first, then an earlier rule with a non-bb1 fromListId (`0x...` or `bbvaloper1...`)
+    // permits updates before the post-mint blanket forbid. On chain (`ValidateAddress(part, true)`),
+    // non-bb1 IDs are unresolved custom lists that may include Mint/post-mint, so they punch a hole
+    // even if Mint was already frozen or post-mint isn't covered yet.
+    const nonBb1Ids = [
+      '0x1111111111111111111111111111111111111111',
+      'bbvaloper1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5z5tpwx'
+    ];
+    for (const customLikeId of nonBb1Ids) {
+      const tx = baseTx({
+        invariants: {
+          noForcefulPostMintTransfers: false,
+          cosmosCoinBackedPath: {
+            address: backingAddr,
+            conversion: {
+              sideA: { denom: USDC_IBC, amount: '1' },
+              sideB: [{ amount: '1', tokenIds: TOKEN_ONE, ownershipTimes: FOREVER }]
+            }
+          }
+        },
+        collectionPermissions: {
+          canUpdateCollectionApprovals: [
+            {
+              // First freeze post-mint approvals, leaving Mint still uncovered.
+              fromListId: '!Mint',
+              toListId: 'All',
+              initiatedByListId: 'All',
+              transferTimes: FOREVER,
+              tokenIds: FOREVER,
+              ownershipTimes: FOREVER,
+              approvalId: 'All',
+              permanentlyPermittedTimes: [],
+              permanentlyForbiddenTimes: FOREVER
+            },
+            {
+              // If `0x...` or `bbvaloper1...` were wrongly treated as a static post-mint address
+              // (excluding Mint), this permissive rule would be skipped because postMintCovered
+              // is already true. Matching on-chain ValidateAddress(part, true), it is unresolved
+              // (may include Mint) and MUST punch a hole in the freeze!
+              fromListId: customLikeId,
+              toListId: 'All',
+              initiatedByListId: 'All',
+              transferTimes: FOREVER,
+              tokenIds: FOREVER,
+              ownershipTimes: FOREVER,
+              approvalId: 'All',
+              permanentlyPermittedTimes: [{ start: '1', end: '100' }],
+              permanentlyForbiddenTimes: []
+            },
+            {
+              fromListId: 'Mint',
+              toListId: 'All',
+              initiatedByListId: 'All',
+              transferTimes: FOREVER,
+              tokenIds: FOREVER,
+              ownershipTimes: FOREVER,
+              approvalId: 'All',
+              permanentlyPermittedTimes: [],
+              permanentlyForbiddenTimes: FOREVER
+            }
+          ]
+        },
+        collectionApprovals: [
+          {
+            approvalId: 'agent-backed-withdraw',
+            fromListId: 'AllWithoutMint',
+            toListId: backingAddr,
+            initiatedByListId: VALID_CREATOR,
+            transferTimes: [{ start: '1000', end: '2000' }],
+            tokenIds: TOKEN_ONE,
+            ownershipTimes: FOREVER,
+            approvalCriteria: { allowBackedMinting: true, mustPrioritize: true }
+          }
+        ]
+      });
+
+      const result = verifyStandardsCompliance(tx);
+      expect(result.valid).toBe(false);
+      expect(
+        result.violations.some(
+          (v) => v.standard === 'Agent Wallet' && /noForcefulPostMintTransfers|permanently freeze/i.test(v.message)
+        )
+      ).toBe(true);
+    }
+  });
 });

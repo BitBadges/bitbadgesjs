@@ -55,6 +55,26 @@ export function findModuleFileFromStack(subpathNoExt: string, stackOverride?: st
   return undefined;
 }
 
+/**
+ * Redirect any `dist/esm` anchor path to its paired `dist/cjs` tree so
+ * `createRequire(anchor)` loads CommonJS siblings cleanly across all Node 18+
+ * versions without requiring experimental `require(esm)`.
+ */
+export function redirectEsmToCjsAnchor(anchorPath: string): string {
+  const esmSeg = `${sep}dist${sep}esm${sep}`;
+  const cjsSeg = `${sep}dist${sep}cjs${sep}`;
+  if (anchorPath.includes(esmSeg)) {
+    return anchorPath.replace(esmSeg, cjsSeg);
+  }
+  if (anchorPath.includes('/dist/esm/')) {
+    return anchorPath.replace('/dist/esm/', '/dist/cjs/');
+  }
+  if (anchorPath.includes('\\dist\\esm\\')) {
+    return anchorPath.replace('\\dist\\esm\\', '\\dist\\cjs\\');
+  }
+  return anchorPath;
+}
+
 const requireCache = new Map<string, NodeJS.Require>();
 
 function getCjsRequireFor(subpathNoExt: string, dirnameHint?: string): NodeJS.Require {
@@ -66,19 +86,11 @@ function getCjsRequireFor(subpathNoExt: string, dirnameHint?: string): NodeJS.Re
   if (dirnameHint) {
     anchor = join(dirnameHint, '__lazy_anchor__.cjs');
   } else {
-    const fromStack = findModuleFileFromStack(subpathNoExt);
-    if (fromStack) {
-      // In ESM builds (`dist/esm/...`), redirect `createRequire` to the paired
-      // `dist/cjs/...` tree so synchronous loading works across all Node 18+
-      // versions without requiring Node's experimental require(esm) flag.
-      const esmSeg = `${sep}dist${sep}esm${sep}`;
-      const cjsSeg = `${sep}dist${sep}cjs${sep}`;
-      anchor = fromStack.includes(esmSeg)
-        ? fromStack.replace(esmSeg, cjsSeg)
-        : fromStack.includes('/dist/esm/')
-          ? fromStack.replace('/dist/esm/', '/dist/cjs/')
-          : fromStack;
-    }
+    anchor = findModuleFileFromStack(subpathNoExt);
+  }
+
+  if (anchor) {
+    anchor = redirectEsmToCjsAnchor(anchor);
   }
 
   if (!anchor) {
