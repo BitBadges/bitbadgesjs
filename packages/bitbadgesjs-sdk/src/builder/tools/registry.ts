@@ -142,11 +142,20 @@ export interface ToolSchema {
   };
 }
 
+export interface ToolCallContext {
+  /** Tool names currently exposed in MCP `tools/list` for this server session. */
+  listedTools?: ReadonlySet<string>;
+  /** Human-readable active toolset configuration (e.g. `'core'`, `'core,standards'`, `'all'`). */
+  activeToolsets?: string;
+  /** Transport mode when invoked over MCP (`'local'` or `'remote'`). */
+  mode?: 'local' | 'remote';
+}
+
 export interface ToolEntry {
   /** MCP-shaped schema for discovery (ListTools). */
   tool: ToolSchema;
-  /** Invoke the tool. Receives raw args and returns a structured result. */
-  run: (args: any) => Promise<any> | any;
+  /** Invoke the tool. Receives raw args and optional MCP server context, and returns a structured result. */
+  run: (args: any, context?: ToolCallContext) => Promise<any> | any;
   /**
    * Optional custom text serializer for MCP content blocks when used through the stdio transport.
    * Defaults to `JSON.stringify(result, null, 2)`.
@@ -171,7 +180,7 @@ export interface ToolEntry {
 /** Helper to build a simple sync/async pass-through entry. */
 function entry(
   tool: any,
-  run: (args: any) => any,
+  run: (args: any, context?: ToolCallContext) => any,
   formatText?: (result: any) => string,
   isErrorResult?: (result: any) => boolean,
   remoteSafe = true
@@ -327,11 +336,11 @@ const postStandardToolEntries: Record<string, ToolEntry> = {
       description: 'Discover installed standard lifecycle support and limitations. Supply id for builders, actions, required inputs, and unsupported operations. Equivalent to bb dev standards [id]. Offline; does not evaluate live eligibility.',
       inputSchema: { type: 'object', additionalProperties: false, properties: { id: { type: 'string' } } }
     },
-    async (args) => {
+    async (args, context) => {
       if (args?.id !== undefined) {
         await preloadStandardActionSurfaces();
       }
-      return getStandardCatalog(args.id);
+      return getStandardCatalog(args.id, context);
     }
   ),
   get_capabilities: entry(
@@ -383,7 +392,13 @@ const postStandardToolEntries: Record<string, ToolEntry> = {
   validate_address: entry(validateAddressTool, handleValidateAddress, undefined, (r) => r?.success === false),
 
   // Documentation
-  fetch_docs: entry(fetchDocsTool, async (args: any) => await handleFetchDocs(args)),
+  fetch_docs: entry(fetchDocsTool, async (args: any, context) =>
+    await handleFetchDocs(args, {
+      ...context,
+      getToolsets: getToolToolsets,
+      isRemoteSafe: isToolRemoteSafe
+    })
+  ),
 
   // Knowledge base (bundler-safe static-literal lazy imports)
   search_knowledge_base: entry(
@@ -694,8 +709,14 @@ export function isToolRemoteSafe(toolName: string): boolean {
   return item?.remoteSafe === true;
 }
 
-export function getStandardCatalog(id?: string) {
-  return describeStandards(toolRegistry, id);
+export function getStandardCatalog(id?: string, context?: ToolCallContext) {
+  return describeStandards(toolRegistry, id, {
+    getToolsets: getToolToolsets,
+    isRemoteSafe: isToolRemoteSafe,
+    ...(context?.listedTools ? { listedTools: context.listedTools } : {}),
+    ...(context?.activeToolsets ? { activeToolsets: context.activeToolsets } : {}),
+    ...(context?.mode ? { mode: context.mode } : {})
+  });
 }
 
 export function getCapabilityCatalog(id?: string) {
@@ -993,7 +1014,7 @@ function formatToolError(err: unknown): string {
 /**
  * Invoke a tool by name. Never throws — errors are captured into the result.
  */
-export async function callTool(name: string, args: any): Promise<CallToolResult> {
+export async function callTool(name: string, args: any, context?: ToolCallContext): Promise<CallToolResult> {
   if (STANDARD_ACTION_TOOL_NAME_SET.has(name)) {
     const surface = getStandardActionSurfaceForTool(name);
     if (surface) {
@@ -1026,7 +1047,7 @@ export async function callTool(name: string, args: any): Promise<CallToolResult>
         args = { ...args, transaction: snapshot, transactionJson: undefined };
       }
     }
-    let result = await tool.run(args);
+    let result = await tool.run(args, context);
     if (checking) {
       const artifact = args.transaction !== undefined ? args.transaction : JSON.parse(args.transactionJson);
       result = { ...result, evidenceBinding: { artifactId: artifactIdentity(artifact), ...(binding ? { sessionId: binding.sessionId, revision: binding.revision } : {}) } };

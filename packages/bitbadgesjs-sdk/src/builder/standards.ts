@@ -1,10 +1,100 @@
 import { listStandardBuilders } from '../core/builders/input-schemas.js';
 import { PAYMENT_REQUEST_EXAMPLES } from '../cli/utils/payment-request-example-list.js';
 
+export const STANDARD_COMPILE_SPEC_KINDS: Readonly<Record<string, string>> = {
+  'smart-token': 'smart_token',
+  subscription: 'subscription',
+  'address-list': 'address_list',
+  nft: 'nft',
+  'tradable-fungible': 'fungible',
+  vault: 'agent_wallet'
+};
+
+export interface DescribeStandardsOptions {
+  /** Return MCP toolset names that expose a given tool (e.g. `['standards', 'build']`). */
+  getToolsets?: (toolName: string) => readonly string[];
+  /** Tool names currently exposed in MCP `tools/list`. Present when invoked via an MCP server. */
+  listedTools?: ReadonlySet<string>;
+  /** Active MCP toolset label(s), e.g. `'core'`, `'core,standards'`, `'all'`. */
+  activeToolsets?: string;
+  /** MCP server transport mode (`'local'` or `'remote'`). */
+  mode?: 'local' | 'remote';
+  /** Check whether a tool is safe/available in remote HTTP mode. */
+  isRemoteSafe?: (toolName: string) => boolean;
+}
+
+function combineToolsetList(base: string | undefined, extra: string): string {
+  if (extra === 'all') return 'all';
+  const baseTokens =
+    base && base !== 'all'
+      ? base
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : ['core'];
+  const merged = baseTokens.includes(extra) ? baseTokens : [...baseTokens, extra];
+  return merged.join(',');
+}
+
+export function formatMcpEnableToolsetHint(params: {
+  toolName: string;
+  toolsets: readonly string[];
+  cli?: readonly string[];
+  compileSpecKind?: string;
+  activeToolsets?: string;
+  listedTools?: ReadonlySet<string>;
+  mode?: 'local' | 'remote';
+  remoteSafe?: boolean;
+}): string {
+  const { toolName, toolsets, cli, compileSpecKind, activeToolsets, listedTools, mode, remoteSafe } = params;
+  const cliStr = cli && cli.length > 0 ? cli.join(' ') : undefined;
+  const canUseCompileSpec = Boolean(compileSpecKind && (!listedTools || listedTools.has('compile_spec')));
+
+  const enableSets = toolsets.filter((t) => t !== 'core');
+  const primarySet = enableSets.includes('standards') ? 'standards' : (enableSets[0] ?? 'all');
+  const altSet = enableSets.find((t) => t !== primarySet);
+  const primaryCombo = combineToolsetList(activeToolsets, primarySet);
+  const altCombo = altSet ? combineToolsetList(activeToolsets, altSet) : undefined;
+
+  if (mode === 'remote' && remoteSafe === false) {
+    const parts = [`${toolName} is unavailable in remote HTTP MCP mode (local stdio/CLI only).`];
+    if (cliStr) {
+      parts.push(`Run via CLI (\`${cliStr}\`)`);
+    }
+    parts.push(
+      `or start local \`bitbadges-builder --toolsets ${primaryCombo}\` (or set \`BITBADGES_MCP_TOOLSETS=${primaryCombo}\`).`
+    );
+    return parts.join(' ');
+  }
+
+  const scopeMsg = activeToolsets
+    ? `${toolName} is not in the active MCP tools/list (toolsets: ${activeToolsets}).`
+    : `${toolName} is not in the default MCP core toolset.`;
+
+  const enableFlag = altCombo
+    ? `\`bitbadges-builder --toolsets ${primaryCombo}\` (or \`--toolsets ${altCombo}\` / \`--toolsets all\`)`
+    : `\`bitbadges-builder --toolsets ${primaryCombo}\` (or \`--toolsets all\`)`;
+  const envHint = `\`BITBADGES_MCP_TOOLSETS=${primaryCombo}\``;
+
+  const alternatives: string[] = [];
+  if (canUseCompileSpec && compileSpecKind) {
+    alternatives.push(`use listed \`compile_spec\` with \`kind: "${compileSpecKind}"\``);
+  }
+  if (cliStr) {
+    alternatives.push(`run \`${cliStr}\``);
+  }
+
+  const altSuffix = alternatives.length > 0 ? `, or ${alternatives.join(', or ')}` : '';
+  return `${scopeMsg} Enable via ${enableFlag} or ${envHint}${altSuffix}.`;
+}
+
 export type StandardOperation = {
   id: string;
   cli: string[];
   mcp: string;
+  mcpToolsets?: string[];
+  mcpListed?: boolean;
+  mcpEnableHint?: string;
   schemaCommand: string[];
   requiredInputs: string[];
 };
@@ -13,6 +103,7 @@ export type StandardDescriptor = {
   summary: string;
   eligibility: 'not-evaluated';
   frontendFamily?: string;
+  compileSpecKind?: string;
   validation?: { tagRecognition: 'hint-only'; inputSchema: 'operation-specific'; semanticConformance: 'not-evaluated' };
   builders?: StandardOperation[];
   actions?: StandardOperation[];
@@ -238,87 +329,147 @@ const lifecycle: Record<string, Lifecycle> = {
 };
 
 type OperationSchema = { inputSchema: { required?: string[] } };
-export function describeStandards(registry: Record<string, { tool: OperationSchema }>, id?: string) {
+export function describeStandards(
+  registry: Record<string, { tool: OperationSchema }>,
+  id?: string,
+  options?: DescribeStandardsOptions
+) {
   const ids = [...new Set([...listStandardBuilders().map((builder) => builder.id), ...Object.keys(lifecycle)])].sort();
   if (id !== undefined && (typeof id !== 'string' || !ids.includes(id))) throw new Error(`Unknown standard: ${String(id)}. Run bb dev standards.`);
-  const operation = (name: string, cli: string[]): StandardOperation => {
+  const listedTools = options?.listedTools;
+  const operation = (name: string, cli: string[], compileSpecKind?: string): StandardOperation => {
     const entry = registry[name];
     if (!entry) throw new Error(`Missing standard operation: ${name}`);
+    const mcpToolsets = options?.getToolsets ? [...options.getToolsets(name)] : undefined;
+    const mcpListed = listedTools !== undefined ? listedTools.has(name) : undefined;
+    const mcpEnableHint =
+      listedTools !== undefined && !mcpListed
+        ? formatMcpEnableToolsetHint({
+            toolName: name,
+            toolsets: mcpToolsets ?? [],
+            cli,
+            compileSpecKind,
+            activeToolsets: options?.activeToolsets,
+            listedTools,
+            mode: options?.mode,
+            remoteSafe: options?.isRemoteSafe ? options.isRemoteSafe(name) : undefined
+          })
+        : undefined;
     return {
       id: name,
       cli,
       mcp: name,
+      ...(mcpToolsets && mcpToolsets.length > 0 ? { mcpToolsets } : {}),
+      ...(mcpListed !== undefined ? { mcpListed } : {}),
+      ...(mcpEnableHint ? { mcpEnableHint } : {}),
       schemaCommand: ['bb', 'dev', 'capabilities', name],
       requiredInputs: [...(entry.tool.inputSchema.required ?? [])]
     };
   };
+  const standards = ids
+    .filter((name) => id === undefined || name === id)
+    .map((name): StandardDescriptor => {
+      const facts = lifecycle[name];
+      if (!facts) throw new Error(`Missing lifecycle documentation: ${name}`);
+      const summary: StandardDescriptor = {
+        id: name,
+        summary: facts.summary,
+        eligibility: 'not-evaluated',
+        ...(frontendFamilies[name] ? { frontendFamily: frontendFamilies[name] } : {})
+      };
+      if (id === undefined) return summary;
+      const builderName = `build_${name.replace(/-/g, '_')}`;
+      const compileSpecKind = STANDARD_COMPILE_SPEC_KINDS[name];
+      return {
+        ...summary,
+        ...(compileSpecKind ? { compileSpecKind } : {}),
+        validation: { tagRecognition: 'hint-only', inputSchema: 'operation-specific', semanticConformance: 'not-evaluated' },
+        builders: registry[builderName]
+          ? [operation(builderName, name === 'quests' ? ['bb', 'dev', 'tools', 'call', builderName] : ['bb', 'build', name], compileSpecKind)]
+          : [],
+        actions: [
+          ...(facts.inspectionFamily
+            ? [operation('standard_standards_inspect', ['bb', 'standards', 'inspect', '--family', facts.inspectionFamily])]
+            : []),
+          ...(facts.actionGroup
+            ? Object.keys(registry)
+                .filter(
+                  (key) =>
+                    key.startsWith(`standard_${facts.actionGroup}_`) && !(name === 'payment-request-v2' && key === 'standard_pay_requests_deny')
+                )
+                .sort()
+                .map((key) =>
+                  operation(key, [
+                    'bb',
+                    facts.actionGroup!.replace(/_/g, '-'),
+                    key.slice(`standard_${facts.actionGroup}_`.length).replace(/_/g, '-')
+                  ])
+                )
+            : [])
+        ],
+        constraints: [
+          ...facts.constraints,
+          ...(facts.inspectionFamily
+            ? [
+                `Shared inspection requires family=${facts.inspectionFamily} and a collectionId. It reports bounded configuration support, not balances, permissions, or live eligibility.`
+              ]
+            : []),
+          'Unsigned proposals do not sign or broadcast. Permission to create does not imply permission to manage an existing collection.'
+        ],
+        unsupported: [...facts.unsupported],
+        ...(facts.cliHelp ? { cliHelp: [...facts.cliHelp] } : {}),
+        ...(name === 'payment-request-v2'
+          ? {
+              substandards: [
+                ...PAYMENT_REQUEST_EXAMPLES.map((example) => ({
+                  ...example,
+                  exampleCommand: ['bb', 'build', 'payment-request-v2', '--example', example.id]
+                })),
+                { id: 'custom', description: 'Validated combinations that do not match one predefined display category.' }
+              ]
+            }
+          : {})
+      };
+    });
+
+  let mcpToolset:
+    | { active: string; mode?: 'local' | 'remote'; enableStandardsHint?: string }
+    | undefined;
+  if (listedTools !== undefined) {
+    const hasUnlisted =
+      id !== undefined
+        ? standards.some(
+            (s) =>
+              (s.builders?.some((op) => op.mcpListed === false) ?? false) ||
+              (s.actions?.some((op) => op.mcpListed === false) ?? false)
+          )
+        : Object.keys(registry).some(
+            (key) =>
+              (key.startsWith('standard_') ||
+                listStandardBuilders().some((b) => `build_${b.id.replace(/-/g, '_')}` === key)) &&
+              !listedTools.has(key)
+          );
+    if (hasUnlisted) {
+      const active = options?.activeToolsets ?? 'custom';
+      const standardsCombo = combineToolsetList(active, 'standards');
+      const buildCombo = combineToolsetList(active, 'build');
+      mcpToolset = {
+        active,
+        ...(options?.mode ? { mode: options.mode } : {}),
+        enableStandardsHint:
+          options?.mode === 'remote'
+            ? `Some standard tools are not listed in the active remote MCP tools/list (toolsets: ${active}). Remote-safe \`build_*\` builders can be enabled with toolset \`standards\` or \`build\`; \`standard_*\` CLI actions require local stdio mode (\`bitbadges-builder --toolsets ${standardsCombo}\`) or the \`bb\` CLI.`
+            : `Standard builders (\`build_*\`) and actions (\`standard_*\`) are not listed in the active MCP toolset (${active}). Restart \`bitbadges-builder\` with \`--toolsets ${standardsCombo}\` (or \`--toolsets ${buildCombo}\` for builders only, or \`--toolsets all\`), or set \`BITBADGES_MCP_TOOLSETS=${standardsCombo}\`. Listed core tools (such as \`compile_spec\` for supported kinds) and \`bb\` CLI commands work without changing toolsets.`
+      };
+    }
+  }
+
   return {
     schemaVersion: 1,
     primaryInterface: 'cli',
     scope:
       'Installed tooling and lifecycle limitations, not live collection conformance or transaction eligibility. Tags are discovery hints. Structural schemas do not prove semantic correctness. Read current state, review exact terms and fees, simulate, then request signing separately.',
-    standards: ids
-      .filter((name) => id === undefined || name === id)
-      .map((name): StandardDescriptor => {
-        const facts = lifecycle[name];
-        if (!facts) throw new Error(`Missing lifecycle documentation: ${name}`);
-        const summary: StandardDescriptor = {
-          id: name,
-          summary: facts.summary,
-          eligibility: 'not-evaluated',
-          ...(frontendFamilies[name] ? { frontendFamily: frontendFamilies[name] } : {})
-        };
-        if (id === undefined) return summary;
-        const builderName = `build_${name.replace(/-/g, '_')}`;
-        return {
-          ...summary,
-          validation: { tagRecognition: 'hint-only', inputSchema: 'operation-specific', semanticConformance: 'not-evaluated' },
-          builders: registry[builderName]
-            ? [operation(builderName, name === 'quests' ? ['bb', 'dev', 'tools', 'call', builderName] : ['bb', 'build', name])]
-            : [],
-          actions: [
-            ...(facts.inspectionFamily
-              ? [operation('standard_standards_inspect', ['bb', 'standards', 'inspect', '--family', facts.inspectionFamily])]
-              : []),
-            ...(facts.actionGroup
-              ? Object.keys(registry)
-                  .filter(
-                    (key) =>
-                      key.startsWith(`standard_${facts.actionGroup}_`) && !(name === 'payment-request-v2' && key === 'standard_pay_requests_deny')
-                  )
-                  .sort()
-                  .map((key) =>
-                    operation(key, [
-                      'bb',
-                      facts.actionGroup!.replace(/_/g, '-'),
-                      key.slice(`standard_${facts.actionGroup}_`.length).replace(/_/g, '-')
-                    ])
-                  )
-              : [])
-          ],
-          constraints: [
-            ...facts.constraints,
-            ...(facts.inspectionFamily
-              ? [
-                  `Shared inspection requires family=${facts.inspectionFamily} and a collectionId. It reports bounded configuration support, not balances, permissions, or live eligibility.`
-                ]
-              : []),
-            'Unsigned proposals do not sign or broadcast. Permission to create does not imply permission to manage an existing collection.'
-          ],
-          unsupported: [...facts.unsupported],
-          ...(facts.cliHelp ? { cliHelp: [...facts.cliHelp] } : {}),
-          ...(name === 'payment-request-v2'
-            ? {
-                substandards: [
-                  ...PAYMENT_REQUEST_EXAMPLES.map((example) => ({
-                    ...example,
-                    exampleCommand: ['bb', 'build', 'payment-request-v2', '--example', example.id]
-                  })),
-                  { id: 'custom', description: 'Validated combinations that do not match one predefined display category.' }
-                ]
-              }
-            : {})
-        };
-      })
+    ...(mcpToolset ? { mcpToolset } : {}),
+    standards
   };
 }

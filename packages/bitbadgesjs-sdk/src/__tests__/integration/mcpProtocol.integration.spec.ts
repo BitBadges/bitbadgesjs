@@ -399,6 +399,23 @@ describe('MCP Protocol Integration Suite (StdioClientTransport subprocess)', () 
       const buildPrompt = await client.getPrompt({ name: 'build', arguments: { goal: 'create a vault' } });
       expect(buildPrompt.messages.length).toBeGreaterThan(0);
 
+      // BB-574: Default stdio server annotates unlisted build_*/standard_* tools in get_standards and fetch_docs
+      const smartStd = await client.callTool({ name: 'get_standards', arguments: { id: 'smart-token' } });
+      expect(smartStd.isError).toBeFalsy();
+      const smartStdData = smartStd.structuredContent as any;
+      expect(smartStdData.mcpToolset?.active).toBe('core');
+      expect(listedNames.has('build_smart_token')).toBe(false);
+      expect(smartStdData.standards[0].builders[0].mcpListed).toBe(false);
+      expect(smartStdData.standards[0].builders[0].mcpEnableHint).toContain('--toolsets core,standards');
+      expect(smartStdData.standards[0].builders[0].mcpEnableHint).toContain('compile_spec');
+
+      const smartTask = await client.callTool({ name: 'fetch_docs', arguments: { topic: 'task:smart-token' } });
+      expect(smartTask.isError).toBeFalsy();
+      const smartTaskBundle = JSON.parse((smartTask.structuredContent as any).content);
+      expect(smartTaskBundle.mcpTool?.tool).toBe('build_smart_token');
+      expect(smartTaskBundle.mcpTool?.listed).toBe(false);
+      expect(smartTaskBundle.mcpTool?.enableToolsetHint).toContain('--toolsets core,standards');
+
       // Non-core registered tools remain directly callable via callTool over real stdio
       const badgeInfo = await client.callTool({
         name: 'lookup_token_info',

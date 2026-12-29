@@ -14,6 +14,7 @@
  * unchanged.
  */
 import { z } from 'zod';
+import type { TaskBundleMcpContext } from '../../resources/taskBundles.js';
 
 export const fetchDocsSchema = z.object({
   topic: z
@@ -107,12 +108,12 @@ export function __resetFetchDocsCache(): void {
   cache = null;
 }
 
-export async function handleFetchDocs(input: FetchDocsInput): Promise<FetchDocsResult> {
+export async function handleFetchDocs(input: FetchDocsInput, context?: TaskBundleMcpContext): Promise<FetchDocsResult> {
   const { topic } = input;
   try {
     if (topic.startsWith('task:')) {
       const { getTaskBundle } = await import('../../resources/taskBundles.js');
-      return { success: true, topic, content: JSON.stringify(getTaskBundle(topic.slice(5))), url: 'bitbadges://skills/all' };
+      return { success: true, topic, content: JSON.stringify(getTaskBundle(topic.slice(5), context)), url: 'bitbadges://skills/all' };
     }
     const text = await loadLlmsFull();
     const sections = text.split(/(?=^#{1,3}\s)/m);
