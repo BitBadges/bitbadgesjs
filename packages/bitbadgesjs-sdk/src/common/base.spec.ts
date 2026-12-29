@@ -1,8 +1,8 @@
 import { BaseNumberTypeClass, compareCustomTypes, convertClassPropertiesAndMaintainNumberTypes, CustomTypeClass } from './base.js';
 import type { ConvertOptions } from './base.js';
 import { BigIntify, Numberify, Stringify, type NumberType } from './string-numbers.js';
-import { Balance } from '@/core/balances.js';
-import { UintRange } from '@/core/uintRanges.js';
+import { Balance, BalanceArray } from '@/core/balances.js';
+import { UintRange, UintRangeArray } from '@/core/uintRanges.js';
 import { Metadata } from '@/api-indexer/metadata/metadata.js';
 
 class NumberedSample<T extends NumberType> extends BaseNumberTypeClass<NumberedSample<T>> {
@@ -187,5 +187,53 @@ describe('common/base.ts single-pass equals, clone, and convert parity (SDK-7)',
     const asNum = asString.convert(Numberify);
     expect(asNum.amount).toBe(7);
     expect(asNum.convert(BigIntify).equals(orig, false)).toBe(true);
+  });
+
+  it('convert(Stringify, { keepOriginalObject: true }) preserves Array subclass prototypes and methods', () => {
+    class Holder<T extends NumberType> extends BaseNumberTypeClass<Holder<T>> {
+      tokenIds: UintRangeArray<T>;
+      balances: BalanceArray<T>;
+
+      constructor(data: { tokenIds: UintRangeArray<T>; balances: BalanceArray<T> }) {
+        super();
+        this.tokenIds = UintRangeArray.From(data.tokenIds);
+        this.balances = BalanceArray.From(data.balances);
+      }
+
+      getNumberFieldNames(): string[] {
+        return [];
+      }
+
+      convert<U extends NumberType>(convertFunction: (val: NumberType) => U, options?: ConvertOptions): Holder<U> {
+        return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as Holder<U>;
+      }
+    }
+
+    const holder = new Holder<bigint>({
+      tokenIds: UintRangeArray.From<bigint>([
+        { start: 3n, end: 5n },
+        { start: 1n, end: 3n }
+      ]),
+      balances: BalanceArray.From<bigint>([
+        {
+          amount: 10n,
+          tokenIds: [{ start: 1n, end: 5n }],
+          ownershipTimes: [{ start: 1n, end: 100n }]
+        }
+      ])
+    });
+
+    const converted = holder.convert(Stringify, { keepOriginalObject: true });
+
+    expect(converted).toBe(holder);
+    expect(converted.tokenIds).toBeInstanceOf(UintRangeArray);
+    expect(converted.balances).toBeInstanceOf(BalanceArray);
+    expect(converted.balances[0].tokenIds).toBeInstanceOf(UintRangeArray);
+    expect(converted.balances[0].amount).toBe('10');
+
+    converted.tokenIds.sortAndMerge();
+    expect(converted.tokenIds).toHaveLength(1);
+    expect(converted.tokenIds[0].start).toBe('1');
+    expect(converted.tokenIds[0].end).toBe('5');
   });
 });

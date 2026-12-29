@@ -561,7 +561,12 @@ export function convertClassPropertiesAndMaintainNumberTypes<U extends NumberTyp
           if (valueType === 'bigint' || valueType === 'number' || valueType === 'string') {
             json[prop] = convertFunction(value);
           } else if (Array.isArray(value)) {
-            json[prop] = value.map((item: any) => convertFunction(item));
+            const len = value.length;
+            const target = keepOriginal ? value : new Array(len);
+            for (let i = 0; i < len; i++) {
+              target[i] = convertFunction(value[i]);
+            }
+            json[prop] = target;
           } else if (valueType === 'object' && value !== null) {
             const target: Record<string, any> = keepOriginal ? value : {};
             for (const [key, val] of Object.entries(value)) {
@@ -576,10 +581,10 @@ export function convertClassPropertiesAndMaintainNumberTypes<U extends NumberTyp
         } else if (Array.isArray(value)) {
           //we assume no mixed types in arrays
           const len = value.length;
-          const mapped = new Array(len);
+          const target = keepOriginal ? value : new Array(len);
           for (let i = 0; i < len; i++) {
             const item = value[i];
-            mapped[i] =
+            target[i] =
               typeof item === 'object' && item !== null
                 ? item instanceof Date
                   ? keepOriginal
@@ -588,7 +593,7 @@ export function convertClassPropertiesAndMaintainNumberTypes<U extends NumberTyp
                   : convertClassPropertiesAndMaintainNumberTypes(item, convertFunction, options, depth + 1)
                 : item;
           }
-          json[prop] = mapped;
+          json[prop] = target;
         } else if (valueType === 'object' && value !== null) {
           json[prop] =
             value instanceof Date
