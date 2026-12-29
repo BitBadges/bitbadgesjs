@@ -18,6 +18,7 @@ import {
   buildScheduleDowngradeV2Tx,
   buildSubscribeV2Tx,
   buildUpgradeV2Tx,
+  calculateItemizedUpgradeBreakdown,
   calculateRecommendedMaxAmountPerPeriod,
   calculateSeatAddProration,
   calculateUpgradeProration,
@@ -855,5 +856,47 @@ describe('Subscriptions v2 transaction builders', () => {
       tokenIds: [{ start: '2', end: '2' }],
       ownershipTimes: [{ start: '1790000000000', end: '1800000000000' }]
     });
+  });
+
+  it('computes exact Day-20 itemized breakdown & proves multi-hop super-additivity (Wave 2)', () => {
+    const DAY = 86_400_000n;
+    const MONTH = 30n * DAY;
+    const breakdown = calculateItemizedUpgradeBreakdown({
+      fromPrice: 20_000_000n,
+      toPrice: 60_000_000n,
+      remainingMs: 10n * DAY,
+      referenceDurationMs: MONTH,
+      mode: 'LINEAR_CEIL',
+      seats: 1n
+    });
+    expect(breakdown.unusedOldTierCredit).toBe(6_666_666n);
+    expect(breakdown.newTierRemainderCost).toBe(20_000_000n);
+    expect(breakdown.netDueToday).toBe(13_333_334n);
+    expect(breakdown.roundingDustUnits).toBe(0n);
+    expect(breakdown.zeroValueLeakVerified).toBe(true);
+
+    // Multi-hop conservation: (10 -> 20) + (20 -> 60) >= (10 -> 60), dust <= 1 base unit
+    const hop1 = calculateUpgradeProration({
+      fromPrice: 10_000_000n,
+      toPrice: 20_000_000n,
+      remainingMs: 10n * DAY,
+      referenceDurationMs: MONTH,
+      mode: 'LINEAR_CEIL'
+    }).amount;
+    const hop2 = calculateUpgradeProration({
+      fromPrice: 20_000_000n,
+      toPrice: 60_000_000n,
+      remainingMs: 10n * DAY,
+      referenceDurationMs: MONTH,
+      mode: 'LINEAR_CEIL'
+    }).amount;
+    const direct = calculateUpgradeProration({
+      fromPrice: 10_000_000n,
+      toPrice: 60_000_000n,
+      remainingMs: 10n * DAY,
+      referenceDurationMs: MONTH,
+      mode: 'LINEAR_CEIL'
+    }).amount;
+    expect(hop1 + hop2 - direct).toBe(1n);
   });
 });

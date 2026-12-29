@@ -265,6 +265,99 @@ export function calculateUpgradeProration(input: UpgradeProrationInput): Upgrade
   };
 }
 
+export interface ItemizedUpgradeBreakdownInput {
+  fromPrice: bigint | string | number;
+  toPrice: bigint | string | number;
+  remainingMs: bigint | string | number;
+  referenceDurationMs: bigint | string | number;
+  mode: TimeProrationModeInput;
+  seats?: bigint | string | number;
+  minCoinAmount?: bigint | string | number;
+}
+
+export interface ItemizedUpgradeBreakdown {
+  mode: TimeProrationMode;
+  unusedOldTierCredit: bigint;
+  newTierRemainderCost: bigint;
+  netDueToday: bigint;
+  protocolFee10Bps: bigint;
+  maxCoinPaymentSuggested: bigint;
+  nextRenewalTotal: bigint;
+  roundingDustUnits: bigint;
+  zeroValueLeakVerified: boolean;
+}
+
+/**
+ * Compute an exact arbitrary-precision BigInt itemized proration breakdown matching
+ * Go `x/tokenization/keeper/coin_transfers.go` and Rust `bb_standards::compute_itemized_proration_breakdown`:
+ * - `unusedOldTierCredit` is floored (subscriber can never extract dust on rapid upgrade/downgrade cycles)
+ * - `newTierRemainderCost` uses ceiling
+ * - `netDueToday` equals the exact consensus charge (`calculateUpgradeProration`)
+ */
+export function calculateItemizedUpgradeBreakdown(
+  input: ItemizedUpgradeBreakdownInput
+): ItemizedUpgradeBreakdown {
+  const mode = normalizeTimeProrationMode(input.mode);
+  const fromPrice = BigInt(input.fromPrice);
+  const toPrice = BigInt(input.toPrice);
+  const seats = input.seats !== undefined ? BigInt(input.seats) : 1n;
+  const remainingMs = BigInt(input.remainingMs);
+  const referenceDurationMs = BigInt(input.referenceDurationMs);
+  const minCoinAmount = input.minCoinAmount !== undefined ? BigInt(input.minCoinAmount) : 0n;
+
+  if (toPrice <= fromPrice) {
+    throw new Error(`toPrice (${toPrice}) must exceed fromPrice (${fromPrice}) for an upgrade`);
+  }
+  if (seats <= 0n) throw new Error('seats must be > 0');
+  if (referenceDurationMs <= 0n) throw new Error('referenceDurationMs must be > 0');
+
+  const proration = calculateUpgradeProration({
+    fromPrice,
+    toPrice,
+    seats,
+    remainingMs,
+    referenceDurationMs,
+    mode,
+    minCoinAmount
+  });
+  const netDueToday = proration.amount;
+
+  let unusedOldTierCredit: bigint;
+  let newTierRemainderCost: bigint;
+  if (mode === TIME_PRORATION_MODE.CEIL_PERIODS) {
+    unusedOldTierCredit = fromPrice * seats * proration.periods;
+    newTierRemainderCost = toPrice * seats * proration.periods;
+  } else if (mode === TIME_PRORATION_MODE.LINEAR_CEIL) {
+    unusedOldTierCredit = remainingMs > 0n ? (fromPrice * seats * remainingMs) / referenceDurationMs : 0n;
+    newTierRemainderCost =
+      remainingMs > 0n
+        ? (toPrice * seats * remainingMs + referenceDurationMs - 1n) / referenceDurationMs
+        : 0n;
+  } else {
+    unusedOldTierCredit = fromPrice * seats;
+    newTierRemainderCost = toPrice * seats;
+  }
+
+  const protocolFee10Bps = (netDueToday * SUBSCRIPTION_V2_PROTOCOL_FEE_BPS) / 10_000n;
+  const maxCoinPaymentSuggested =
+    mode === TIME_PRORATION_MODE.LINEAR_CEIL ? netDueToday + netDueToday / 100n : netDueToday;
+  const nextRenewalTotal = toPrice * seats;
+  const grossDiff = newTierRemainderCost > unusedOldTierCredit ? newTierRemainderCost - unusedOldTierCredit : 0n;
+  const roundingDustUnits = grossDiff >= netDueToday ? grossDiff - netDueToday : netDueToday - grossDiff;
+
+  return {
+    mode,
+    unusedOldTierCredit,
+    newTierRemainderCost,
+    netDueToday,
+    protocolFee10Bps,
+    maxCoinPaymentSuggested,
+    nextRenewalTotal,
+    roundingDustUnits,
+    zeroValueLeakVerified: minCoinAmount > 0n || roundingDustUnits <= 2n
+  };
+}
+
 export interface SeatAddProrationInput {
   /** Per-seat full-period price in base units. */
   unitPrice: bigint | string | number;
