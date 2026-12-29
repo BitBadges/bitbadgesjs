@@ -601,6 +601,18 @@ export function convertAccountMap<T extends NumberType, U extends NumberType>(
   );
 }
 
+function dedupeByDocId<D extends { _docId: string }>(items: D[]): D[] {
+  const seen = new Set<string>();
+  const result: D[] = [];
+  for (const item of items) {
+    if (!seen.has(item._docId)) {
+      seen.add(item._docId);
+      result.push(item);
+    }
+  }
+  return result;
+}
+
 function updateAccountWithResponse<T extends NumberType>(
   oldAccount: BitBadgesUserInfo<T> | undefined,
   newAccountResponse: BitBadgesUserInfo<T>
@@ -619,7 +631,7 @@ function updateAccountWithResponse<T extends NumberType>(
     const oldVal = views[key];
 
     views[key] = {
-      ids: [...new Set([...(oldVal?.ids || []), ...(newVal?.ids || [])])].filter((x, index, self) => index === self.findIndex((t) => t === x)),
+      ids: Array.from(new Set([...(oldVal?.ids || []), ...(newVal?.ids || [])])),
       pagination: newVal.pagination,
       type: newVal.type
     };
@@ -656,11 +668,11 @@ function updateAccountWithResponse<T extends NumberType>(
   });
 
   //Filter duplicates
-  newAccount.collected = newAccount.collected.filter((x, index, self) => index === self.findIndex((t) => t._docId === x._docId));
-  newAccount.activity = newAccount.activity.filter((x, index, self) => index === self.findIndex((t) => t._docId === x._docId));
-  newAccount.siwbbRequests = newAccount.siwbbRequests.filter((x, index, self) => index === self.findIndex((t) => t._docId === x._docId));
-  newAccount.claimActivity = newAccount.claimActivity?.filter((x, index, self) => index === self.findIndex((t) => t._docId === x._docId));
-  newAccount.pointsActivity = newAccount.pointsActivity?.filter((x, index, self) => index === self.findIndex((t) => t._docId === x._docId));
+  newAccount.collected = dedupeByDocId(newAccount.collected);
+  newAccount.activity = dedupeByDocId(newAccount.activity);
+  newAccount.siwbbRequests = dedupeByDocId(newAccount.siwbbRequests);
+  if (newAccount.claimActivity) newAccount.claimActivity = dedupeByDocId(newAccount.claimActivity);
+  if (newAccount.pointsActivity) newAccount.pointsActivity = dedupeByDocId(newAccount.pointsActivity);
 
   //sort in descending order
   newAccount.activity = newAccount.activity.sort((a, b) => (BigInt(b.timestamp) - BigInt(a.timestamp) > 0 ? -1 : 1));

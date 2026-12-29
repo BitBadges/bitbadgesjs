@@ -103,7 +103,7 @@ export class CustomTypeClass<T extends CustomType<T>> implements CustomType<T> {
   }
 
   clone(): T {
-    const deepCopied = deepCopyPrimitives(this.toJson());
+    const deepCopied = convertClassPropertiesToJsonDeep(this);
     const Constructor = this.constructor as new (data?: JsonObject) => T;
     return new Constructor(deepCopied);
   }
@@ -149,7 +149,7 @@ export abstract class BaseNumberTypeClass<T extends CustomType<T>> implements Cu
   }
 
   clone(): T {
-    const deepCopied = deepCopyPrimitives(this.toJson());
+    const deepCopied = convertClassPropertiesToJsonDeep(this);
     const Constructor = this.constructor as new (data?: JsonObject) => T;
     return new Constructor(deepCopied);
   }
@@ -182,56 +182,6 @@ export function getConverterFunction<T extends NumberType>(val: T): (item: Numbe
   } else {
     return Stringify as (item: NumberType) => T;
   }
-}
-
-/**
- * Compares two objects for equality, accounting for bigints.
- *
- * @category Utils
- */
-function compareObjects(obj1: any, obj2: any): boolean {
-  if (obj1 === obj2) {
-    return true;
-  }
-
-  if (typeof obj1 !== typeof obj2 || typeof obj1 !== 'object' || obj1 === null || obj2 === null) {
-    return false;
-  }
-
-  if (Array.isArray(obj1) !== Array.isArray(obj2)) {
-    return false;
-  }
-
-  if (Array.isArray(obj1)) {
-    if (obj1.length !== obj2.length) {
-      return false;
-    }
-
-    for (let i = 0; i < obj1.length; i++) {
-      if (!compareObjects(obj1[i], obj2[i])) {
-        return false;
-      }
-    }
-  } else {
-    const keys1 = Object.keys(obj1);
-    const keys2 = Object.keys(obj2);
-
-    if (keys1.length !== keys2.length) {
-      return false;
-    }
-
-    for (const key of keys1) {
-      if (!Object.prototype.hasOwnProperty.call(obj2, key) || !compareObjects(obj1[key], obj2[key])) {
-        return false;
-      }
-    }
-  }
-
-  if (typeof obj1 === 'bigint' || typeof obj2 === 'bigint') {
-    return BigInt(obj1) === BigInt(obj2);
-  }
-
-  return true;
 }
 
 /**
@@ -279,6 +229,149 @@ function deepCopyWithBigInts<T>(obj: T): T {
   return copiedObj as unknown as T;
 }
 
+function isNumberTypePrimitive(val: unknown): val is NumberType {
+  const t = typeof val;
+  return t === 'bigint' || t === 'number' || t === 'string';
+}
+
+function normalizeNumberFieldValue(val: any): any {
+  if (isNumberTypePrimitive(val)) {
+    return Stringify(val);
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => (isNumberTypePrimitive(item) ? Stringify(item) : item));
+  }
+  return val;
+}
+
+function compareNormalizedNumberFieldValues(v1: any, v2: any): boolean {
+  if (isNumberTypePrimitive(v1) && isNumberTypePrimitive(v2)) {
+    return v1 === v2 ? true : Stringify(v1) === Stringify(v2);
+  }
+  if (Array.isArray(v1) && Array.isArray(v2)) {
+    if (v1.length !== v2.length) return false;
+    for (let i = 0; i < v1.length; i++) {
+      const a = v1[i];
+      const b = v2[i];
+      if (isNumberTypePrimitive(a) && isNumberTypePrimitive(b)) {
+        if (a !== b && Stringify(a) !== Stringify(b)) return false;
+      } else if (!compareValuesDirect(a, b, true)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (typeof v1 === 'object' && v1 !== null && typeof v2 === 'object' && v2 !== null && !Array.isArray(v1) && !Array.isArray(v2)) {
+    let count1 = 0;
+    for (const key in v1) {
+      if (!Object.prototype.hasOwnProperty.call(v1, key)) continue;
+      const a = v1[key];
+      if (a === undefined || typeof a === 'function') continue;
+      count1++;
+      if (!Object.prototype.hasOwnProperty.call(v2, key)) return false;
+      const b = v2[key];
+      if (b === undefined || typeof b === 'function') return false;
+      if (a === null || b === null) {
+        if (a !== b) return false;
+      } else if (isNumberTypePrimitive(a) && isNumberTypePrimitive(b)) {
+        if (a !== b && Stringify(a) !== Stringify(b)) return false;
+      } else if (!compareValuesDirect(a, b, true)) {
+        return false;
+      }
+    }
+    let count2 = 0;
+    for (const key in v2) {
+      if (!Object.prototype.hasOwnProperty.call(v2, key)) continue;
+      const b = v2[key];
+      if (b === undefined || typeof b === 'function') continue;
+      count2++;
+    }
+    return count1 === count2;
+  }
+  return compareValuesDirect(v1, v2, true);
+}
+
+/**
+ * Single-pass zero-allocation structural comparison matching
+ * `compareObjects(obj1.toJson(), obj2.toJson())` (when `normalizeNumberTypes` is false)
+ * and `compareObjects(obj1.convert(Stringify).toJson(), obj2.convert(Stringify).toJson())`
+ * (when `normalizeNumberTypes` is true).
+ */
+function compareValuesDirect(obj1: any, obj2: any, normalizeNumberTypes: boolean): boolean {
+  if (obj1 === obj2) {
+    return true;
+  }
+
+  if (typeof obj1 !== typeof obj2 || typeof obj1 !== 'object' || obj1 === null || obj2 === null) {
+    return false;
+  }
+
+  const isArr1 = Array.isArray(obj1);
+  if (isArr1 !== Array.isArray(obj2)) {
+    return false;
+  }
+
+  if (isArr1) {
+    const len = obj1.length;
+    if (len !== obj2.length) {
+      return false;
+    }
+    for (let i = 0; i < len; i++) {
+      if (!compareValuesDirect(obj1[i], obj2[i], normalizeNumberTypes)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  const skipUndef1 = normalizeNumberTypes || typeof obj1.toJson === 'function';
+  const skipUndef2 = normalizeNumberTypes || typeof obj2.toJson === 'function';
+  const nf1: string[] | undefined = normalizeNumberTypes && typeof obj1.getNumberFieldNames === 'function' ? obj1.getNumberFieldNames() : undefined;
+  const nf2: string[] | undefined = normalizeNumberTypes && typeof obj2.getNumberFieldNames === 'function' ? obj2.getNumberFieldNames() : undefined;
+
+  let count1 = 0;
+  for (const key in obj1) {
+    if (!Object.prototype.hasOwnProperty.call(obj1, key)) continue;
+    const v1 = obj1[key];
+    if (skipUndef1 && (v1 === undefined || typeof v1 === 'function')) continue;
+    count1++;
+
+    if (!Object.prototype.hasOwnProperty.call(obj2, key)) {
+      return false;
+    }
+    const v2 = obj2[key];
+    if (skipUndef2 && (v2 === undefined || typeof v2 === 'function')) {
+      return false;
+    }
+
+    if (normalizeNumberTypes) {
+      const isNum1 = nf1 !== undefined && nf1.length > 0 && nf1.includes(key);
+      const isNum2 = nf2 !== undefined && nf2.length > 0 && nf2.includes(key);
+      if (isNum1 && isNum2) {
+        if (!compareNormalizedNumberFieldValues(v1, v2)) return false;
+      } else if (isNum1) {
+        if (!compareValuesDirect(normalizeNumberFieldValue(v1), v2, true)) return false;
+      } else if (isNum2) {
+        if (!compareValuesDirect(v1, normalizeNumberFieldValue(v2), true)) return false;
+      } else if (!compareValuesDirect(v1, v2, true)) {
+        return false;
+      }
+    } else if (!compareValuesDirect(v1, v2, false)) {
+      return false;
+    }
+  }
+
+  let count2 = 0;
+  for (const key in obj2) {
+    if (!Object.prototype.hasOwnProperty.call(obj2, key)) continue;
+    const v2 = obj2[key];
+    if (skipUndef2 && (v2 === undefined || typeof v2 === 'function')) continue;
+    count2++;
+  }
+
+  return count1 === count2;
+}
+
 /**
  * Compares two CustomType objects for equality, accounting for bigints.
  *
@@ -297,12 +390,7 @@ export function compareCustomTypes<T extends CustomType<T>, U extends CustomType
     return false;
   }
 
-  // All number types will be stringified the same way (1n, 1, "1") -> "1"
-  if (normalizeNumberTypes) {
-    return compareObjects(obj1.convert(Stringify).toJson(), obj2.convert(Stringify).toJson());
-  } else {
-    return compareObjects(obj1.toJson(), obj2.toJson());
-  }
+  return compareValuesDirect(obj1, obj2, Boolean(normalizeNumberTypes));
 }
 
 /**
@@ -314,6 +402,53 @@ export function compareNumberTypeConvertibles<T extends CustomType<T>, U extends
   normalizeNumberTypes?: boolean
 ) {
   return compareCustomTypes(obj1, obj2, normalizeNumberTypes);
+}
+
+/**
+ * Single-pass deep JSON conversion for `clone()`: converts `CustomType` children and
+ * deep-copies plain nested objects/arrays/Dates in one traversal without an extra
+ * `deepCopyPrimitives` pass.
+ */
+function convertValueToJsonDeep(value: any): any {
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    const len = value.length;
+    const copy = new Array(len);
+    for (let i = 0; i < len; i++) {
+      copy[i] = convertValueToJsonDeep(value[i]);
+    }
+    return copy;
+  }
+  if (value instanceof Date) {
+    return new Date(value);
+  }
+  if (typeof value.toJson === 'function') {
+    return convertClassPropertiesToJsonDeep(value);
+  }
+  const copiedObj: Record<string, any> = {};
+  for (const key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key)) {
+      copiedObj[key] = convertValueToJsonDeep(value[key]);
+    }
+  }
+  return copiedObj;
+}
+
+function convertClassPropertiesToJsonDeep(obj: any): JsonObject {
+  const json: JsonObject = {};
+
+  for (const prop in obj) {
+    if (Object.prototype.hasOwnProperty.call(obj, prop)) {
+      const value = obj[prop];
+      if (typeof value !== 'undefined' && typeof value !== 'function') {
+        json[prop] = convertValueToJsonDeep(value);
+      }
+    }
+  }
+
+  return json;
 }
 
 /**
@@ -404,9 +539,7 @@ export function convertClassPropertiesAndMaintainNumberTypes<U extends NumberTyp
   //One huge optimization to avoid redundant conversions is to check if we are doing a bigint -> bigint conversion
   //Note we can't do this with string / numbers due to our NumberifyIfPossible approach)
   //If so, we can just apply the convertFunction to the value directly.
-  const conversionType = typeof convertFunction(0);
-  const isToBigInt = conversionType === 'bigint';
-  if (depth === 0 && isToBigInt && getCurrentType(obj) === 'bigint') {
+  if (depth === 0 && typeof convertFunction(0) === 'bigint' && getCurrentType(obj) === 'bigint') {
     return options?.keepOriginalObject ? obj : new Constructor(deepCopyPrimitives(obj));
   }
 
@@ -416,33 +549,58 @@ export function convertClassPropertiesAndMaintainNumberTypes<U extends NumberTyp
     numberFields = obj.getNumberFieldNames();
   }
 
-  const json: any = options?.keepOriginalObject ? obj : {};
+  const keepOriginal = Boolean(options?.keepOriginalObject);
+  const json: any = keepOriginal ? obj : {};
   const object = obj as any;
   for (const prop in object) {
     if (Object.prototype.hasOwnProperty.call(object, prop)) {
       const value = object[prop];
       const valueType = typeof value;
       if (valueType !== 'undefined' && valueType !== 'function') {
-        if (numberFields.includes(prop)) {
+        if (numberFields.length > 0 && numberFields.includes(prop)) {
           if (valueType === 'bigint' || valueType === 'number' || valueType === 'string') {
             json[prop] = convertFunction(value);
           } else if (Array.isArray(value)) {
-            json[prop] = value.map((item: any) => convertFunction(item));
+            const len = value.length;
+            const target = keepOriginal ? value : new Array(len);
+            for (let i = 0; i < len; i++) {
+              target[i] = convertFunction(value[i]);
+            }
+            json[prop] = target;
           } else if (valueType === 'object' && value !== null) {
+            const target: Record<string, any> = keepOriginal ? value : {};
             for (const [key, val] of Object.entries(value)) {
               if (val !== undefined && val !== null) {
-                value[key] = convertFunction(val as NumberType);
+                target[key] = convertFunction(val as NumberType);
+              } else if (!keepOriginal) {
+                target[key] = val;
               }
             }
+            json[prop] = target;
           }
         } else if (Array.isArray(value)) {
           //we assume no mixed types in arrays
-
-          json[prop] = value.map((item: any) =>
-            typeof item === 'object' && item !== null ? convertClassPropertiesAndMaintainNumberTypes(item, convertFunction, options, depth + 1) : item
-          );
-        } else if (typeof value === 'object' && value !== null) {
-          json[prop] = convertClassPropertiesAndMaintainNumberTypes(value, convertFunction, options, depth + 1);
+          const len = value.length;
+          const target = keepOriginal ? value : new Array(len);
+          for (let i = 0; i < len; i++) {
+            const item = value[i];
+            target[i] =
+              typeof item === 'object' && item !== null
+                ? item instanceof Date
+                  ? keepOriginal
+                    ? item
+                    : new Date(item)
+                  : convertClassPropertiesAndMaintainNumberTypes(item, convertFunction, options, depth + 1)
+                : item;
+          }
+          json[prop] = target;
+        } else if (valueType === 'object' && value !== null) {
+          json[prop] =
+            value instanceof Date
+              ? keepOriginal
+                ? value
+                : new Date(value)
+              : convertClassPropertiesAndMaintainNumberTypes(value, convertFunction, options, depth + 1);
         } else {
           json[prop] = value;
         }
@@ -450,5 +608,5 @@ export function convertClassPropertiesAndMaintainNumberTypes<U extends NumberTyp
     }
   }
 
-  return depth === 0 ? (options?.keepOriginalObject ? json : new Constructor(deepCopyPrimitives(json))) : json;
+  return depth === 0 ? (keepOriginal ? json : new Constructor(json)) : json;
 }

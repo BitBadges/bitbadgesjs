@@ -117,5 +117,96 @@ describe('TokenMetadataDetails', () => {
       expect(result[1].tokenIds[1].end).toBe(10n);
       expect(result[1].metadata?.name).toBe('New Token');
     });
+
+    it('deduplicates 500 existing + 200 overlapping matching updates cleanly to 500 entries (SDK-6 regression)', () => {
+      const existing: TokenMetadataDetails<bigint>[] = [];
+      for (let i = 0; i < 500; i++) {
+        existing.push(
+          new TokenMetadataDetails<bigint>({
+            tokenIds: [{ start: BigInt(i * 10 + 1), end: BigInt(i * 10 + 10) }],
+            metadata: new Metadata<bigint>({
+              name: `Token ${i}`,
+              description: `Description ${i}`,
+              image: `https://example.com/${i}.png`,
+              fetchedAt: 1756500000000n
+            }),
+            uri: `https://example.com/${i}.json`,
+            customData: ''
+          })
+        );
+      }
+
+      const updates: TokenMetadataDetails<bigint>[] = [];
+      for (let i = 0; i < 200; i++) {
+        updates.push(
+          new TokenMetadataDetails<bigint>({
+            tokenIds: [{ start: BigInt(i * 10 + 1), end: BigInt(i * 10 + 5) }],
+            metadata: new Metadata<bigint>({
+              name: `Token ${i}`,
+              description: `Description ${i}`,
+              image: `https://example.com/${i}.png`,
+              fetchedAt: 1756500000000n
+            }),
+            uri: `https://example.com/${i}.json`,
+            customData: ''
+          })
+        );
+      }
+
+      const result = TokenMetadataDetails.batchUpdateTokenMetadata(existing, updates);
+
+      expect(result).toHaveLength(500);
+      for (let i = 0; i < 500; i++) {
+        expect(result[i].uri).toBe(`https://example.com/${i}.json`);
+        expect(result[i].tokenIds).toHaveLength(1);
+        expect(result[i].tokenIds[0].start).toBe(BigInt(i * 10 + 1));
+        expect(result[i].tokenIds[0].end).toBe(BigInt(i * 10 + 10));
+      }
+    });
+
+    it('keeps entries with identical metadata but different uri/customData/fetchedUri/toUploadToIpfs distinct and merges matching undefined metadata', () => {
+      const existing = [
+        new TokenMetadataDetails<bigint>({
+          tokenIds: [{ start: 1n, end: 5n }],
+          metadata: undefined,
+          uri: 'https://example.com/a',
+          customData: ''
+        }),
+        new TokenMetadataDetails<bigint>({
+          tokenIds: [{ start: 6n, end: 10n }],
+          metadata: undefined,
+          uri: 'https://example.com/b',
+          customData: ''
+        })
+      ];
+
+      const updates = [
+        new TokenMetadataDetails<bigint>({
+          tokenIds: [{ start: 11n, end: 12n }],
+          metadata: undefined,
+          uri: 'https://example.com/b',
+          customData: ''
+        }),
+        new TokenMetadataDetails<bigint>({
+          tokenIds: [{ start: 13n, end: 14n }],
+          metadata: undefined,
+          uri: 'https://example.com/b',
+          customData: 'different'
+        }),
+        new TokenMetadataDetails<bigint>({
+          tokenIds: [],
+          metadata: undefined,
+          uri: 'https://example.com/empty',
+          customData: ''
+        })
+      ];
+
+      const result = TokenMetadataDetails.batchUpdateTokenMetadata(existing, updates);
+      expect(result).toHaveLength(3);
+      expect(result[0].tokenIds.map((r) => [r.start, r.end])).toEqual([[1n, 5n]]);
+      expect(result[1].tokenIds.map((r) => [r.start, r.end])).toEqual([[6n, 12n]]);
+      expect(result[2].customData).toBe('different');
+      expect(result[2].tokenIds.map((r) => [r.start, r.end])).toEqual([[13n, 14n]]);
+    });
   });
 });

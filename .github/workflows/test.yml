@@ -39,6 +39,10 @@ jobs:
         working-directory: packages/bitbadgesjs-sdk
         run: bun install --frozen-lockfile
 
+      - name: Typecheck sources and tests
+        working-directory: packages/bitbadgesjs-sdk
+        run: bun run typecheck
+
       - name: Run tests
         working-directory: packages/bitbadgesjs-sdk
         run: bun test scripts/related-repo.test.ts && bun run test

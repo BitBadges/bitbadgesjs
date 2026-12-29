@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpus, tmpdir } from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -14,6 +14,20 @@ import { AddressList } from '../dist/esm/core/addressLists.js';
 import { generateAliasAddressForDenom } from '../dist/esm/core/aliases.js';
 import { PAYMENT_REQUEST_EXAMPLES, paymentRequestExample } from '../dist/esm/cli/utils/payment-request-examples.js';
 import { saveSigningRequest } from '../dist/esm/cli/utils/signing-requests.js';
+
+const CONCURRENCY = Math.max(1, Math.min(4, cpus().length));
+
+async function runPool(tasks: readonly (() => Promise<void>)[], limit = CONCURRENCY): Promise<void> {
+  let cursor = 0;
+  async function worker() {
+    while (cursor < tasks.length) {
+      const idx = cursor++;
+      await tasks[idx]!();
+    }
+  }
+  const workerCount = Math.min(limit, tasks.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+}
 
 const sandbox = mkdtempSync(path.join(tmpdir(), 'bb-agent-workflows-'));
 const entry = path.resolve('dist/cjs/cli/index.js');
@@ -103,9 +117,11 @@ function collectionFixture(value: any, collectionId: string) {
   ).convert(String);
 }
 async function action(name: string, input: Record<string, unknown>, nativeArgs: string[]) {
-  const result = await client.callTool({ name, arguments: input });
+  const [result, native] = await Promise.all([
+    client.callTool({ name, arguments: input }),
+    executeInstalledCli(nativeArgs)
+  ]);
   assert.ok(!result.isError, `${name}: ${JSON.stringify(result)}`);
-  const native = await executeInstalledCli(nativeArgs);
   assert.equal(native.ok, true, JSON.stringify(native));
   assert.deepEqual(result.structuredContent, native, `${name} CLI/MCP parity`);
   actions++;
@@ -131,18 +147,16 @@ try {
   const publicCollection = collections.get('90001');
   assert.equal(publicCollection.collectionApprovals.length, 1);
   publicCollection.collectionApprovals[0].version = '7';
-  const payment = await action('standard_pay_requests_pay', { collectionId: '90001', creator }, ['pay-requests', 'pay', '90001', '--creator', creator]);
-  assert.equal(payment.value.transfers[0].prioritizedApprovals[0].version, '7');
-  for (const [family, tool] of [['products', 'standard_products_show'], ['credit-tokens', 'standard_credit_tokens_show'], ['subscriptions', 'standard_subscriptions_list']]) {
-    const native = await executeInstalledCli([family, family === 'subscriptions' ? 'list' : 'show', '90001']);
-    assert.equal(native.ok, false);
-    assert.match(native.error.message, /not a valid/i);
-    const mcp = await client.callTool({ name: tool, arguments: { collectionId: '90001' } });
-    assert.equal(mcp.isError, true);
-    assert.deepEqual(mcp.structuredContent, native);
-  }
-  let subscriptionId = '';
 
+  // Pre-build all fixture collections with deterministic IDs before running concurrent CLI/MCP actions
+  let subscriptionId = '';
+  const familySpecs: Array<{
+    builder: (typeof families)[number][0];
+    family: (typeof families)[number][1];
+    verb: (typeof families)[number][2];
+    extra: (typeof families)[number][3];
+    collectionId: string;
+  }> = [];
   for (const [builder, family, verb, extra] of families) {
     const definition = listStandardBuilders().find((item) => item.id === builder)!;
     const proposal = await callTool(`build_${builder.replace(/-/g, '_')}`, definition.example);
@@ -150,95 +164,10 @@ try {
     const collectionId = String(collections.size + 1);
     collections.set(collectionId, collectionFixture(proposal.result.value, collectionId));
     if (builder === 'subscription') subscriptionId = collectionId;
-    const input = { collectionId, creator, ...extra };
-    const native = [family, verb, '--creator', creator];
-    for (const [key, value] of Object.entries(extra)) {
-      if (key === 'approvalId') continue;
-      const flag = '--' + key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
-      native.push(value === true ? flag : `${flag}=${value}`);
-    }
-    native.push('--', collectionId);
-    if ('approvalId' in extra) native.push(extra.approvalId);
-    await action(`standard_${family}_${verb}`.replace(/-/g, '_'), input, native);
-    if (builder === 'smart-token') {
-      const inspected = await action('standard_standards_inspect', { collectionId, family: 'smart-token' }, [
-        'standards',
-        'inspect',
-        collectionId,
-        '--family',
-        'smart-token'
-      ]);
-      assert.equal(inspected.configurationSupported, true);
-      assert.equal(inspected.eligibility, 'not-checked');
-      const shown = await action('standard_smart_tokens_show', {collectionId}, ['smart-tokens','show',collectionId]);
-      assert.equal(shown.depositApprovalId, 'smart-token-deposit');
-      assert.equal(typeof shown.tradable, 'boolean');
-      assert.equal(shown.status, undefined);
+    familySpecs.push({ builder, family, verb, extra, collectionId });
+  }
 
-      const c = collections.get(collectionId);
-      c.collectionApprovals.push({ ...c.collectionApprovals[0], approvalId: 'alternate-deposit', version: '7' });
-      const ambiguous = await executeInstalledCli(['smart-tokens', 'deposit', collectionId, '--creator', creator, '--amount', '1', '--base-units']);
-      assert.equal(ambiguous.ok, false);
-      assert.match(ambiguous.error.message, /approval-id/);
-      const exact = await action(
-        'standard_smart_tokens_deposit',
-        { collectionId, creator, amount: '9007199.254740993', approvalId: 'alternate-deposit' },
-        ['smart-tokens', 'deposit', collectionId, '--creator', creator, '--amount', '9007199.254740993', '--approval-id', 'alternate-deposit']
-      );
-      assert.equal(exact.value.transfers[0].balances[0].amount, '9007199254740993');
-      assert.equal(exact.value.transfers[0].prioritizedApprovals[0].version, '7');
-      for (const amount of ['0', '-1', '1e3', '1.0000000001']) {
-        const invalid = await executeInstalledCli([
-          'smart-tokens',
-          'deposit',
-          collectionId,
-          '--creator',
-          creator,
-          '--amount',
-          amount,
-          '--approval-id',
-          'alternate-deposit'
-        ]);
-        assert.equal(invalid.ok, false, amount);
-      }
-      c.invariants.cosmosCoinBackedPath.conversion.sideA.amount = '2';
-      const unsupported = await action('standard_standards_inspect', { collectionId, family: 'smart-token' }, [
-        'standards',
-        'inspect',
-        collectionId,
-        '--family',
-        'smart-token'
-      ]);
-      assert.equal(unsupported.recognized, true);
-      assert.equal(unsupported.configurationSupported, false);
-    }
-    if (builder === 'credit-token') {
-      const units = '9007199254740993';
-      const quote = await action('standard_credit_tokens_quote', { collectionId, units }, ['credit-tokens', 'quote', collectionId, '--units', units]);
-      assert.equal(quote.requestedMultiplier, units);
-      assert.equal(quote.actualMultiplier, units);
-      assert.equal(quote.payment.baseAmount, units);
-      assert.equal(quote.remainingCredits, null);
-      const approval = collections.get(collectionId).collectionApprovals[0];
-      approval.approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier = '2';
-      const rejected = await client.callTool({ name: 'standard_credit_tokens_purchase', arguments: { collectionId, creator, units: '3' } });
-      assert.equal(rejected.isError, true, 'over-limit purchase must fail rather than shrink');
-      const cliRejected = await executeInstalledCli(['credit-tokens', 'purchase', collectionId, '--creator', creator, '--units', '3']);
-      assert.equal(cliRejected.ok, false);
-      assert.match(cliRejected.error.message, /maximum 2/);
-    }
-  }
-  for (const verb of ['enable-renewal', 'subscribe']) {
-    await action(`standard_subscriptions_${verb.replace(/-/g, '_')}`, { collectionId: subscriptionId, creator, approvalId: 'fixture-renewal' }, [
-      'subscriptions',
-      verb,
-      subscriptionId,
-      '--creator',
-      creator,
-      '--approval-id',
-      'fixture-renewal'
-    ]);
-  }
+  const paymentExampleTasks: Array<() => Promise<void>> = [];
   for (const example of PAYMENT_REQUEST_EXAMPLES) {
     const params = paymentRequestExample(example.id);
     const built = await callTool('build_payment_request_v2', params);
@@ -247,43 +176,21 @@ try {
     collections.set(collectionId, collectionFixture(built.result.value, collectionId));
     for (const obligation of params.obligations) {
       const payer = obligation.payer.kind === 'addresses' ? obligation.payer.addresses[0] : 'bb1p0rrel3365scadq5k9pv0x0zp9j22js6dnw70d';
-      await action('standard_pay_requests_pay', { collectionId, creator: payer, obligation: obligation.id }, [
-        'pay-requests',
-        'pay',
-        collectionId,
-        '--creator',
-        payer,
-        '--obligation',
-        obligation.id
-      ]);
+      paymentExampleTasks.push(async () => {
+        await action('standard_pay_requests_pay', { collectionId, creator: payer, obligation: obligation.id }, [
+          'pay-requests',
+          'pay',
+          collectionId,
+          '--creator',
+          payer,
+          '--obligation',
+          obligation.id
+        ]);
+      });
     }
   }
-  const unrelated = {
-    approvalId: 'unrelated-consent',
-    fromListId: 'All',
-    initiatedByListId: creator,
-    tokenIds: [{ start: '9', end: '9' }],
-    transferTimes: [{ start: '1', end: '18446744073709551615' }],
-    ownershipTimes: [{ start: '1', end: '18446744073709551615' }]
-  };
-  incomingApprovals = [unrelated];
-  const renewal = await action('standard_subscriptions_enable_renewal', { collectionId: subscriptionId, creator, approvalId: 'fixture-renewal' }, [
-    'subscriptions',
-    'enable-renewal',
-    subscriptionId,
-    '--creator',
-    creator,
-    '--approval-id',
-    'fixture-renewal'
-  ]);
-  assert.ok(renewal.value.incomingApprovals.some((approval: any) => approval.approvalId === 'unrelated-consent'));
-  failBalances = true;
-  const failed = await client.callTool({ name: 'standard_subscriptions_enable_renewal', arguments: { collectionId: subscriptionId, creator } });
-  assert.equal(failed.isError, true);
-  const unsafe = await client.callTool({ name: 'standard_pay_requests_pay', arguments: { collectionId: '1', creator, browser: true } });
-  assert.equal(unsafe.isError, true);
 
-  // BB-303: vault, ibc-token, and issuer-controlled CLI/MCP workflow parity
+  // BB-303: vault, ibc-token, and issuer-controlled fixtures
   const recovery = 'bb1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zql3w7';
   const vaultBuilt = await callTool('build_vault', {
     backingCoin: 'BADGE',
@@ -294,36 +201,6 @@ try {
   assert.ok(!vaultBuilt.isError, vaultBuilt.text);
   const vaultId = String(collections.size + 1);
   collections.set(vaultId, collectionFixture(vaultBuilt.result.value, vaultId));
-  const vaultShown = await action('standard_vault_show', { collectionId: vaultId }, ['vault', 'show', vaultId]);
-  assert.equal(vaultShown.configurationSupported, true);
-  assert.equal(vaultShown.emergencyRecovery.recoveryAddress, recovery);
-  await action('standard_vault_status', { collectionId: vaultId }, ['vault', 'status', vaultId]);
-  await action('standard_vault_deposit', { collectionId: vaultId, creator, amount: '1', baseUnits: true }, [
-    'vault',
-    'deposit',
-    '--creator',
-    creator,
-    '--amount=1',
-    '--base-units',
-    '--',
-    vaultId
-  ]);
-  await action('standard_vault_withdraw', { collectionId: vaultId, creator, amount: '1', baseUnits: true }, [
-    'vault',
-    'withdraw',
-    '--creator',
-    creator,
-    '--amount=1',
-    '--base-units',
-    '--',
-    vaultId
-  ]);
-  const migrated = await action(
-    'standard_vault_emergency_migrate',
-    { collectionId: vaultId, creator: recovery, from: creator, amount: '1', baseUnits: true },
-    ['vault', 'emergency-migrate', '--creator', recovery, '--from', creator, '--amount=1', '--base-units', '--', vaultId]
-  );
-  assert.equal(migrated.value.transfers[0].toAddresses[0], recovery);
 
   const baseCollectionFields = {
     collectionMetadata: { uri: 'https://example.com/meta.json', customData: '' },
@@ -402,32 +279,6 @@ try {
       ibcId
     )
   );
-  const ibcShown = await action('standard_ibc_token_show', { collectionId: ibcId }, ['ibc-token', 'show', ibcId]);
-  assert.equal(ibcShown.configurationSupported, true);
-  assert.equal(ibcShown.wrapperPaths[0].fullDenom, `badges:${ibcId}:${ibcDenom}`);
-  await action('standard_ibc_token_status', { collectionId: ibcId }, ['ibc-token', 'status', ibcId]);
-  const wrapped = await action('standard_ibc_token_wrap', { collectionId: ibcId, creator, amount: '2.5' }, [
-    'ibc-token',
-    'wrap',
-    '--creator',
-    creator,
-    '--amount=2.5',
-    '--',
-    ibcId
-  ]);
-  assert.equal(wrapped.value.transfers[0].balances[0].amount, '2500000');
-  assert.equal(wrapped.value.transfers[0].toAddresses[0], ibcAddress);
-  const unwrapped = await action('standard_ibc_token_unwrap', { collectionId: ibcId, creator, amount: '500000', baseUnits: true }, [
-    'ibc-token',
-    'unwrap',
-    '--creator',
-    creator,
-    '--amount=500000',
-    '--base-units',
-    '--',
-    ibcId
-  ]);
-  assert.equal(unwrapped.value.transfers[0].from, ibcAddress);
 
   const issuerId = String(collections.size + 1);
   collections.set(
@@ -466,49 +317,6 @@ try {
       issuerId
     )
   );
-  const issuerShown = await action('standard_issuer_controlled_show', { collectionId: issuerId }, ['issuer-controlled', 'show', issuerId]);
-  assert.equal(issuerShown.configurationSupported, true);
-  assert.equal(issuerShown.manager, creator);
-  await action('standard_issuer_controlled_status', { collectionId: issuerId }, ['issuer-controlled', 'status', issuerId]);
-  await action('standard_issuer_controlled_mint', { collectionId: issuerId, creator, to: recovery, tokenId: '1', amount: '5' }, [
-    'issuer-controlled',
-    'mint',
-    '--creator',
-    creator,
-    '--to',
-    recovery,
-    '--token-id=1',
-    '--amount=5',
-    '--',
-    issuerId
-  ]);
-  await action(
-    'standard_issuer_controlled_transfer',
-    { collectionId: issuerId, creator, from: recovery, to: creator, tokenId: '1', amount: '2' },
-    ['issuer-controlled', 'transfer', '--creator', creator, '--from', recovery, '--to', creator, '--token-id=1', '--amount=2', '--', issuerId]
-  );
-  await action('standard_issuer_controlled_revoke', { collectionId: issuerId, creator, from: recovery, tokenId: '1', amount: '1' }, [
-    'issuer-controlled',
-    'revoke',
-    '--creator',
-    creator,
-    '--from',
-    recovery,
-    '--token-id=1',
-    '--amount=1',
-    '--',
-    issuerId
-  ]);
-  const frozen = await action('standard_issuer_controlled_freeze', { collectionId: issuerId, creator }, [
-    'issuer-controlled',
-    'freeze',
-    '--creator',
-    creator,
-    '--',
-    issuerId
-  ]);
-  assert.equal(frozen.typeUrl, '/tokenization.MsgUniversalUpdateCollection');
-  assert.equal(frozen.value.manager, '');
 
   const requestId = 'a'.repeat(32);
   saveSigningRequest({
@@ -523,18 +331,306 @@ try {
     signOnly: false,
     txsInfo: [{ type: 'MsgSend', msg: {} }]
   });
-  assert.deepEqual((await executeInstalledCli(['dev', 'requests', 'list'])).data.requestIds, [requestId]);
-  for (const verb of ['status', 'resume']) {
-    const result = await executeInstalledCli(['dev', 'requests', verb, requestId]);
-    assert.equal(result.ok, true);
-    assert.equal(result.data.outcome, 'unknown');
-    assert.equal(result.data.retrySafe, false);
-    assert.equal(result.data.canResume, false);
-    assert.equal(result.data.signUrl, undefined);
-  }
-  const recovered = await client.callTool({ name: 'signing_request_status', arguments: { requestId, resume: true } });
-  assert.equal(recovered.isError, undefined);
-  assert.equal((recovered.structuredContent as any).outcome, 'unknown');
+
+  // Phase 1: independent read-only / per-collection workflow tasks run with bounded concurrency
+  const phase1Tasks: Array<() => Promise<void>> = [
+    async () => {
+      const payment = await action('standard_pay_requests_pay', { collectionId: '90001', creator }, ['pay-requests', 'pay', '90001', '--creator', creator]);
+      assert.equal(payment.value.transfers[0].prioritizedApprovals[0].version, '7');
+    },
+    ...(
+      [
+        ['products', 'standard_products_show'],
+        ['credit-tokens', 'standard_credit_tokens_show'],
+        ['subscriptions', 'standard_subscriptions_list']
+      ] as const
+    ).map(([family, tool]) => async () => {
+      const [native, mcp] = await Promise.all([
+        executeInstalledCli([family, family === 'subscriptions' ? 'list' : 'show', '90001']),
+        client.callTool({ name: tool, arguments: { collectionId: '90001' } })
+      ]);
+      assert.equal(native.ok, false);
+      assert.match(native.error.message, /not a valid/i);
+      assert.equal(mcp.isError, true);
+      assert.deepEqual(mcp.structuredContent, native);
+    }),
+    ...familySpecs.map(({ builder, family, verb, extra, collectionId }) => async () => {
+      const input = { collectionId, creator, ...extra };
+      const native = [family, verb, '--creator', creator];
+      for (const [key, value] of Object.entries(extra)) {
+        if (key === 'approvalId') continue;
+        const flag = '--' + key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+        native.push(value === true ? flag : `${flag}=${value}`);
+      }
+      native.push('--', collectionId);
+      if ('approvalId' in extra) native.push(extra.approvalId);
+      await action(`standard_${family}_${verb}`.replace(/-/g, '_'), input, native);
+      if (builder === 'smart-token') {
+        const [inspected, shown] = await Promise.all([
+          action('standard_standards_inspect', { collectionId, family: 'smart-token' }, [
+            'standards',
+            'inspect',
+            collectionId,
+            '--family',
+            'smart-token'
+          ]),
+          action('standard_smart_tokens_show', { collectionId }, ['smart-tokens', 'show', collectionId])
+        ]);
+        assert.equal(inspected.configurationSupported, true);
+        assert.equal(inspected.eligibility, 'not-checked');
+        assert.equal(shown.depositApprovalId, 'smart-token-deposit');
+        assert.equal(typeof shown.tradable, 'boolean');
+        assert.equal(shown.status, undefined);
+
+        const c = collections.get(collectionId);
+        c.collectionApprovals.push({ ...c.collectionApprovals[0], approvalId: 'alternate-deposit', version: '7' });
+        const [ambiguous, exact, ...invalids] = await Promise.all([
+          executeInstalledCli(['smart-tokens', 'deposit', collectionId, '--creator', creator, '--amount', '1', '--base-units']),
+          action(
+            'standard_smart_tokens_deposit',
+            { collectionId, creator, amount: '9007199.254740993', approvalId: 'alternate-deposit' },
+            ['smart-tokens', 'deposit', collectionId, '--creator', creator, '--amount', '9007199.254740993', '--approval-id', 'alternate-deposit']
+          ),
+          ...['0', '-1', '1e3', '1.0000000001'].map((amount) =>
+            executeInstalledCli([
+              'smart-tokens',
+              'deposit',
+              collectionId,
+              '--creator',
+              creator,
+              '--amount',
+              amount,
+              '--approval-id',
+              'alternate-deposit'
+            ]).then((invalid) => ({ amount, invalid }))
+          )
+        ]);
+        assert.equal(ambiguous.ok, false);
+        assert.match(ambiguous.error.message, /approval-id/);
+        assert.equal(exact.value.transfers[0].balances[0].amount, '9007199254740993');
+        assert.equal(exact.value.transfers[0].prioritizedApprovals[0].version, '7');
+        for (const { amount, invalid } of invalids) {
+          assert.equal(invalid.ok, false, amount);
+        }
+        c.invariants.cosmosCoinBackedPath.conversion.sideA.amount = '2';
+        const unsupported = await action('standard_standards_inspect', { collectionId, family: 'smart-token' }, [
+          'standards',
+          'inspect',
+          collectionId,
+          '--family',
+          'smart-token'
+        ]);
+        assert.equal(unsupported.recognized, true);
+        assert.equal(unsupported.configurationSupported, false);
+      }
+      if (builder === 'credit-token') {
+        const units = '9007199254740993';
+        const quote = await action('standard_credit_tokens_quote', { collectionId, units }, ['credit-tokens', 'quote', collectionId, '--units', units]);
+        assert.equal(quote.requestedMultiplier, units);
+        assert.equal(quote.actualMultiplier, units);
+        assert.equal(quote.payment.baseAmount, units);
+        assert.equal(quote.remainingCredits, null);
+        const approval = collections.get(collectionId).collectionApprovals[0];
+        approval.approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier = '2';
+        const [rejected, cliRejected] = await Promise.all([
+          client.callTool({ name: 'standard_credit_tokens_purchase', arguments: { collectionId, creator, units: '3' } }),
+          executeInstalledCli(['credit-tokens', 'purchase', collectionId, '--creator', creator, '--units', '3'])
+        ]);
+        assert.equal(rejected.isError, true, 'over-limit purchase must fail rather than shrink');
+        assert.equal(cliRejected.ok, false);
+        assert.match(cliRejected.error.message, /maximum 2/);
+      }
+    }),
+    ...(['enable-renewal', 'subscribe'] as const).map((verb) => async () => {
+      await action(`standard_subscriptions_${verb.replace(/-/g, '_')}`, { collectionId: subscriptionId, creator, approvalId: 'fixture-renewal' }, [
+        'subscriptions',
+        verb,
+        subscriptionId,
+        '--creator',
+        creator,
+        '--approval-id',
+        'fixture-renewal'
+      ]);
+    }),
+    ...paymentExampleTasks,
+    async () => {
+      const vaultShown = await action('standard_vault_show', { collectionId: vaultId }, ['vault', 'show', vaultId]);
+      assert.equal(vaultShown.configurationSupported, true);
+      assert.equal(vaultShown.emergencyRecovery.recoveryAddress, recovery);
+    },
+    async () => {
+      await action('standard_vault_status', { collectionId: vaultId }, ['vault', 'status', vaultId]);
+    },
+    async () => {
+      await action('standard_vault_deposit', { collectionId: vaultId, creator, amount: '1', baseUnits: true }, [
+        'vault',
+        'deposit',
+        '--creator',
+        creator,
+        '--amount=1',
+        '--base-units',
+        '--',
+        vaultId
+      ]);
+    },
+    async () => {
+      await action('standard_vault_withdraw', { collectionId: vaultId, creator, amount: '1', baseUnits: true }, [
+        'vault',
+        'withdraw',
+        '--creator',
+        creator,
+        '--amount=1',
+        '--base-units',
+        '--',
+        vaultId
+      ]);
+    },
+    async () => {
+      const migrated = await action(
+        'standard_vault_emergency_migrate',
+        { collectionId: vaultId, creator: recovery, from: creator, amount: '1', baseUnits: true },
+        ['vault', 'emergency-migrate', '--creator', recovery, '--from', creator, '--amount=1', '--base-units', '--', vaultId]
+      );
+      assert.equal(migrated.value.transfers[0].toAddresses[0], recovery);
+    },
+    async () => {
+      const ibcShown = await action('standard_ibc_token_show', { collectionId: ibcId }, ['ibc-token', 'show', ibcId]);
+      assert.equal(ibcShown.configurationSupported, true);
+      assert.equal(ibcShown.wrapperPaths[0].fullDenom, `badges:${ibcId}:${ibcDenom}`);
+    },
+    async () => {
+      await action('standard_ibc_token_status', { collectionId: ibcId }, ['ibc-token', 'status', ibcId]);
+    },
+    async () => {
+      const wrapped = await action('standard_ibc_token_wrap', { collectionId: ibcId, creator, amount: '2.5' }, [
+        'ibc-token',
+        'wrap',
+        '--creator',
+        creator,
+        '--amount=2.5',
+        '--',
+        ibcId
+      ]);
+      assert.equal(wrapped.value.transfers[0].balances[0].amount, '2500000');
+      assert.equal(wrapped.value.transfers[0].toAddresses[0], ibcAddress);
+    },
+    async () => {
+      const unwrapped = await action('standard_ibc_token_unwrap', { collectionId: ibcId, creator, amount: '500000', baseUnits: true }, [
+        'ibc-token',
+        'unwrap',
+        '--creator',
+        creator,
+        '--amount=500000',
+        '--base-units',
+        '--',
+        ibcId
+      ]);
+      assert.equal(unwrapped.value.transfers[0].from, ibcAddress);
+    },
+    async () => {
+      const issuerShown = await action('standard_issuer_controlled_show', { collectionId: issuerId }, ['issuer-controlled', 'show', issuerId]);
+      assert.equal(issuerShown.configurationSupported, true);
+      assert.equal(issuerShown.manager, creator);
+    },
+    async () => {
+      await action('standard_issuer_controlled_status', { collectionId: issuerId }, ['issuer-controlled', 'status', issuerId]);
+    },
+    async () => {
+      await action('standard_issuer_controlled_mint', { collectionId: issuerId, creator, to: recovery, tokenId: '1', amount: '5' }, [
+        'issuer-controlled',
+        'mint',
+        '--creator',
+        creator,
+        '--to',
+        recovery,
+        '--token-id=1',
+        '--amount=5',
+        '--',
+        issuerId
+      ]);
+    },
+    async () => {
+      await action(
+        'standard_issuer_controlled_transfer',
+        { collectionId: issuerId, creator, from: recovery, to: creator, tokenId: '1', amount: '2' },
+        ['issuer-controlled', 'transfer', '--creator', creator, '--from', recovery, '--to', creator, '--token-id=1', '--amount=2', '--', issuerId]
+      );
+    },
+    async () => {
+      await action('standard_issuer_controlled_revoke', { collectionId: issuerId, creator, from: recovery, tokenId: '1', amount: '1' }, [
+        'issuer-controlled',
+        'revoke',
+        '--creator',
+        creator,
+        '--from',
+        recovery,
+        '--token-id=1',
+        '--amount=1',
+        '--',
+        issuerId
+      ]);
+    },
+    async () => {
+      const frozen = await action('standard_issuer_controlled_freeze', { collectionId: issuerId, creator }, [
+        'issuer-controlled',
+        'freeze',
+        '--creator',
+        creator,
+        '--',
+        issuerId
+      ]);
+      assert.equal(frozen.typeUrl, '/tokenization.MsgUniversalUpdateCollection');
+      assert.equal(frozen.value.manager, '');
+    },
+    async () => {
+      assert.deepEqual((await executeInstalledCli(['dev', 'requests', 'list'])).data.requestIds, [requestId]);
+    },
+    ...(['status', 'resume'] as const).map((verb) => async () => {
+      const result = await executeInstalledCli(['dev', 'requests', verb, requestId]);
+      assert.equal(result.ok, true);
+      assert.equal(result.data.outcome, 'unknown');
+      assert.equal(result.data.retrySafe, false);
+      assert.equal(result.data.canResume, false);
+      assert.equal(result.data.signUrl, undefined);
+    }),
+    async () => {
+      const recovered = await client.callTool({ name: 'signing_request_status', arguments: { requestId, resume: true } });
+      assert.equal(recovered.isError, undefined);
+      assert.equal((recovered.structuredContent as any).outcome, 'unknown');
+    }
+  ];
+
+  await runPool(phase1Tasks);
+
+  // Phase 2: tests that mutate shared HTTP fixture flags (`incomingApprovals`, `failBalances`)
+  const unrelated = {
+    approvalId: 'unrelated-consent',
+    fromListId: 'All',
+    initiatedByListId: creator,
+    tokenIds: [{ start: '9', end: '9' }],
+    transferTimes: [{ start: '1', end: '18446744073709551615' }],
+    ownershipTimes: [{ start: '1', end: '18446744073709551615' }]
+  };
+  incomingApprovals = [unrelated];
+  const renewal = await action('standard_subscriptions_enable_renewal', { collectionId: subscriptionId, creator, approvalId: 'fixture-renewal' }, [
+    'subscriptions',
+    'enable-renewal',
+    subscriptionId,
+    '--creator',
+    creator,
+    '--approval-id',
+    'fixture-renewal'
+  ]);
+  assert.ok(renewal.value.incomingApprovals.some((approval: any) => approval.approvalId === 'unrelated-consent'));
+
+  failBalances = true;
+  const [failed, unsafe] = await Promise.all([
+    client.callTool({ name: 'standard_subscriptions_enable_renewal', arguments: { collectionId: subscriptionId, creator } }),
+    client.callTool({ name: 'standard_pay_requests_pay', arguments: { collectionId: '1', creator, browser: true } })
+  ]);
+  assert.equal(failed.isError, true);
+  assert.equal(unsafe.isError, true);
+
   assert.deepEqual(unexpected, []);
   console.log(
     `Agent workflows passed: ${actions} CLI/MCP proposal comparisons across nine standard families and all nine payment examples; approval preservation, failure propagation, and lost-listener recovery verified. Local HTTP fixtures only, no signing or broadcast.`
