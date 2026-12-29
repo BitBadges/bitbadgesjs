@@ -2,7 +2,7 @@ import axios from 'axios';
 import { BigIntify, Numberify, Stringify } from '@/common/string-numbers.js';
 import { BitBadgesAPI, BitBadgesApi, BitBadgesAdminAPI } from './BitBadgesApi.js';
 import { BaseBitBadgesApi, DEFAULT_API_TIMEOUT_MS } from './base.js';
-import { BitBadgesCollection } from './BitBadgesCollection.js';
+import { BitBadgesCollection, GetCollectionsSuccessResponse } from './BitBadgesCollection.js';
 import { BitBadgesUserInfo } from './BitBadgesUserInfo.js';
 
 const KEY = 'test-secret-key-123';
@@ -747,5 +747,153 @@ describe('BitBadgesCollection & BitBadgesUserInfo O(N) response merges (SDK-6)',
     expect(user.activity).toHaveLength(3);
     const byId = Object.fromEntries(user.activity.map((a) => [a._docId, (a as any).txHash]));
     expect(byId).toEqual({ a1: 'first', a2: 'second', a3: 'third' });
+  });
+
+  it('resolves large collection/user views via O(N+V) Map lookup preserving first-match and undefined for missing docs', () => {
+    const activity = Array.from({ length: 25 }, (_, i) => ({
+      _docId: `act-${i}`,
+      collectionId: '42',
+      from: 'Mint',
+      to: ['bb1user'],
+      initiatedBy: 'bb1user',
+      balances: [],
+      timestamp: BigInt(100 + i),
+      block: BigInt(i),
+      txHash: `tx-${i}`
+    }));
+    // Add duplicate _docId to assert first-match parity with Array.prototype.find
+    activity.push({ ...activity[3], txHash: 'tx-3-dup' });
+
+    const col = new BitBadgesCollection<bigint>({
+      _docId: '42',
+      collectionId: '42',
+      createdBy: 'bb1creator',
+      manager: 'bb1creator',
+      createdBlock: 1n,
+      createdTimestamp: 1n,
+      validTokenIds: [
+        { start: 1n, end: 10n },
+        { start: 50n, end: 99n }
+      ],
+      standards: [],
+      customData: '',
+      isArchived: false,
+      mintEscrowAddress: 'bb1creator',
+      collectionMetadata: { uri: 'ipfs://col', customData: '', metadata: { name: 'Col', description: '', image: '' } },
+      tokenMetadata: [
+        {
+          uri: 'ipfs://tok/{id}',
+          fetchedUri: 'ipfs://tok/1',
+          customData: '',
+          tokenIds: [{ start: 1n, end: 1n }],
+          metadata: { name: 'One', description: '', image: '' }
+        },
+        {
+          uri: 'ipfs://tok/{id}',
+          customData: '',
+          tokenIds: [{ start: 2n, end: 3n }]
+        }
+      ],
+      collectionApprovals: [],
+      collectionPermissions: {
+        canDeleteCollection: [{ permanentlyPermittedTimes: [{ start: 1n, end: 1000n }], permanentlyForbiddenTimes: [] }],
+        canArchiveCollection: [{ permanentlyPermittedTimes: [], permanentlyForbiddenTimes: [{ start: 1n, end: 1000n }] }],
+        canUpdateStandards: [],
+        canUpdateCustomData: [],
+        canUpdateManager: [],
+        canUpdateCollectionMetadata: [],
+        canUpdateValidTokenIds: [],
+        canUpdateTokenMetadata: [],
+        canUpdateCollectionApprovals: [],
+        canAddMoreAliasPaths: [],
+        canAddMoreCosmosCoinWrapperPaths: []
+      },
+      defaultBalances: {
+        balances: [],
+        outgoingApprovals: [],
+        incomingApprovals: [],
+        autoApproveSelfInitiatedOutgoingTransfers: true,
+        autoApproveSelfInitiatedIncomingTransfers: true,
+        autoApproveAllIncomingTransfers: true,
+        userPermissions: {
+          canUpdateOutgoingApprovals: [],
+          canUpdateIncomingApprovals: [],
+          canUpdateAutoApproveSelfInitiatedOutgoingTransfers: [],
+          canUpdateAutoApproveSelfInitiatedIncomingTransfers: [],
+          canUpdateAutoApproveAllIncomingTransfers: []
+        }
+      },
+      updateHistory: [],
+      cosmosCoinWrapperPaths: [],
+      aliasPaths: [],
+      invariants: {
+        noCustomOwnershipTimes: false,
+        maxSupplyPerId: 0n,
+        noForcefulPostMintTransfers: false,
+        disablePoolCreation: false,
+        evmQueryChallenges: []
+      },
+      activity,
+      owners: [],
+      challengeTrackers: [],
+      approvalTrackers: [],
+      listings: [],
+      claims: [],
+      views: {
+        all: {
+          ids: ['act-24', 'act-3', 'missing-id', 'act-0'],
+          pagination: { bookmark: '', hasMore: false },
+          type: 'transferActivity'
+        }
+      }
+    } as any);
+
+    const view = col.getActivityView('all');
+    expect(view.map((d) => d?._docId)).toEqual(['act-24', 'act-3', undefined, 'act-0']);
+    expect((view[1] as any).txHash).toBe('tx-3');
+
+    expect(col.getMaxTokenId()).toBe(99n);
+    expect(col.checkCanDeleteCollection(500n)).toBeNull();
+    expect(col.checkCanArchiveCollection(500n)).toBeInstanceOf(Error);
+
+    const prunedMeta = col.pruneMetadataToFetch({ uris: ['ipfs://tok/1', 'ipfs://tok/2'], tokenIds: [1n, 2n] });
+    expect(prunedMeta.doNotFetchCollectionMetadata).toBe(true);
+    expect(prunedMeta.uris).toEqual(['ipfs://tok/2', 'ipfs://tok/2']);
+    expect(col.isRedundantRequest({ metadataToFetch: { uris: ['ipfs://tok/1'] } })).toBe(true);
+    expect(col.isRedundantRequest({ metadataToFetch: { uris: ['ipfs://tok/2'] } })).toBe(false);
+
+    const resp = new GetCollectionsSuccessResponse<bigint>({ collections: [col] });
+    const converted = resp.convert(Stringify);
+    expect(converted.collections[0]).toBeInstanceOf(BitBadgesCollection);
+    expect(converted.collections[0]?.createdBlock).toBe('1');
+    expect(converted.collections[0]?.getMaxTokenId()).toBe(99n);
+
+    const user = new BitBadgesUserInfo<bigint>({
+      _docId: 'bb1user',
+      address: 'bb1user',
+      bitbadgesAddress: 'bb1user',
+      ethAddress: '0x0',
+      chain: 'Cosmos',
+      pubKeyType: 'secp256k1',
+      publicKey: '',
+      accountNumber: 1n,
+      sequence: 1n,
+      seenActivity: 0n,
+      createdAt: 0n,
+      collected: [],
+      activity,
+      challengeTrackers: [],
+      approvalTrackers: [],
+      siwbbRequests: [],
+      claimActivity: [],
+      pointsActivity: [],
+      views: {
+        v: { ids: ['act-10', 'act-3', 'nope'], pagination: { bookmark: '', hasMore: false }, type: 'transferActivity' }
+      }
+    } as any);
+
+    const userView = user.getAccountActivityView('v');
+    expect(userView.map((d) => d?._docId)).toEqual(['act-10', 'act-3', undefined]);
+    expect((userView[1] as any).txHash).toBe('tx-3');
   });
 });

@@ -113,37 +113,33 @@ export function universalRemoveOverlaps(
   handled: UniversalPermissionDetails,
   valueToCheck: UniversalPermissionDetails
 ): [UniversalPermissionDetails[], UniversalPermissionDetails[]] {
+  // Short-circuit on the first non-overlapping dimension (cheap UintRange checks first)
+  // so disjoint pairs avoid allocating AddressList/UintRange overlap results.
   const [timelineTimesAfterRemoval, removedTimelineTimes] = valueToCheck.timelineTime.getOverlapDetails(handled.timelineTime);
+  if (removedTimelineTimes.length === 0) return [[valueToCheck], []];
+
   const [tokensAfterRemoval, removedTokens] = valueToCheck.tokenId.getOverlapDetails(handled.tokenId);
+  if (removedTokens.length === 0) return [[valueToCheck], []];
+
   const [transferTimesAfterRemoval, removedTransferTimes] = valueToCheck.transferTime.getOverlapDetails(handled.transferTime);
+  if (removedTransferTimes.length === 0) return [[valueToCheck], []];
+
   const [ownershipTimesAfterRemoval, removedOwnershipTimes] = valueToCheck.ownershipTime.getOverlapDetails(handled.ownershipTime);
+  if (removedOwnershipTimes.length === 0) return [[valueToCheck], []];
 
   const [toListAfterRemoval, removedToList] = valueToCheck.toList.getOverlapDetails(handled.toList);
-  const [fromListAfterRemoval, removedFromList] = valueToCheck.fromList.getOverlapDetails(handled.fromList);
-  const [initiatedByListAfterRemoval, removedInitiatedByList] = valueToCheck.initiatedByList.getOverlapDetails(handled.initiatedByList);
-  const [approvalIdListAfterRemoval, removedApprovalIdList] = valueToCheck.approvalIdList.getOverlapDetails(handled.approvalIdList);
+  if (removedToList.isEmpty()) return [[valueToCheck], []];
 
-  const removedToListIsEmpty = removedToList.isEmpty();
-  const removedFromListIsEmpty = removedFromList.isEmpty();
-  const removedInitiatedByListIsEmpty = removedInitiatedByList.isEmpty();
-  const removedApprovalIdListIsEmpty = removedApprovalIdList.isEmpty();
+  const [fromListAfterRemoval, removedFromList] = valueToCheck.fromList.getOverlapDetails(handled.fromList);
+  if (removedFromList.isEmpty()) return [[valueToCheck], []];
+
+  const [initiatedByListAfterRemoval, removedInitiatedByList] = valueToCheck.initiatedByList.getOverlapDetails(handled.initiatedByList);
+  if (removedInitiatedByList.isEmpty()) return [[valueToCheck], []];
+
+  const [approvalIdListAfterRemoval, removedApprovalIdList] = valueToCheck.approvalIdList.getOverlapDetails(handled.approvalIdList);
+  if (removedApprovalIdList.isEmpty()) return [[valueToCheck], []];
 
   const remaining: UniversalPermissionDetails[] = [];
-
-  //If we didn't remove anything at all
-  if (
-    removedTimelineTimes.length === 0 ||
-    removedTokens.length === 0 ||
-    removedTransferTimes.length === 0 ||
-    removedOwnershipTimes.length === 0 ||
-    removedToListIsEmpty ||
-    removedFromListIsEmpty ||
-    removedInitiatedByListIsEmpty ||
-    removedApprovalIdListIsEmpty
-  ) {
-    remaining.push(valueToCheck);
-    return [remaining, []];
-  }
   for (const timelineTimeAfterRemoval of timelineTimesAfterRemoval) {
     remaining.push({
       timelineTime: timelineTimeAfterRemoval,
@@ -309,14 +305,11 @@ export function universalRemoveOverlaps(
 }
 
 export function GetUintRangesWithOptions(_ranges: UintRangeArray<bigint>, uses: boolean): UintRangeArray<bigint> {
-  let ranges = _ranges.map((x) => x.convert(BigIntify));
-
   if (!uses) {
-    ranges = [new UintRange({ start: BigInt(1), end: BigInt(1) })]; // dummy range
-    return UintRangeArray.From(ranges);
+    return UintRangeArray.From([new UintRange({ start: 1n, end: 1n })]); // dummy range
   }
 
-  return UintRangeArray.From(ranges);
+  return _ranges.convert(BigIntify);
 }
 
 export function GetListIdWithOptions(listId: string, uses?: boolean): string {
@@ -328,14 +321,11 @@ export function GetListIdWithOptions(listId: string, uses?: boolean): string {
 }
 
 export function GetListWithOptions(_list: AddressList, uses: boolean): AddressList {
-  const list = new AddressList(_list);
-
   if (!uses) {
-    list.addresses = [];
-    list.whitelist = false;
+    return new AddressList({ ..._list, addresses: [], whitelist: false });
   }
 
-  return list;
+  return new AddressList(_list);
 }
 
 //TODO: This is a mess and is not needed but requires some refactoring.
@@ -484,7 +474,11 @@ export function GetFirstMatchOnly(
               }
             ];
 
-            const [, remainingAfterHandledIsRemoved] = getOverlapsAndNonOverlaps(brokenDown, handled);
+            let remainingAfterHandledIsRemoved = brokenDown;
+            for (let hi = 0; hi < handled.length; hi++) {
+              if (remainingAfterHandledIsRemoved.length === 0) break;
+              [remainingAfterHandledIsRemoved] = universalRemoveOverlapFromValues(handled[hi], remainingAfterHandledIsRemoved);
+            }
             for (const remaining of remainingAfterHandledIsRemoved) {
               handled.push({
                 timelineTime: remaining.timelineTime,
@@ -611,47 +605,38 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
   while (unhandledLeft) {
     unhandledLeft = false;
 
-    for (let i = 0; i < merged.length; i++) {
+    outer: for (let i = 0; i < merged.length; i++) {
+      const first = merged[i];
       for (let j = i + 1; j < merged.length; j++) {
-        const first = merged[i];
         const second = merged[j];
 
         const tokenIdsAreSame = areUintRangeArraysEqual(first.tokenIds, second.tokenIds);
         const timelineTimesAreSame = areUintRangeArraysEqual(first.timelineTimes, second.timelineTimes);
         const transferTimesAreSame = areUintRangeArraysEqual(first.transferTimes, second.transferTimes);
         const ownershipTimesAreSame = areUintRangeArraysEqual(first.ownershipTimes, second.ownershipTimes);
-        const toListsAreSame = areAddressListsEqual(first.toList, second.toList);
-        const fromListsAreSame = areAddressListsEqual(first.fromList, second.fromList);
-        const initiatedByListsAreSame = areAddressListsEqual(first.initiatedByList, second.initiatedByList);
-        const approvalIdListsAreSame = areAddressListsEqual(first.approvalIdList, second.approvalIdList);
 
-        const permittedTimesAreSame = areUintRangeArraysEqual(first.permanentlyPermittedTimes, second.permanentlyPermittedTimes);
-        const forbiddenTimesAreSame = areUintRangeArraysEqual(first.permanentlyForbiddenTimes, second.permanentlyForbiddenTimes);
-        const arbitraryValuesAreSame = areArbitraryValuesEqual(first.arbitraryValue, second.arbitraryValue);
+        const sameCount =
+          (tokenIdsAreSame ? 1 : 0) +
+          (timelineTimesAreSame ? 1 : 0) +
+          (transferTimesAreSame ? 1 : 0) +
+          (ownershipTimesAreSame ? 1 : 0);
 
-        let sameCount = 0;
-        if (tokenIdsAreSame) sameCount++;
-        if (timelineTimesAreSame) sameCount++;
-        if (transferTimesAreSame) sameCount++;
-        if (ownershipTimesAreSame) sameCount++;
+        if (sameCount < 3) continue;
 
-        let addressSameCount = 0;
-        if (toListsAreSame) addressSameCount++;
-        if (fromListsAreSame) addressSameCount++;
-        if (initiatedByListsAreSame) addressSameCount++;
-        if (approvalIdListsAreSame) addressSameCount++;
+        if (sameCount === 3) {
+          if (
+            !areAddressListsEqual(first.toList, second.toList) ||
+            !areAddressListsEqual(first.fromList, second.fromList) ||
+            !areAddressListsEqual(first.initiatedByList, second.initiatedByList) ||
+            !areAddressListsEqual(first.approvalIdList, second.approvalIdList) ||
+            !areUintRangeArraysEqual(first.permanentlyPermittedTimes, second.permanentlyPermittedTimes) ||
+            !areUintRangeArraysEqual(first.permanentlyForbiddenTimes, second.permanentlyForbiddenTimes) ||
+            !areArbitraryValuesEqual(first.arbitraryValue, second.arbitraryValue)
+          ) {
+            continue;
+          }
 
-        if (
-          sameCount === 3 &&
-          approvalIdListsAreSame &&
-          toListsAreSame &&
-          fromListsAreSame &&
-          initiatedByListsAreSame &&
-          permittedTimesAreSame &&
-          forbiddenTimesAreSame &&
-          arbitraryValuesAreSame
-        ) {
-          merged.push({
+          const combined: MergedUniversalPermissionDetails = {
             tokenIds: !tokenIdsAreSame ? unionUintRangeArrays(first.tokenIds, second.tokenIds) : first.tokenIds.clone(),
             timelineTimes: !timelineTimesAreSame ? unionUintRangeArrays(first.timelineTimes, second.timelineTimes) : first.timelineTimes.clone(),
             transferTimes: !transferTimesAreSame ? unionUintRangeArrays(first.transferTimes, second.transferTimes) : first.transferTimes.clone(),
@@ -663,16 +648,39 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
             permanentlyPermittedTimes: first.permanentlyPermittedTimes,
             permanentlyForbiddenTimes: first.permanentlyForbiddenTimes,
             arbitraryValue: first.arbitraryValue
-          });
+          };
 
-          merged = merged.filter((_, idx) => idx !== i && idx !== j);
+          merged.splice(j, 1);
+          merged.splice(i, 1);
+          merged.push(combined);
 
           unhandledLeft = true;
-          i = Number.MAX_SAFE_INTEGER;
-          j = Number.MAX_SAFE_INTEGER;
-        } else if (sameCount === 4 && addressSameCount == 3 && permittedTimesAreSame && forbiddenTimesAreSame && arbitraryValuesAreSame) {
+          break outer;
+        } else {
+          // sameCount === 4
+          const toListsAreSame = areAddressListsEqual(first.toList, second.toList);
+          const fromListsAreSame = areAddressListsEqual(first.fromList, second.fromList);
+          if (!toListsAreSame && !fromListsAreSame) continue;
+          const initiatedByListsAreSame = areAddressListsEqual(first.initiatedByList, second.initiatedByList);
+          const approvalIdListsAreSame = areAddressListsEqual(first.approvalIdList, second.approvalIdList);
+
+          const addressSameCount =
+            (toListsAreSame ? 1 : 0) +
+            (fromListsAreSame ? 1 : 0) +
+            (initiatedByListsAreSame ? 1 : 0) +
+            (approvalIdListsAreSame ? 1 : 0);
+
+          if (
+            addressSameCount !== 3 ||
+            !areUintRangeArraysEqual(first.permanentlyPermittedTimes, second.permanentlyPermittedTimes) ||
+            !areUintRangeArraysEqual(first.permanentlyForbiddenTimes, second.permanentlyForbiddenTimes) ||
+            !areArbitraryValuesEqual(first.arbitraryValue, second.arbitraryValue)
+          ) {
+            continue;
+          }
+
           // Merge address lists using union (handles both same and different whitelist flags)
-          merged.push({
+          const combined: MergedUniversalPermissionDetails = {
             tokenIds: first.tokenIds.clone(),
             timelineTimes: first.timelineTimes.clone(),
             transferTimes: first.transferTimes.clone(),
@@ -688,13 +696,14 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
             permanentlyPermittedTimes: first.permanentlyPermittedTimes,
             permanentlyForbiddenTimes: first.permanentlyForbiddenTimes,
             arbitraryValue: first.arbitraryValue
-          });
+          };
 
-          merged = merged.filter((_, idx) => idx !== i && idx !== j);
+          merged.splice(j, 1);
+          merged.splice(i, 1);
+          merged.push(combined);
 
           unhandledLeft = true;
-          i = Number.MAX_SAFE_INTEGER;
-          j = Number.MAX_SAFE_INTEGER;
+          break outer;
         }
       }
     }

@@ -126,7 +126,7 @@ describe('Offline CLI Matrix Integration Suite', () => {
     expect(topLevelCommands.length).toBeGreaterThan(30);
 
     const failures: string[] = [];
-    await runPool(topLevelCommands, 4, async (cmd) => {
+    await runPool(topLevelCommands, 8, async (cmd) => {
       const res = await runCliAsync([cmd.name, '--help-json']);
       if (res.exitCode !== 0) {
         failures.push(`${cmd.name} --help-json exited ${res.exitCode}: ${res.stderr.slice(0, 200)}`);
@@ -155,7 +155,7 @@ describe('Offline CLI Matrix Integration Suite', () => {
     expect(topLevelCommands.length).toBeGreaterThan(30);
 
     const failures: string[] = [];
-    await runPool(topLevelCommands, 4, async (cmd) => {
+    await runPool(topLevelCommands, 8, async (cmd) => {
       const res = await runCliAsync([cmd.name, '--help']);
       if (res.exitCode !== 0) {
         failures.push(`${cmd.name} --help exited ${res.exitCode}: ${(res.stderr || res.stdout).slice(0, 200)}`);

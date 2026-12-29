@@ -1,6 +1,6 @@
 import type { JsonValue, JsonReadOptions } from '@bufbuild/protobuf';
 import type { iUintRange } from '@/interfaces/types/core.js';
-import { BaseNumberTypeClass, ConvertOptions, deepCopyPrimitives, getConverterFunction } from '@/common/base.js';
+import { BaseNumberTypeClass, ConvertOptions, getConverterFunction } from '@/common/base.js';
 import { safeSubtract, safeAddKeepLeft, GO_MAX_UINT_64, safeSubtractKeepLeft, bigIntMin, castNumberType, bigIntMax } from '../common/math.js';
 import type { NumberType } from '../common/string-numbers.js';
 import { Stringify } from '../common/string-numbers.js';
@@ -28,13 +28,18 @@ export class UintRange<T extends NumberType> extends BaseNumberTypeClass<UintRan
     return ['start', 'end'];
   }
 
+  clone(): UintRange<T> {
+    return new UintRange<T>({
+      start: this.start,
+      end: this.end
+    });
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UintRange<U> {
-    return new UintRange<U>(
-      deepCopyPrimitives({
-        start: convertFunction(this.start),
-        end: convertFunction(this.end)
-      })
-    );
+    return new UintRange<U>({
+      start: convertFunction(this.start),
+      end: convertFunction(this.end)
+    });
   }
 
   toProto(): prototokenization.UintRange {
@@ -147,8 +152,8 @@ export class UintRange<T extends NumberType> extends BaseNumberTypeClass<UintRan
 
   protected static createUintRange<T extends NumberType>(start: T, end: T) {
     return new UintRange({
-      start: deepCopyPrimitives(start),
-      end: deepCopyPrimitives(end)
+      start,
+      end
     });
   }
 
@@ -255,22 +260,34 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
     // through would crash on `new UintRange(undefined)`. Treating
     // null/undefined as an empty array matches the proto3 semantics
     // (a missing repeated field is an empty list).
-    if (arr === null || arr === undefined) return new UintRangeArray();
-    const wrappedArr = Array.isArray(arr) ? arr : [arr];
+    const out = new UintRangeArray<T>();
+    if (arr === null || arr === undefined) return out;
+    if (!Array.isArray(arr)) {
+      if (typeof arr === 'object') {
+        Array.prototype.push.call(out, new UintRange(arr));
+      }
+      return out;
+    }
     // Element-level defense: filter out null/undefined and reject
     // non-object elements (numbers, strings, etc.) before constructing
-    // UintRange. Without this, `From([null])` crashes inside
-    // `new UintRange(null)` reading `.start` on null. Same defensive
-    // posture as the top-level guard above; just at the element level.
-    const safeElements = wrappedArr.filter((i): i is iUintRange<T> => i !== null && i !== undefined && typeof i === 'object');
-    return new UintRangeArray(...safeElements.map((i) => new UintRange(i)));
+    // UintRange. Single-pass push avoids intermediate arrays and spread limits.
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr[i];
+      if (item !== null && item !== undefined && typeof item === 'object') {
+        Array.prototype.push.call(out, new UintRange(item));
+      }
+    }
+    return out;
   }
 
   /**
    * @hidden
    */
   push(...items: iUintRange<T>[]): number {
-    return super.push(...items.map((i) => new UintRange(i)));
+    for (let i = 0; i < items.length; i++) {
+      Array.prototype.push.call(this, new UintRange(items[i]));
+    }
+    return this.length;
   }
   /**
    * @hidden
@@ -305,11 +322,21 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
   }
 
   clone(): UintRangeArray<T> {
-    return UintRangeArray.From(this.map((x) => x.clone()));
+    const out = new UintRangeArray<T>();
+    for (let i = 0; i < this.length; i++) {
+      const r = this[i];
+      Array.prototype.push.call(out, new UintRange<T>({ start: r.start, end: r.end }));
+    }
+    return out;
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UintRangeArray<U> {
-    return UintRangeArray.From<U>(this.map((x) => x.convert(convertFunction)));
+    const out = new UintRangeArray<U>();
+    for (let i = 0; i < this.length; i++) {
+      const r = this[i];
+      Array.prototype.push.call(out, new UintRange<U>({ start: convertFunction(r.start), end: convertFunction(r.end) }));
+    }
+    return out;
   }
 
   /**

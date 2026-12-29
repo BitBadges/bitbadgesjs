@@ -12,10 +12,59 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const cliTs = path.resolve(__dirname, '../index.ts');
 const TEST_CREATOR = 'bb1xvenxvenxvenxvenxvenxvenxvenxvenlrd2nm';
+
+function runCliAsync(args: string[], stdin?: string): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bb-check-quests-test-'));
+  return new Promise((resolve, reject) => {
+    const child = spawn('bun', [cliTs, ...args], {
+      env: {
+        PATH: process.env.PATH,
+        HOME: home,
+        BITBADGES_CONFIG_DIR: home,
+        BB_QUIET: '1'
+      }
+    });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+    }, 20_000);
+    child.stdout.on('data', (c) => (stdout += String(c)));
+    child.stderr.on('data', (c) => (stderr += String(c)));
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      fs.rmSync(home, { recursive: true, force: true });
+      reject(err);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      fs.rmSync(home, { recursive: true, force: true });
+      resolve({ status: code, stdout, stderr });
+    });
+    if (stdin !== undefined) {
+      child.stdin.end(stdin);
+    } else {
+      child.stdin.end();
+    }
+  });
+}
+
+async function runPool<T, R>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  async function next(): Promise<void> {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await worker(items[idx]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => next()));
+  return results;
+}
 
 function runCli(args: string[], stdin?: string) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bb-check-quests-test-'));
@@ -485,26 +534,45 @@ describe('every stock bb build collection template passes full bb check (BB-555)
     }
   ];
 
-  it.each(stockCollectionTemplates)('bb build $name passes full bb check (exit 0, 0 critical)', ({ args }) => {
-    const built = runCli(args);
-    expect(built.status).toBe(0);
-    const buildEnvelope = JSON.parse(built.stdout);
+  const templateResults = new Map<
+    string,
+    {
+      built: { status: number | null; stdout: string; stderr: string };
+      checked: { status: number | null; stdout: string; stderr: string } | null;
+    }
+  >();
+
+  beforeAll(async () => {
+    await runPool(stockCollectionTemplates, 6, async ({ name, args }) => {
+      const built = await runCliAsync(args);
+      let checked: { status: number | null; stdout: string; stderr: string } | null = null;
+      if (built.status === 0) {
+        const buildEnvelope = JSON.parse(built.stdout);
+        checked = await runCliAsync(['check', '-'], JSON.stringify(buildEnvelope.data));
+      }
+      templateResults.set(name, { built, checked });
+    });
+  }, 60_000);
+
+  it.each(stockCollectionTemplates)('bb build $name passes full bb check (exit 0, 0 critical)', ({ name }) => {
+    const res = templateResults.get(name)!;
+    expect(res.built.status).toBe(0);
+    const buildEnvelope = JSON.parse(res.built.stdout);
     expect(buildEnvelope.ok).toBe(true);
 
-    const checked = runCli(['check', '-'], JSON.stringify(buildEnvelope.data));
-    expect(checked.status).toBe(0);
-    const checkEnvelope = JSON.parse(checked.stdout);
+    expect(res.checked).not.toBeNull();
+    expect(res.checked!.status).toBe(0);
+    const checkEnvelope = JSON.parse(res.checked!.stdout);
     expect(checkEnvelope.ok).toBe(true);
     expect(checkEnvelope.data.validate.valid).toBe(true);
     expect(checkEnvelope.data.review.summary.critical).toBe(0);
   });
 
   it('address-list surfaces manager add/remove trust assumptions as warnings, not criticals', () => {
-    const built = runCli(['build', 'address-list', ...META_FLAGS, '--json-only']);
-    expect(built.status).toBe(0);
-    const checked = runCli(['check', '-'], JSON.stringify(JSON.parse(built.stdout).data));
-    expect(checked.status).toBe(0);
-    const findings = JSON.parse(checked.stdout).data.review.findings as Array<{ code: string; severity: string }>;
+    const res = templateResults.get('address-list')!;
+    expect(res.built.status).toBe(0);
+    expect(res.checked!.status).toBe(0);
+    const findings = JSON.parse(res.checked!.stdout).data.review.findings as Array<{ code: string; severity: string }>;
     expect(findings.find((f) => f.code === 'review.audit.supply.mint_approval_manager_add_has_no_supply_limits')?.severity).toBe(
       'warning'
     );

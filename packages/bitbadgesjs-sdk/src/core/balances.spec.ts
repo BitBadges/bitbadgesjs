@@ -4,7 +4,11 @@ import {
   areBalancesEqual,
   addBalances,
   cleanBalances,
+  filterZeroBalances,
+  getBalanceForIdAndTime,
+  getBalancesForId,
   getBalancesForIds,
+  getBalancesForTime,
   getMaxWrappableAmount,
   doBalancesExceedThreshold,
   addBalancesAndCheckIfExceedsThreshold,
@@ -457,5 +461,46 @@ describe('getMaxWrappableAmount', () => {
         { amount: -10n, tokenIds: [{ start: 1n, end: 1n }], ownershipTimes: [{ start: 1n, end: 100n }] }
       ])
     ).toBe(0n);
+  });
+});
+
+describe('defensive nullish handling in balance query & filter helpers', () => {
+  it('handles null/undefined balance arrays without throwing', () => {
+    expect(getBalanceForIdAndTime(1n, 10n, undefined as any)).toBe(0n);
+    expect(getBalanceForIdAndTime('1', '10', null as any)).toBe('0');
+    expect(getBalancesForId(1n, undefined as any)).toEqual([]);
+    expect(getBalancesForId(1n, null as any)).toEqual([]);
+    expect(getBalancesForTime(10n, undefined as any)).toEqual([]);
+    expect(getBalancesForTime(10n, null as any)).toEqual([]);
+    expect(filterZeroBalances(undefined as any)).toEqual([]);
+    expect(filterZeroBalances(null as any)).toEqual([]);
+  });
+
+  it('skips nullish entries and proto3-omitted tokenIds/ownershipTimes safely', () => {
+    const sparse: any[] = [
+      null,
+      undefined,
+      { amount: 5n, tokenIds: undefined, ownershipTimes: [{ start: 1n, end: 100n }] },
+      { amount: 5n, tokenIds: [{ start: 1n, end: 10n }], ownershipTimes: undefined },
+      { amount: 7n, tokenIds: [null, { start: 1n, end: 5n }], ownershipTimes: [undefined, { start: 1n, end: 50n }] }
+    ];
+
+    expect(getBalanceForIdAndTime(3n, 25n, sparse)).toBe(7n);
+
+    const byId = getBalancesForId(3n, sparse);
+    expect(byId).toHaveLength(2);
+    expect(byId[0].amount).toBe(5n);
+    expect(byId[1].amount).toBe(7n);
+
+    const byTime = getBalancesForTime(25n, sparse);
+    expect(byTime).toHaveLength(2);
+    expect(byTime[0].amount).toBe(5n);
+    expect(byTime[1].amount).toBe(7n);
+
+    const filtered = filterZeroBalances(sparse);
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0].amount).toBe(7n);
+    expect(filtered[0].tokenIds).toHaveLength(1);
+    expect(filtered[0].ownershipTimes).toHaveLength(1);
   });
 });

@@ -15,6 +15,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import * as yaml from 'js-yaml';
 import { generateApiRoutesFileContent } from './api-routes-generator';
 
 const PKG_ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -61,9 +62,7 @@ describe('api-routes.ts drift guard', () => {
     // Mirror guard for the Applications-tag bug: a tag declared in the
     // top-level `tags:` block that no operation references is dead spec.
     const yamlRaw = fs.readFileSync(YAML_PATH, 'utf-8');
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const YAML = require('yaml');
-    const doc = YAML.parse(yamlRaw);
+    const doc = yaml.load(yamlRaw) as Record<string, any>;
 
     const declared: string[] = (doc.tags ?? []).map((t: { name: string }) => t.name);
     const used = new Set<string>();
