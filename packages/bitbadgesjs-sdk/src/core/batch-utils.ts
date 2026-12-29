@@ -42,28 +42,37 @@ export class BatchTokenDetails<T extends NumberType> extends BaseNumberTypeClass
     });
   }
 
+  private findMatchingTokenIds(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T>): iUintRange<T>[] | undefined {
+    if (!Array.isArray(other)) {
+      return other.collectionId === this.collectionId ? other.tokenIds : undefined;
+    }
+    for (let i = 0; i < other.length; i++) {
+      const item = other[i];
+      if (item.collectionId === this.collectionId) {
+        return item.tokenIds;
+      }
+    }
+    return undefined;
+  }
+
   /**
    * Checks if the token details overlap with another set of token details.
    */
   doesNotOverlap(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T>) {
-    const otherArr: BatchTokenDetailsArray<T> = BatchTokenDetailsArray.From(Array.isArray(other) ? other : [other]);
+    const matchingTokenIds = this.findMatchingTokenIds(other);
+    if (!matchingTokenIds) return true;
 
-    const matchingElem = otherArr.find((x) => x.collectionId === this.collectionId);
-    if (!matchingElem) return true;
-
-    return this.tokenIds.getOverlaps(matchingElem.tokenIds).length === 0;
+    return this.tokenIds.getOverlaps(matchingTokenIds).length === 0;
   }
 
   /**
    * Checks if the token details are a subset of another set of token details (i.e. all tokenIds are in the other set).
    */
   isSubsetOf(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T>): boolean {
-    const otherArr: BatchTokenDetailsArray<T> = BatchTokenDetailsArray.From(Array.isArray(other) ? other : [other]);
+    const matchingTokenIds = this.findMatchingTokenIds(other);
+    if (!matchingTokenIds) return false;
 
-    const matchingElem = otherArr.find((x) => x.collectionId === this.collectionId);
-    if (!matchingElem) return false;
-
-    const [remaining] = this.tokenIds.getOverlapDetails(matchingElem.tokenIds);
+    const [remaining] = this.tokenIds.getOverlapDetails(matchingTokenIds);
     return remaining.length == 0;
   }
 
@@ -71,12 +80,10 @@ export class BatchTokenDetails<T extends NumberType> extends BaseNumberTypeClass
    * Checks if the token details are not in another set of token details (i.e. none of the token IDs are in the other set).
    */
   noneIn(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T>): boolean {
-    const otherArr: BatchTokenDetailsArray<T> = BatchTokenDetailsArray.From(Array.isArray(other) ? other : [other]);
+    const matchingTokenIds = this.findMatchingTokenIds(other);
+    if (!matchingTokenIds) return true;
 
-    const matchingElem = otherArr.find((x) => x.collectionId === this.collectionId);
-    if (!matchingElem) return true;
-
-    return this.tokenIds.getOverlaps(matchingElem.tokenIds).length === 0;
+    return this.tokenIds.getOverlaps(matchingTokenIds).length === 0;
   }
 
   toArray(): BatchTokenDetailsArray<T> {
@@ -129,66 +136,147 @@ export class BatchTokenDetailsArray<T extends NumberType> extends BaseTypedArray
    * Adds token details to the batch details array. If the collectionId already exists, it will merge the tokenIds.
    */
   add(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T> | BatchTokenDetailsArray<T>) {
-    const otherArr: BatchTokenDetails<T>[] = BatchTokenDetailsArray.From(Array.isArray(other) ? other : [other]);
+    const otherList = Array.isArray(other) ? other : [other];
+    const arr = BatchTokenDetailsArray.From(this);
 
-    let arr = BatchTokenDetailsArray.From(this);
-    for (const tokenIdObj of otherArr) {
-      const tokenIdsToAdd = tokenIdObj.tokenIds;
-      const existingIdx = arr.findIndex((x) => x.collectionId == tokenIdObj.collectionId);
-      if (existingIdx != -1) {
-        arr[existingIdx].tokenIds = UintRangeArray.From([...arr[existingIdx].tokenIds, ...tokenIdsToAdd]).sortAndMerge();
-      } else {
-        arr.push(
-          new BatchTokenDetails({
-            collectionId: tokenIdObj.collectionId,
-            tokenIds: tokenIdsToAdd
-          })
-        );
+    const indexByKey = new Map<string, number>();
+    for (let i = 0; i < arr.length; i++) {
+      const key = String(arr[i].collectionId);
+      if (!indexByKey.has(key)) {
+        indexByKey.set(key, i);
       }
     }
 
-    arr = BatchTokenDetailsArray.From(arr.filter((x) => x.tokenIds.length > 0));
+    const dirtyIndices = new Set<number>();
+
+    for (let i = 0; i < otherList.length; i++) {
+      const tokenIdObj = otherList[i];
+      const key = String(tokenIdObj.collectionId);
+      const existingIdx = indexByKey.get(key);
+      if (existingIdx !== undefined) {
+        const targetTokenIds = arr[existingIdx].tokenIds;
+        const toAdd = Array.isArray(tokenIdObj.tokenIds) ? tokenIdObj.tokenIds : UintRangeArray.From<T>(tokenIdObj.tokenIds);
+        for (let j = 0; j < toAdd.length; j++) {
+          const r = toAdd[j];
+          if (r !== null && r !== undefined && typeof r === 'object') {
+            Array.prototype.push.call(targetTokenIds, new UintRange(r));
+          }
+        }
+        dirtyIndices.add(existingIdx);
+      } else {
+        const newIdx = arr.length;
+        Array.prototype.push.call(
+          arr,
+          new BatchTokenDetails({
+            collectionId: tokenIdObj.collectionId,
+            tokenIds: tokenIdObj.tokenIds
+          })
+        );
+        indexByKey.set(key, newIdx);
+      }
+    }
+
+    for (const idx of dirtyIndices) {
+      arr[idx].tokenIds.sortAndMerge();
+    }
+
     this.length = 0;
-    this.push(...arr);
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i].tokenIds.length > 0) {
+        Array.prototype.push.call(this, arr[i]);
+      }
+    }
   }
 
   /**
    * Removes token details from the batch details array. If the collectionId already exists, it will remove the tokenIds.
    */
   remove(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T> | BatchTokenDetailsArray<T>) {
-    const otherArr: BatchTokenDetails<T>[] = BatchTokenDetailsArray.From(Array.isArray(other) ? other : [other]);
+    const otherList = Array.isArray(other) ? other : [other];
+    const arr = BatchTokenDetailsArray.From(this);
 
-    let arr = BatchTokenDetailsArray.From(this);
-    for (const tokenIdObj of otherArr) {
-      const tokenIdsToRemove = tokenIdObj.tokenIds;
-
-      const existingIdx = arr.findIndex((x) => x.collectionId == tokenIdObj.collectionId);
-      if (existingIdx != -1) {
-        arr[existingIdx].tokenIds.remove(tokenIdsToRemove);
+    const indexByKey = new Map<string, number>();
+    for (let i = 0; i < arr.length; i++) {
+      const key = String(arr[i].collectionId);
+      if (!indexByKey.has(key)) {
+        indexByKey.set(key, i);
       }
     }
 
-    arr = BatchTokenDetailsArray.From(arr.filter((x) => x.tokenIds.length > 0));
+    const pendingRemovals = new Map<number, iUintRange<T>[]>();
+    for (let i = 0; i < otherList.length; i++) {
+      const tokenIdObj = otherList[i];
+      const existingIdx = indexByKey.get(String(tokenIdObj.collectionId));
+      if (existingIdx !== undefined) {
+        const toRemove = Array.isArray(tokenIdObj.tokenIds) ? tokenIdObj.tokenIds : UintRangeArray.From<T>(tokenIdObj.tokenIds);
+        let bucket = pendingRemovals.get(existingIdx);
+        if (!bucket) {
+          bucket = [];
+          pendingRemovals.set(existingIdx, bucket);
+        }
+        for (let j = 0; j < toRemove.length; j++) {
+          bucket.push(toRemove[j]);
+        }
+      }
+    }
+
+    for (const [idx, rangesToRemove] of pendingRemovals) {
+      arr[idx].tokenIds.remove(rangesToRemove);
+    }
+
     this.length = 0;
-    this.push(...arr);
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i].tokenIds.length > 0) {
+        Array.prototype.push.call(this, arr[i]);
+      }
+    }
   }
 
   /**
    * Checks if the token details completely overlap with another set of token details (i.e. all tokenIds are in the other set).
    */
   isSubsetOf(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T> | BatchTokenDetailsArray<T>) {
-    const otherArr: BatchTokenDetails<T>[] = BatchTokenDetailsArray.From(Array.isArray(other) ? other : [other]);
+    if (this.length === 0) return true;
+    const otherList = Array.isArray(other) ? other : [other];
+    const otherById = new Map<CollectionId, iUintRange<T>[]>();
+    for (let i = 0; i < otherList.length; i++) {
+      const item = otherList[i];
+      if (!otherById.has(item.collectionId)) {
+        otherById.set(item.collectionId, item.tokenIds);
+      }
+    }
 
-    return this.every((x) => x.isSubsetOf(otherArr));
+    for (let i = 0; i < this.length; i++) {
+      const item = this[i];
+      const otherTokenIds = otherById.get(item.collectionId);
+      if (!otherTokenIds) return false;
+      const [remaining] = item.tokenIds.getOverlapDetails(otherTokenIds);
+      if (remaining.length !== 0) return false;
+    }
+    return true;
   }
 
   /**
    * Checks if the token details do not overlap with another set of token details (i.e. none of the token IDs are in the other set).
    */
   noneIn(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T> | BatchTokenDetailsArray<T>) {
-    const otherArr: BatchTokenDetails<T>[] = BatchTokenDetailsArray.From(Array.isArray(other) ? other : [other]);
+    if (this.length === 0) return true;
+    const otherList = Array.isArray(other) ? other : [other];
+    const otherById = new Map<CollectionId, iUintRange<T>[]>();
+    for (let i = 0; i < otherList.length; i++) {
+      const item = otherList[i];
+      if (!otherById.has(item.collectionId)) {
+        otherById.set(item.collectionId, item.tokenIds);
+      }
+    }
 
-    return this.every((x) => x.noneIn(otherArr));
+    for (let i = 0; i < this.length; i++) {
+      const item = this[i];
+      const otherTokenIds = otherById.get(item.collectionId);
+      if (!otherTokenIds) continue;
+      if (item.tokenIds.getOverlaps(otherTokenIds).length !== 0) return false;
+    }
+    return true;
   }
 
   /**

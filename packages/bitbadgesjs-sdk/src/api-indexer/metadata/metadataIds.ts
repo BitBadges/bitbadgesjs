@@ -206,32 +206,111 @@ export function getMaxMetadataId<T extends NumberType>(tokenMetadata: TokenMetad
  *
  * @category Metadata IDs
  */
-export function getUrisForMetadataIds<T extends NumberType>(metadataIds: T[], collectionUri: string, _tokenUris: TokenMetadata<T>[]) {
+export function getUrisForMetadataIds<T extends NumberType>(metadataIds: T[], _collectionUri: string, _tokenUris: TokenMetadata<T>[]) {
   const uris: string[] = [];
-  if (metadataIds.find((id) => id === 0n)) {
-    uris.push(collectionUri);
+  if (metadataIds.length === 0 || _tokenUris.length === 0) {
+    return uris;
   }
 
-  const tokenMetadata = _tokenUris.map((x) => x.convert(BigIntify));
+  // Preserves exact parity with original `metadataIds.find((id) => id === 0n)` (falsy 0n never pushes collectionUri)
+  // and `metadataIds.find((id) => id === batchIdx)` (strict === match against positive bigint batchIdx).
+  let strictBigIntIds: Set<bigint> | undefined;
+  let sortedTemplateIds: Array<{ id: bigint; origIdx: number }> | undefined;
+
+  const ensureStrictBigIntIds = (): Set<bigint> => {
+    if (!strictBigIntIds) {
+      strictBigIntIds = new Set<bigint>();
+      for (let i = 0; i < metadataIds.length; i++) {
+        const id = metadataIds[i];
+        if (typeof id === 'bigint') {
+          strictBigIntIds.add(id);
+        }
+      }
+    }
+    return strictBigIntIds;
+  };
+
+  const ensureSortedTemplateIds = (): Array<{ id: bigint; origIdx: number }> => {
+    if (!sortedTemplateIds) {
+      const len = metadataIds.length;
+      const entries: Array<{ id: bigint; origIdx: number }> = [];
+      for (let i = 0; i < len; i++) {
+        entries.push({ id: BigInt(metadataIds[i]), origIdx: i });
+      }
+      entries.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.origIdx - b.origIdx));
+      sortedTemplateIds = entries;
+    }
+    return sortedTemplateIds;
+  };
 
   let batchIdx = 1n;
 
-  for (const tokenUri of tokenMetadata) {
-    if (tokenUri.uri.includes('{id}')) {
-      for (const tokenUintRange of tokenUri.tokenIds) {
+  for (let u = 0; u < _tokenUris.length; u++) {
+    const tokenUri = _tokenUris[u];
+    const uri = tokenUri.uri;
+    if (uri.includes('{id}')) {
+      const tokenIds = tokenUri.tokenIds;
+      for (let r = 0; r < tokenIds.length; r++) {
+        const tokenUintRange = tokenIds[r];
+        const rangeStart = BigInt(tokenUintRange.start);
+        const rangeEnd = BigInt(tokenUintRange.end);
         const start = batchIdx;
-        const end = batchIdx + tokenUintRange.end - tokenUintRange.start;
-        for (const metadataId of metadataIds.map((x) => BigInt(x))) {
-          if (metadataId >= start && metadataId <= end) {
-            uris.push(tokenUri.uri.replace('{id}', (metadataId - start + tokenUintRange.start).toString()));
+        const end = batchIdx + rangeEnd - rangeStart;
+
+        const entries = ensureSortedTemplateIds();
+        // Lower bound: first index with entries[idx].id >= start
+        let lo = 0;
+        let hi = entries.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if (entries[mid].id < start) {
+            lo = mid + 1;
+          } else {
+            hi = mid;
+          }
+        }
+        // Upper bound: first index with entries[idx].id > end
+        let up = lo;
+        hi = entries.length;
+        while (up < hi) {
+          const mid = (up + hi) >>> 1;
+          if (entries[mid].id <= end) {
+            up = mid + 1;
+          } else {
+            hi = mid;
           }
         }
 
-        batchIdx += tokenUintRange.end - tokenUintRange.start + 1n;
+        const count = up - lo;
+        if (count === 1) {
+          uris.push(uri.replace('{id}', (entries[lo].id - start + rangeStart).toString()));
+        } else if (count > 1) {
+          // Preserve exact original input ordering and duplicates of metadataIds
+          let inOrigOrder = true;
+          for (let k = lo + 1; k < up; k++) {
+            if (entries[k].origIdx < entries[k - 1].origIdx) {
+              inOrigOrder = false;
+              break;
+            }
+          }
+          if (inOrigOrder) {
+            for (let k = lo; k < up; k++) {
+              uris.push(uri.replace('{id}', (entries[k].id - start + rangeStart).toString()));
+            }
+          } else {
+            const matched = entries.slice(lo, up);
+            matched.sort((a, b) => a.origIdx - b.origIdx);
+            for (let k = 0; k < matched.length; k++) {
+              uris.push(uri.replace('{id}', (matched[k].id - start + rangeStart).toString()));
+            }
+          }
+        }
+
+        batchIdx += rangeEnd - rangeStart + 1n;
       }
     } else {
-      if (metadataIds.find((id) => id === batchIdx)) {
-        uris.push(tokenUri.uri);
+      if (ensureStrictBigIntIds().has(batchIdx)) {
+        uris.push(uri);
       }
       batchIdx++;
     }
