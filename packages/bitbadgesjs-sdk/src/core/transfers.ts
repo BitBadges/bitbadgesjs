@@ -296,11 +296,13 @@ export const getAllTokenIdsToBeTransferred = <T extends NumberType>(transfers: i
           needsSortAndMerge = true;
         }
       } else if (numRecipients > 0n) {
+        needsSortAndMerge = true;
+        if (!tokenIds || tokenIds.length === 0) continue;
+
         const inc = BigInt(incTokenIds);
         if (numRecipients > 1n && inc < 0n) {
           throw new Error('Negative inputs are not allowed for uint64 addition');
         }
-        needsSortAndMerge = true;
 
         const lastStep = numRecipients - 1n;
         for (let rIdx = 0; rIdx < tokenIds.length; rIdx++) {

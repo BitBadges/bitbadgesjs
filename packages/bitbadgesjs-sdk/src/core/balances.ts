@@ -47,30 +47,36 @@ function subtractRect2D(a: Rect2D, b: Rect2D, outRemaining: Rect2D[]): Rect2D | 
   return { tStart: ovTStart, tEnd: ovTEnd, oStart: ovOStart, oEnd: ovOEnd, amount: a.amount };
 }
 
-function normalizeRanges2D<T extends NumberType>(ranges: iUintRange<T>[]): Array<{ start: bigint; end: bigint }> {
+function normalizeRanges2D<T extends NumberType>(ranges: iUintRange<T>[] | null | undefined): Array<{ start: bigint; end: bigint }> {
+  if (!ranges) return [];
   const len = ranges.length;
   if (len === 0) return [];
   if (len === 1) {
-    return [{ start: BigInt(ranges[0].start), end: BigInt(ranges[0].end) }];
+    const r0 = ranges[0];
+    if (r0 === null || r0 === undefined || typeof r0 !== 'object') return [];
+    return [{ start: BigInt(r0.start), end: BigInt(r0.end) }];
   }
 
-  const out: Array<{ start: bigint; end: bigint }> = new Array(len);
+  const out: Array<{ start: bigint; end: bigint }> = [];
   let sorted = true;
   let prevStart = 0n;
   for (let i = 0; i < len; i++) {
-    const s = BigInt(ranges[i].start);
-    const e = BigInt(ranges[i].end);
-    if (i > 0 && s < prevStart) sorted = false;
+    const item = ranges[i];
+    if (item === null || item === undefined || typeof item !== 'object') continue;
+    const s = BigInt(item.start);
+    const e = BigInt(item.end);
+    if (out.length > 0 && s < prevStart) sorted = false;
     prevStart = s;
-    out[i] = { start: s, end: e };
+    out.push({ start: s, end: e });
   }
+  if (out.length <= 1) return out;
   if (!sorted) {
     out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.end < b.end ? -1 : a.end > b.end ? 1 : 0));
   }
 
   let writeIdx = 0;
   let cur = out[0];
-  for (let i = 1; i < len; i++) {
+  for (let i = 1; i < out.length; i++) {
     const r = out[i];
     if (r.start <= cur.end + 1n) {
       if (r.end > cur.end) cur.end = r.end;
@@ -266,16 +272,15 @@ function applyBalancesDelta2DLegacy<T extends NumberType>(
   let rects: Rect2D[] = [];
   for (let bIdx = 0; bIdx < existingBalances.length; bIdx++) {
     const bal = existingBalances[bIdx];
+    if (!bal || typeof bal !== 'object') continue;
     const amt = BigInt(bal.amount);
-    const tIds = bal.tokenIds;
-    const oTimes = bal.ownershipTimes;
-    for (let i = 0; i < tIds.length; i++) {
-      const tr = tIds[i];
-      const tStart = BigInt(tr.start);
-      const tEnd = BigInt(tr.end);
-      for (let j = 0; j < oTimes.length; j++) {
-        const or = oTimes[j];
-        rects.push({ tStart, tEnd, oStart: BigInt(or.start), oEnd: BigInt(or.end), amount: amt });
+    const tRanges = normalizeRanges2D(bal.tokenIds);
+    const oRanges = normalizeRanges2D(bal.ownershipTimes);
+    for (let i = 0; i < tRanges.length; i++) {
+      const tr = tRanges[i];
+      for (let j = 0; j < oRanges.length; j++) {
+        const or = oRanges[j];
+        rects.push({ tStart: tr.start, tEnd: tr.end, oStart: or.start, oEnd: or.end, amount: amt });
       }
     }
   }
@@ -739,18 +744,17 @@ function applyBalancesDelta2D<T extends NumberType>(
 
   for (let bIdx = 0; bIdx < existingBalances.length; bIdx++) {
     const bal = existingBalances[bIdx];
+    if (!bal || typeof bal !== 'object') continue;
     const amt = BigInt(bal.amount);
     if (amt === 0n) existingHasZero = true;
     else if (amt < 0n) existingHasNeg = true;
-    const tIds = bal.tokenIds;
-    const oTimes = bal.ownershipTimes;
-    for (let i = 0; i < tIds.length; i++) {
-      const tr = tIds[i];
-      const tStart = BigInt(tr.start);
-      const tEnd = BigInt(tr.end);
-      for (let j = 0; j < oTimes.length; j++) {
-        const or = oTimes[j];
-        rects.push({ tStart, tEnd, oStart: BigInt(or.start), oEnd: BigInt(or.end), amount: amt });
+    const tRanges = normalizeRanges2D(bal.tokenIds);
+    const oRanges = normalizeRanges2D(bal.ownershipTimes);
+    for (let i = 0; i < tRanges.length; i++) {
+      const tr = tRanges[i];
+      for (let j = 0; j < oRanges.length; j++) {
+        const or = oRanges[j];
+        rects.push({ tStart: tr.start, tEnd: tr.end, oStart: or.start, oEnd: or.end, amount: amt });
       }
     }
   }
@@ -1059,38 +1063,40 @@ export function filterZeroBalances<T extends NumberType>(balances: iBalance<T>[]
  * @category Balances
  */
 function doBalancesExceedThresholdCore<T extends NumberType, U extends NumberType>(
-  balances: iBalance<T>[],
-  thresholdBalances: iBalance<U>[],
+  balances: iBalance<T>[] | null | undefined,
+  thresholdBalances: iBalance<U>[] | null | undefined,
   enforceSameNumberType: boolean
 ): boolean {
-  if (balances.length === 0) {
+  if (!balances || balances.length === 0) {
     return false;
   }
 
-  let sampleType: string | undefined = thresholdBalances.length > 0 ? typeof thresholdBalances[0].amount : undefined;
+  const safeThreshold = thresholdBalances ?? [];
+  let sampleType: string | undefined = undefined;
   let hasSpecial = false;
   const rects: Rect2D[] = [];
 
-  for (let i = 0; i < thresholdBalances.length; i++) {
-    const bal = thresholdBalances[i];
+  for (let i = 0; i < safeThreshold.length; i++) {
+    const bal = safeThreshold[i];
+    if (!bal || typeof bal !== 'object') continue;
+    if (sampleType === undefined) sampleType = typeof bal.amount;
     const amt = BigInt(bal.amount);
     if (amt <= 0n) hasSpecial = true;
-    const tIds = bal.tokenIds;
-    const oTimes = bal.ownershipTimes;
-    for (let ti = 0; ti < tIds.length; ti++) {
-      const tr = tIds[ti];
-      const tStart = BigInt(tr.start);
-      const tEnd = BigInt(tr.end);
-      for (let oi = 0; oi < oTimes.length; oi++) {
-        const or = oTimes[oi];
-        rects.push({ tStart, tEnd, oStart: BigInt(or.start), oEnd: BigInt(or.end), amount: amt });
+    const tRanges = normalizeRanges2D(bal.tokenIds);
+    const oRanges = normalizeRanges2D(bal.ownershipTimes);
+    for (let ti = 0; ti < tRanges.length; ti++) {
+      const tr = tRanges[ti];
+      for (let oi = 0; oi < oRanges.length; oi++) {
+        const or = oRanges[oi];
+        rects.push({ tStart: tr.start, tEnd: tr.end, oStart: or.start, oEnd: or.end, amount: amt });
       }
     }
   }
 
   for (let i = 0; i < balances.length; i++) {
     const bal = balances[i];
-    if (bal.tokenIds.length === 0) {
+    if (!bal || typeof bal !== 'object') continue;
+    if (!bal.tokenIds || bal.tokenIds.length === 0) {
       return true; // subtractBalances would throw 'invalid idRanges'
     }
     if (enforceSameNumberType) {
@@ -1099,7 +1105,7 @@ function doBalancesExceedThresholdCore<T extends NumberType, U extends NumberTyp
       }
       if (sampleType === undefined) sampleType = typeof bal.amount;
     }
-    if (bal.ownershipTimes.length === 0) continue;
+    if (!bal.ownershipTimes || bal.ownershipTimes.length === 0) continue;
     const amt = BigInt(bal.amount);
     if (amt < 0n) {
       hasSpecial = true;
@@ -1122,8 +1128,8 @@ function doBalancesExceedThresholdCore<T extends NumberType, U extends NumberTyp
       subtractBalances(
         enforceSameNumberType ? balances : (balances.map((b) => new Balance(b).convert(BigIntify)) as unknown as iBalance<T>[]),
         enforceSameNumberType
-          ? (thresholdBalances as unknown as iBalance<T>[])
-          : (thresholdBalances.map((b) => new Balance(b).convert(BigIntify)) as unknown as iBalance<T>[]),
+          ? (safeThreshold as unknown as iBalance<T>[])
+          : (safeThreshold.map((b) => new Balance(b).convert(BigIntify)) as unknown as iBalance<T>[]),
         false
       );
       return false;
@@ -1176,18 +1182,21 @@ export function addBalancesAndCheckIfExceedsThreshold<T extends NumberType>(
  * @category Balances
  */
 function areBalancesEqualCore<T extends NumberType, U extends NumberType>(
-  expected: iBalance<T>[],
-  actual: iBalance<U>[],
+  expected: iBalance<T>[] | null | undefined,
+  actual: iBalance<U>[] | null | undefined,
   checkZeroBalances: boolean,
   enforceSameNumberType: boolean
 ): boolean {
   const collectSide = (
-    input: iBalance<any>[],
+    input: iBalance<any>[] | null | undefined,
     sign: 1n | -1n,
     outRects: Rect2D[]
   ): { hasNonZero: boolean; sampleType: string | undefined } => {
     let sampleType: string | undefined = undefined;
     let hasNonZero = false;
+    if (!input) {
+      return { hasNonZero, sampleType };
+    }
     for (let i = 0; i < input.length; i++) {
       const bal = input[i];
       if (!bal || typeof bal !== 'object') continue;

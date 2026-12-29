@@ -709,7 +709,8 @@ function areArbitraryValuesEqual(a: unknown, b: unknown): boolean {
 }
 
 function encodeUintRangeArrayKey(arr: UintRangeArray<bigint> | undefined): string {
-  if (!arr || arr.length === 0) return '';
+  if (!arr) return 'U';
+  if (arr.length === 0) return '';
   let out = `${toBigIntFast(arr[0].start)}-${toBigIntFast(arr[0].end)}`;
   for (let i = 1; i < arr.length; i++) {
     out += `,${toBigIntFast(arr[i].start)}-${toBigIntFast(arr[i].end)}`;

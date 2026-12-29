@@ -365,10 +365,10 @@ const detailArb: fc.Arbitrary<UniversalPermissionDetails> = fc
   }));
 
 // ============================================================================
-// B6: AddressList Parity Tests
+// AddressList Parity Tests
 // ============================================================================
 
-describe('B6 Parity: AddressList', () => {
+describe('AddressList Parity', () => {
   it('getOverlapDetails, hasOverlap, and computeUnion match reference across 300 randomized pairs (with duplicates, All, None, same-ref, immutability)', () => {
     fc.assert(
       fc.property(addrListArb, addrListArb, (a, b) => {
@@ -511,10 +511,10 @@ describe('B6 Parity: AddressList', () => {
 });
 
 // ============================================================================
-// B5: UintRange, UintRangeArray, TokenMetadata, BitBadgesCollection Parity Tests
+// UintRange, UintRangeArray, TokenMetadata & Metadata Pruning Parity Tests
 // ============================================================================
 
-describe('B5 Parity: UintRange, UintRangeArray, TokenMetadata, pruneMetadataToFetch', () => {
+describe('UintRange, UintRangeArray, TokenMetadata & Metadata Pruning Parity', () => {
   it('UintRange.getOverlapDetails matches reference across 300 randomized + boundary cases for bigint, string, and number', () => {
     fc.assert(
       fc.property(boundaryRangeArb, boundaryRangeArb, (a, b) => {
@@ -699,10 +699,10 @@ describe('B5 Parity: UintRange, UintRangeArray, TokenMetadata, pruneMetadataToFe
 });
 
 // ============================================================================
-// B1: UniversalPermission, Overlaps, Permissions, Approvals Parity Tests
+// Overlaps, Permissions & Approvals Parity Tests
 // ============================================================================
 
-describe('B1 Parity: overlaps, permissions, approvals', () => {
+describe('Overlaps, Permissions & Approvals Parity', () => {
   it('universalRemoveOverlaps & universalPermissionDetailsOverlap match reference across 250 randomized 8D pairs', () => {
     fc.assert(
       fc.property(detailArb, detailArb, (handled, valueToCheck) => {
@@ -821,6 +821,25 @@ describe('B1 Parity: overlaps, permissions, approvals', () => {
       baseDetail({ tokenId: new UintRange({ start: 2n, end: 2n }), arbitraryValue: { n: Number.NaN } })
     ]);
     expect(nanMerge).toHaveLength(1);
+
+    // undefined vs empty UintRangeArray([]) on permanentlyPermittedTimes / permanentlyForbiddenTimes must NOT collide
+    const undefVsEmptyPermitted = MergeUniversalPermissionDetails([
+      baseDetail({ tokenId: new UintRange({ start: 1n, end: 1n }), permanentlyPermittedTimes: undefined as any }),
+      baseDetail({ tokenId: new UintRange({ start: 2n, end: 2n }), permanentlyPermittedTimes: UintRangeArray.From([]) })
+    ]);
+    expect(undefVsEmptyPermitted).toHaveLength(2);
+
+    const undefVsEmptyForbidden = MergeUniversalPermissionDetails([
+      baseDetail({ tokenId: new UintRange({ start: 1n, end: 1n }), permanentlyForbiddenTimes: undefined as any }),
+      baseDetail({ tokenId: new UintRange({ start: 2n, end: 2n }), permanentlyForbiddenTimes: UintRangeArray.From([]) })
+    ]);
+    expect(undefVsEmptyForbidden).toHaveLength(2);
+
+    const bothUndefPermitted = MergeUniversalPermissionDetails([
+      baseDetail({ tokenId: new UintRange({ start: 1n, end: 1n }), permanentlyPermittedTimes: undefined as any }),
+      baseDetail({ tokenId: new UintRange({ start: 2n, end: 2n }), permanentlyPermittedTimes: undefined as any })
+    ]);
+    expect(bothUndefPermitted).toHaveLength(1);
 
     // Randomized 2D point coverage preservation test
     fc.assert(
@@ -1010,10 +1029,10 @@ describe('B1 Parity: overlaps, permissions, approvals', () => {
 });
 
 // ============================================================================
-// B2: BalanceArray 2D Algebra Parity Tests
+// BalanceArray 2D Algebra Parity Tests
 // ============================================================================
 
-describe('B2 Parity: BalanceArray 2D algebra', () => {
+describe('BalanceArray 2D Algebra Parity', () => {
   const GRID_T = 12;
   const GRID_O = 10;
 
@@ -1188,13 +1207,97 @@ describe('B2 Parity: BalanceArray 2D algebra', () => {
       )
     ).toBe(0n);
   });
+
+  it('normalizes intra-entry overlapping ranges in existingBalances and thresholdBalances without double-counting', () => {
+    const existingWithOverlap: iBalance<bigint>[] = [
+      {
+        amount: 5n,
+        tokenIds: [
+          { start: 1n, end: 5n },
+          { start: 3n, end: 8n }
+        ],
+        ownershipTimes: [
+          { start: 1n, end: 6n },
+          { start: 4n, end: 10n }
+        ]
+      }
+    ];
+    const spend7: iBalance<bigint>[] = [
+      {
+        amount: 7n,
+        tokenIds: [{ start: 4n, end: 4n }],
+        ownershipTimes: [{ start: 5n, end: 5n }]
+      }
+    ];
+    const spend5: iBalance<bigint>[] = [
+      {
+        amount: 5n,
+        tokenIds: [{ start: 4n, end: 4n }],
+        ownershipTimes: [{ start: 5n, end: 5n }]
+      }
+    ];
+    const add2: iBalance<bigint>[] = [
+      {
+        amount: 2n,
+        tokenIds: [{ start: 4n, end: 4n }],
+        ownershipTimes: [{ start: 5n, end: 5n }]
+      }
+    ];
+
+    // Adding 2 to existing amount 5 at overlapped (4, 5) must yield 7 (not 12 or 22)
+    const afterAdd = addBalances(add2, existingWithOverlap);
+    expect(afterAdd.getBalanceForIdAndTime(4n, 5n)).toBe(7n);
+    expect(afterAdd.getBalanceForIdAndTime(1n, 1n)).toBe(5n);
+
+    // Spending 7 against existing amount 5 must underflow and exceed threshold
+    expect(() => subtractBalances(spend7, existingWithOverlap, false)).toThrow('Underflow when subtracting uint64s');
+    expect(doBalancesExceedThreshold(spend7, existingWithOverlap)).toBe(true);
+
+    // Spending 5 against existing amount 5 must succeed and not exceed threshold
+    expect(doBalancesExceedThreshold(spend5, existingWithOverlap)).toBe(false);
+    const afterSpend5 = subtractBalances(spend5, existingWithOverlap, false);
+    expect(afterSpend5.getBalanceForIdAndTime(4n, 5n)).toBe(0n);
+    expect(afterSpend5.getBalanceForIdAndTime(3n, 5n)).toBe(5n);
+  });
+
+  it('safely handles null/undefined balance arrays and null/undefined range items', () => {
+    const sampleBal: iBalance<bigint>[] = [
+      { amount: 5n, tokenIds: [{ start: 1n, end: 2n }], ownershipTimes: [{ start: 1n, end: 10n }] }
+    ];
+    expect(areBalancesEqual(null as any, [] as any, false)).toBe(true);
+    expect(areBalancesEqual([] as any, undefined as any, false)).toBe(true);
+    expect(areBalancesEqual(null as any, undefined as any, true)).toBe(true);
+    expect(areBalancesEqual(sampleBal, null as any, false)).toBe(false);
+    expect(areBalancesEqual(undefined as any, sampleBal, false)).toBe(false);
+
+    expect(doBalancesExceedThreshold(null as any, sampleBal)).toBe(false);
+    expect(doBalancesExceedThreshold(undefined as any, null as any)).toBe(false);
+    expect(doBalancesExceedThreshold(sampleBal, null as any)).toBe(true);
+    expect(doBalancesExceedThreshold(sampleBal, undefined as any)).toBe(true);
+
+    // Null/undefined range items inside tokenIds / ownershipTimes should be safely skipped
+    const balWithNullRange: iBalance<bigint>[] = [
+      {
+        amount: 3n,
+        tokenIds: [null as any, { start: 1n, end: 2n }, undefined as any],
+        ownershipTimes: [undefined as any, { start: 1n, end: 5n }, null as any]
+      }
+    ];
+    const cleanExpected: iBalance<bigint>[] = [
+      { amount: 3n, tokenIds: [{ start: 1n, end: 2n }], ownershipTimes: [{ start: 1n, end: 5n }] }
+    ];
+    expect(areBalancesEqual(balWithNullRange, cleanExpected, false)).toBe(true);
+    expect(doBalancesExceedThreshold(cleanExpected, balWithNullRange)).toBe(false);
+    const summed = addBalances(balWithNullRange, []);
+    expect(summed.getBalanceForIdAndTime(1n, 3n)).toBe(3n);
+  });
 });
 
 // ============================================================================
-// B3: Transfers Parity Tests
+// Transfers Parity Tests
 // ============================================================================
 
-describe('B3 Parity: transfers', () => {
+describe('Transfers Parity', () => {
   it('getAllTokenIdsToBeTransferred matches reference across 150 randomized transfers (0/1/N recipients, contiguous/overlap/gapped, bigint & string)', () => {
     const transferArb = fc.record({
       numRecipients: fc.bigInt({ min: 0n, max: 15n }),
@@ -1302,13 +1405,47 @@ describe('B3 Parity: transfers', () => {
       { numRuns: 120 }
     );
   });
+
+  it('getAllTokenIdsToBeTransferred skips empty tokenIds without throwing on negative incrementTokenIdsBy', () => {
+    const result = getAllTokenIdsToBeTransferred<bigint>([
+      {
+        from: 'Mint',
+        toAddresses: [],
+        toAddressesLength: 1n,
+        balances: [
+          {
+            amount: 1n,
+            tokenIds: [
+              { start: 3n, end: 4n },
+              { start: 1n, end: 2n }
+            ],
+            ownershipTimes: [{ start: 1n, end: 10n }]
+          }
+        ]
+      },
+      {
+        from: 'Mint',
+        toAddresses: [],
+        toAddressesLength: 5n,
+        incrementTokenIdsBy: -1n,
+        balances: [
+          {
+            amount: 1n,
+            tokenIds: [],
+            ownershipTimes: [{ start: 1n, end: 10n }]
+          }
+        ]
+      }
+    ]);
+    expect(result).toEqual([{ start: 1n, end: 4n }]);
+  });
 });
 
 // ============================================================================
-// B4: transfer-digest Byte-for-Byte Canonical Parity Tests
+// Transfer Digest Canonicalization Parity Tests
 // ============================================================================
 
-describe('B4 Parity: transfer-digest canonicalization', () => {
+describe('Transfer Digest Canonicalization Parity', () => {
   type CR = { start: bigint; end: bigint };
   type CB = { amount: bigint; tokenIds: CR[]; ownershipTimes: CR[] };
 
