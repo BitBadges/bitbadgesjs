@@ -1,6 +1,12 @@
 import type { BitBadgesAddress } from '@/api-indexer/docs-types/interfaces.js';
 import type { ConvertOptions, CustomType } from '@/common/base.js';
-import { BaseNumberTypeClass, CustomTypeClass, convertClassPropertiesAndMaintainNumberTypes } from '@/common/base.js';
+import {
+  BaseNumberTypeClass,
+  CustomTypeClass,
+  clonePlainForConvert,
+  convertClassPropertiesAndMaintainNumberTypes,
+  deepCopyPrimitives
+} from '@/common/base.js';
 import type { NumberType } from '@/common/string-numbers.js';
 import type { SupportedChain } from '@/common/types.js';
 import { AddressList } from '@/core/addressLists.js';
@@ -1056,8 +1062,58 @@ export class BalanceDocWithDetails<T extends NumberType> extends BaseNumberTypeC
     return ['fetchedAt', 'fetchedAtBlock'];
   }
 
+  clone(): BalanceDocWithDetails<T> {
+    if (this.constructor !== BalanceDocWithDetails) return super.clone();
+    const out = Object.create(BalanceDocWithDetails.prototype) as BalanceDocWithDetails<T>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.outgoingApprovals = this.outgoingApprovals.map((x) =>
+      x?.constructor === UserOutgoingApprovalWithDetails ? x.clone() : new UserOutgoingApprovalWithDetails(deepCopyPrimitives(x))
+    );
+    out.incomingApprovals = this.incomingApprovals.map((x) =>
+      x?.constructor === UserIncomingApprovalWithDetails ? x.clone() : new UserIncomingApprovalWithDetails(deepCopyPrimitives(x))
+    );
+    out.userPermissions =
+      this.userPermissions?.constructor === UserPermissionsWithDetails
+        ? this.userPermissions.clone()
+        : new UserPermissionsWithDetails(deepCopyPrimitives(this.userPermissions));
+    out.collectionId = this.collectionId;
+    out.bitbadgesAddress = this.bitbadgesAddress;
+    out.updateHistory = this.updateHistory.map((x) => (x?.constructor === UpdateHistory ? x.clone() : new UpdateHistory(deepCopyPrimitives(x))));
+    out.balances = this.balances?.constructor === BalanceArray ? this.balances.clone() : BalanceArray.From(this.balances);
+    out.autoApproveSelfInitiatedIncomingTransfers = this.autoApproveSelfInitiatedIncomingTransfers;
+    out.autoApproveSelfInitiatedOutgoingTransfers = this.autoApproveSelfInitiatedOutgoingTransfers;
+    out.autoApproveAllIncomingTransfers = this.autoApproveAllIncomingTransfers;
+    out.tags = Array.isArray(this.tags) ? this.tags.slice() : deepCopyPrimitives(this.tags);
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): BalanceDocWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as BalanceDocWithDetails<U>;
+    if (this.constructor !== BalanceDocWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as BalanceDocWithDetails<U>;
+    }
+    const out = Object.create(BalanceDocWithDetails.prototype) as BalanceDocWithDetails<U>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.outgoingApprovals = this.outgoingApprovals.map((x) =>
+      (x?.constructor === UserOutgoingApprovalWithDetails ? x : new UserOutgoingApprovalWithDetails(x)).convert(convertFunction)
+    );
+    out.incomingApprovals = this.incomingApprovals.map((x) =>
+      (x?.constructor === UserIncomingApprovalWithDetails ? x : new UserIncomingApprovalWithDetails(x)).convert(convertFunction)
+    );
+    out.userPermissions = (
+      this.userPermissions?.constructor === UserPermissionsWithDetails ? this.userPermissions : new UserPermissionsWithDetails(this.userPermissions)
+    ).convert(convertFunction);
+    out.collectionId = this.collectionId;
+    out.bitbadgesAddress = this.bitbadgesAddress;
+    out.updateHistory = this.updateHistory.map((x) => (x?.constructor === UpdateHistory ? x : new UpdateHistory(x)).convert(convertFunction));
+    out.balances =
+      this.balances?.constructor === BalanceArray ? this.balances.convert(convertFunction) : BalanceArray.From(this.balances).convert(convertFunction);
+    out.autoApproveSelfInitiatedIncomingTransfers = this.autoApproveSelfInitiatedIncomingTransfers;
+    out.autoApproveSelfInitiatedOutgoingTransfers = this.autoApproveSelfInitiatedOutgoingTransfers;
+    out.autoApproveAllIncomingTransfers = this.autoApproveAllIncomingTransfers;
+    out.tags = Array.isArray(this.tags) ? this.tags.slice() : clonePlainForConvert(this.tags);
+    return out;
   }
 }
 

@@ -1,5 +1,5 @@
 import type { ConvertOptions, CustomType } from '@/common/base.js';
-import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes } from '@/common/base.js';
+import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, deepCopyPrimitives } from '@/common/base.js';
 import type {
   iActionPermission,
   iTokenIdsActionPermission,
@@ -1024,11 +1024,61 @@ export class CollectionPermissionsWithDetails<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CollectionPermissionsWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionPermissionsWithDetails<U>;
+    if (this.constructor !== CollectionPermissionsWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionPermissionsWithDetails<U>;
+    }
+    const out = Object.create(CollectionPermissionsWithDetails.prototype) as CollectionPermissionsWithDetails<U>;
+    const convAction = (a: ActionPermission<T>[] | undefined): ActionPermission<U>[] =>
+      Array.isArray(a) ? a.map((x) => (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)) : [];
+    const convTokAction = (a: TokenIdsActionPermission<T>[] | undefined): TokenIdsActionPermission<U>[] =>
+      Array.isArray(a)
+        ? a.map((x) => (x?.constructor === TokenIdsActionPermission ? x : new TokenIdsActionPermission(x)).convert(convertFunction))
+        : [];
+    out.canDeleteCollection = convAction(this.canDeleteCollection);
+    out.canArchiveCollection = convAction(this.canArchiveCollection);
+    out.canUpdateStandards = convAction(this.canUpdateStandards);
+    out.canUpdateCustomData = convAction(this.canUpdateCustomData);
+    out.canUpdateManager = convAction(this.canUpdateManager);
+    out.canUpdateCollectionMetadata = convAction(this.canUpdateCollectionMetadata);
+    out.canUpdateValidTokenIds = convTokAction(this.canUpdateValidTokenIds);
+    out.canUpdateTokenMetadata = convTokAction(this.canUpdateTokenMetadata);
+    out.canUpdateCollectionApprovals = Array.isArray(this.canUpdateCollectionApprovals)
+      ? this.canUpdateCollectionApprovals.map((x) =>
+          (x?.constructor === CollectionApprovalPermissionWithDetails ? x : new CollectionApprovalPermissionWithDetails(x)).convert(convertFunction)
+        )
+      : [];
+    out.canAddMoreAliasPaths = convAction(this.canAddMoreAliasPaths);
+    out.canAddMoreCosmosCoinWrapperPaths = convAction(this.canAddMoreCosmosCoinWrapperPaths);
+    return out;
   }
 
   clone<U extends NumberType>(): CollectionPermissionsWithDetails<U> {
-    return super.clone() as any as CollectionPermissionsWithDetails<U>;
+    if (this.constructor !== CollectionPermissionsWithDetails) {
+      return super.clone() as any as CollectionPermissionsWithDetails<U>;
+    }
+    const out = Object.create(CollectionPermissionsWithDetails.prototype) as CollectionPermissionsWithDetails<T>;
+    const cloneAction = (a: ActionPermission<T>[] | undefined): ActionPermission<T>[] =>
+      Array.isArray(a) ? a.map((x) => (x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x)))) : [];
+    const cloneTokAction = (a: TokenIdsActionPermission<T>[] | undefined): TokenIdsActionPermission<T>[] =>
+      Array.isArray(a)
+        ? a.map((x) => (x?.constructor === TokenIdsActionPermission ? x.clone() : new TokenIdsActionPermission(deepCopyPrimitives(x))))
+        : [];
+    out.canDeleteCollection = cloneAction(this.canDeleteCollection);
+    out.canArchiveCollection = cloneAction(this.canArchiveCollection);
+    out.canUpdateStandards = cloneAction(this.canUpdateStandards);
+    out.canUpdateCustomData = cloneAction(this.canUpdateCustomData);
+    out.canUpdateManager = cloneAction(this.canUpdateManager);
+    out.canUpdateCollectionMetadata = cloneAction(this.canUpdateCollectionMetadata);
+    out.canUpdateValidTokenIds = cloneTokAction(this.canUpdateValidTokenIds);
+    out.canUpdateTokenMetadata = cloneTokAction(this.canUpdateTokenMetadata);
+    out.canUpdateCollectionApprovals = Array.isArray(this.canUpdateCollectionApprovals)
+      ? this.canUpdateCollectionApprovals.map((x) =>
+          x?.constructor === CollectionApprovalPermissionWithDetails ? x.clone() : new CollectionApprovalPermissionWithDetails(deepCopyPrimitives(x))
+        )
+      : [];
+    out.canAddMoreAliasPaths = cloneAction(this.canAddMoreAliasPaths);
+    out.canAddMoreCosmosCoinWrapperPaths = cloneAction(this.canAddMoreCosmosCoinWrapperPaths);
+    return out as any as CollectionPermissionsWithDetails<U>;
   }
 
   static validateUpdate<U extends NumberType>(
@@ -1068,8 +1118,50 @@ export class UserPermissionsWithDetails<T extends NumberType> extends UserPermis
     );
   }
 
+  clone(): UserPermissionsWithDetails<T> {
+    if (this.constructor !== UserPermissionsWithDetails) {
+      return super.clone() as UserPermissionsWithDetails<T>;
+    }
+    const out = Object.create(UserPermissionsWithDetails.prototype) as UserPermissionsWithDetails<T>;
+    out.canUpdateOutgoingApprovals = this.canUpdateOutgoingApprovals.map((x) =>
+      x?.constructor === UserOutgoingApprovalPermissionWithDetails ? x.clone() : new UserOutgoingApprovalPermissionWithDetails(deepCopyPrimitives(x))
+    );
+    out.canUpdateIncomingApprovals = this.canUpdateIncomingApprovals.map((x) =>
+      x?.constructor === UserIncomingApprovalPermissionWithDetails ? x.clone() : new UserIncomingApprovalPermissionWithDetails(deepCopyPrimitives(x))
+    );
+    out.canUpdateAutoApproveSelfInitiatedOutgoingTransfers = this.canUpdateAutoApproveSelfInitiatedOutgoingTransfers.map((x) =>
+      x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
+    );
+    out.canUpdateAutoApproveSelfInitiatedIncomingTransfers = this.canUpdateAutoApproveSelfInitiatedIncomingTransfers.map((x) =>
+      x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
+    );
+    out.canUpdateAutoApproveAllIncomingTransfers = this.canUpdateAutoApproveAllIncomingTransfers.map((x) =>
+      x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
+    );
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserPermissionsWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserPermissionsWithDetails<U>;
+    if (this.constructor !== UserPermissionsWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserPermissionsWithDetails<U>;
+    }
+    const out = Object.create(UserPermissionsWithDetails.prototype) as UserPermissionsWithDetails<U>;
+    out.canUpdateOutgoingApprovals = this.canUpdateOutgoingApprovals.map((x) =>
+      (x?.constructor === UserOutgoingApprovalPermissionWithDetails ? x : new UserOutgoingApprovalPermissionWithDetails(x)).convert(convertFunction)
+    );
+    out.canUpdateIncomingApprovals = this.canUpdateIncomingApprovals.map((x) =>
+      (x?.constructor === UserIncomingApprovalPermissionWithDetails ? x : new UserIncomingApprovalPermissionWithDetails(x)).convert(convertFunction)
+    );
+    out.canUpdateAutoApproveSelfInitiatedOutgoingTransfers = this.canUpdateAutoApproveSelfInitiatedOutgoingTransfers.map((x) =>
+      (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
+    );
+    out.canUpdateAutoApproveSelfInitiatedIncomingTransfers = this.canUpdateAutoApproveSelfInitiatedIncomingTransfers.map((x) =>
+      (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
+    );
+    out.canUpdateAutoApproveAllIncomingTransfers = this.canUpdateAutoApproveAllIncomingTransfers.map((x) =>
+      (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
+    );
+    return out;
   }
 }
 

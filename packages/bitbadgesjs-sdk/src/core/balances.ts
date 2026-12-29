@@ -826,18 +826,25 @@ export class Balance<T extends NumberType> extends BaseNumberTypeClass<Balance<T
   }
 
   clone(): Balance<T> {
+    if (this.constructor !== Balance) return super.clone();
     const bal = Object.create(Balance.prototype) as Balance<T>;
     bal.amount = this.amount;
-    bal.tokenIds = this.tokenIds.clone();
-    bal.ownershipTimes = this.ownershipTimes.clone();
+    bal.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    bal.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
     return bal;
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): Balance<U> {
     const bal = Object.create(Balance.prototype) as Balance<U>;
     bal.amount = convertFunction(this.amount);
-    bal.tokenIds = this.tokenIds.convert(convertFunction);
-    bal.ownershipTimes = this.ownershipTimes.convert(convertFunction);
+    bal.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    bal.ownershipTimes =
+      this.ownershipTimes?.constructor === UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
     return bal;
   }
 
@@ -1875,17 +1882,21 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): BalanceArray<U> {
-    const out = new BalanceArray<U>();
-    for (let i = 0; i < this.length; i++) {
-      Array.prototype.push.call(out, this[i].convert(convertFunction));
+    const len = this.length;
+    const out = new BalanceArray<U>(len);
+    for (let i = 0; i < len; i++) {
+      const b = this[i];
+      out[i] = (b?.constructor === Balance ? b : new Balance(b)).convert(convertFunction);
     }
     return out;
   }
 
   clone(): BalanceArray<T> {
-    const out = new BalanceArray<T>();
-    for (let i = 0; i < this.length; i++) {
-      Array.prototype.push.call(out, this[i].clone());
+    const len = this.length;
+    const out = new BalanceArray<T>(len);
+    for (let i = 0; i < len; i++) {
+      const b = this[i];
+      out[i] = b?.constructor === Balance ? b.clone() : new Balance(b);
     }
     return out;
   }

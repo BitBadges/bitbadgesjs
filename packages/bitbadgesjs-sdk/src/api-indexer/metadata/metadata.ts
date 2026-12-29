@@ -1,4 +1,10 @@
-import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, ConvertOptions } from '@/common/base.js';
+import {
+  BaseNumberTypeClass,
+  clonePlainForConvert,
+  convertClassPropertiesAndMaintainNumberTypes,
+  ConvertOptions,
+  deepCopyPrimitives
+} from '@/common/base.js';
 import type { NumberType } from '@/common/string-numbers.js';
 import { BigIntify } from '@/common/string-numbers.js';
 import { UNIXMilliTimestamp } from '../docs-types/interfaces.js';
@@ -121,8 +127,56 @@ export class Metadata<T extends NumberType> extends BaseNumberTypeClass<Metadata
     return ['fetchedAt', 'fetchedAtBlock'];
   }
 
+  clone(): Metadata<T> {
+    if (this.constructor !== Metadata) return super.clone();
+    const out = new Metadata<T>(this);
+    if (this.tags !== undefined) {
+      out.tags = Array.isArray(this.tags) ? this.tags.slice() : deepCopyPrimitives(this.tags);
+    }
+    if (this.socials !== undefined) {
+      out.socials = deepCopyPrimitives(this.socials);
+    }
+    if (this.attributes !== undefined) {
+      out.attributes = deepCopyPrimitives(this.attributes);
+    }
+    if (this.additionalInfo !== undefined) {
+      out.additionalInfo = deepCopyPrimitives(this.additionalInfo);
+    }
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): Metadata<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as Metadata<U>;
+    if (this.constructor !== Metadata) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as Metadata<U>;
+    }
+    const fa = this.fetchedAt;
+    const fab = this.fetchedAtBlock;
+    const faType = typeof fa;
+    const fabType = typeof fab;
+    const convertedFa =
+      faType === 'bigint' || faType === 'number' || faType === 'string' ? (convertFunction(fa as NumberType) as UNIXMilliTimestamp<U>) : undefined;
+    const convertedFab =
+      fabType === 'bigint' || fabType === 'number' || fabType === 'string' ? convertFunction(fab as NumberType) : undefined;
+    if (options?.keepOriginalObject) {
+      if (convertedFa !== undefined) (this as unknown as Metadata<U>).fetchedAt = convertedFa;
+      if (convertedFab !== undefined) (this as unknown as Metadata<U>).fetchedAtBlock = convertedFab;
+      return this as unknown as Metadata<U>;
+    }
+    return new Metadata<U>({
+      fetchedAt: convertedFa,
+      fetchedAtBlock: convertedFab,
+      _isUpdating: this._isUpdating,
+      name: this.name,
+      description: this.description,
+      image: this.image,
+      bannerImage: this.bannerImage,
+      category: this.category,
+      externalUrl: this.externalUrl,
+      tags: Array.isArray(this.tags) ? this.tags.slice() : clonePlainForConvert(this.tags),
+      socials: this.socials !== undefined ? clonePlainForConvert(this.socials) : undefined,
+      attributes: this.attributes !== undefined ? clonePlainForConvert(this.attributes) : undefined,
+      additionalInfo: this.additionalInfo !== undefined ? clonePlainForConvert(this.additionalInfo) : undefined
+    });
   }
 
   /**

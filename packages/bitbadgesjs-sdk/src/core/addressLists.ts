@@ -1,4 +1,4 @@
-import { CustomTypeClass } from '@/common/base.js';
+import { CustomTypeClass, deepCopyPrimitives } from '@/common/base.js';
 import type { iAddressList } from '@/interfaces/types/core.js';
 import type { JsonReadOptions, JsonValue } from '@bufbuild/protobuf';
 import { AddressList as ProtoAddressList } from '@/proto/tokenization/address_lists_pb.js';
@@ -33,6 +33,13 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
     this.uri = addressList.uri;
     this.customData = addressList.customData;
     this.createdBy = addressList.createdBy;
+  }
+
+  clone(): AddressList {
+    if (this.constructor !== AddressList) return super.clone();
+    const out = new AddressList(this);
+    out.addresses = Array.isArray(this.addresses) ? this.addresses.slice() : deepCopyPrimitives(this.addresses);
+    return out;
   }
 
   /**

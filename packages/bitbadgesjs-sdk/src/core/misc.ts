@@ -82,6 +82,15 @@ export class TokenMetadata<T extends NumberType> extends BaseNumberTypeClass<Tok
     this.customData = tokenMetadata.customData;
   }
 
+  clone(): TokenMetadata<T> {
+    if (this.constructor !== TokenMetadata) return super.clone();
+    const out = Object.create(TokenMetadata.prototype) as TokenMetadata<T>;
+    out.uri = this.uri;
+    out.tokenIds = this.tokenIds instanceof UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.customData = this.customData;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): TokenMetadata<U> {
     return new TokenMetadata<U>({
       uri: this.uri,
@@ -264,6 +273,11 @@ export class CollectionMetadata extends CustomTypeClass<CollectionMetadata> impl
     this.customData = collectionMetadata.customData;
   }
 
+  clone(): CollectionMetadata {
+    if (this.constructor !== CollectionMetadata) return super.clone();
+    return new CollectionMetadata(this);
+  }
+
   toProto(): prototokenization.CollectionMetadata {
     return new prototokenization.CollectionMetadata({
       uri: this.uri,
@@ -308,10 +322,29 @@ export class CoinTransfer<T extends NumberType> extends BaseNumberTypeClass<Coin
     return [];
   }
 
+  clone(): CoinTransfer<T> {
+    if (this.constructor !== CoinTransfer) return super.clone();
+    const out = Object.create(CoinTransfer.prototype) as CoinTransfer<T>;
+    out.to = this.to;
+    const len = this.coins.length;
+    const coins = new Array<CosmosCoin<T>>(len);
+    for (let i = 0; i < len; i++) {
+      const c = this.coins[i];
+      coins[i] = c?.constructor === CosmosCoin ? c.clone() : new CosmosCoin<T>(c);
+    }
+    out.coins = coins;
+    out.overrideFromWithApproverAddress = this.overrideFromWithApproverAddress;
+    out.overrideToWithInitiator = this.overrideToWithInitiator;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CoinTransfer<U> {
+    if (this.constructor !== CoinTransfer || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CoinTransfer<U>;
+    }
     return new CoinTransfer<U>({
       to: this.to,
-      coins: this.coins.map((b) => b.convert(convertFunction)),
+      coins: this.coins.map((b) => (b?.constructor === CosmosCoin ? b.convert(convertFunction) : new CosmosCoin(b).convert(convertFunction))),
       overrideFromWithApproverAddress: this.overrideFromWithApproverAddress,
       overrideToWithInitiator: this.overrideToWithInitiator
     });
@@ -377,6 +410,7 @@ export class ApprovalIdentifierDetails<T extends NumberType>
   }
 
   clone(): ApprovalIdentifierDetails<T> {
+    if (this.constructor !== ApprovalIdentifierDetails) return super.clone();
     return new ApprovalIdentifierDetails<T>({ ...this });
   }
 
@@ -784,6 +818,7 @@ export class MerklePathItem extends CustomTypeClass<MerklePathItem> {
   }
 
   clone(): MerklePathItem {
+    if (this.constructor !== MerklePathItem) return super.clone();
     return new MerklePathItem({ ...this });
   }
 
@@ -831,6 +866,7 @@ export class MerkleProof extends CustomTypeClass<MerkleProof> implements MerkleP
   }
 
   clone(): MerkleProof {
+    if (this.constructor !== MerkleProof) return super.clone();
     return new MerkleProof({ ...this });
   }
 
@@ -1415,6 +1451,7 @@ export class ETHSignatureChallenge extends CustomTypeClass<ETHSignatureChallenge
   }
 
   clone(): ETHSignatureChallenge {
+    if (this.constructor !== ETHSignatureChallenge) return super.clone();
     return new ETHSignatureChallenge({ ...this });
   }
 
@@ -1472,6 +1509,7 @@ export class ETHSignatureProof extends CustomTypeClass<ETHSignatureProof> implem
   }
 
   clone(): ETHSignatureProof {
+    if (this.constructor !== ETHSignatureProof) return super.clone();
     return new ETHSignatureProof({ ...this });
   }
 

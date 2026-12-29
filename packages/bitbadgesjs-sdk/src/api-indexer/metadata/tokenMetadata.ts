@@ -1,4 +1,4 @@
-import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, ConvertOptions } from '@/common/base.js';
+import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, ConvertOptions, deepCopyPrimitives } from '@/common/base.js';
 import { bigIntMin, castNumberType, safeAddKeepLeft } from '@/common/math.js';
 import { Stringify, type NumberType } from '@/common/string-numbers.js';
 import { UintRange, UintRangeArray } from '@/core/uintRanges.js';
@@ -88,8 +88,34 @@ export class CollectionMetadataDetails<T extends NumberType>
     return [];
   }
 
+  clone(): CollectionMetadataDetails<T> {
+    if (this.constructor !== CollectionMetadataDetails) return super.clone();
+    const out = Object.create(CollectionMetadataDetails.prototype) as CollectionMetadataDetails<T>;
+    out.metadata = this.metadata
+      ? this.metadata.constructor === Metadata
+        ? this.metadata.clone()
+        : new Metadata(deepCopyPrimitives(this.metadata))
+      : undefined;
+    out.uri = this.uri;
+    out.fetchedUri = this.fetchedUri;
+    out.customData = this.customData;
+    out.toUploadToIpfs = this.toUploadToIpfs;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CollectionMetadataDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionMetadataDetails<U>;
+    if (this.constructor !== CollectionMetadataDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionMetadataDetails<U>;
+    }
+    const out = Object.create(CollectionMetadataDetails.prototype) as CollectionMetadataDetails<U>;
+    out.metadata = this.metadata
+      ? (this.metadata.constructor === Metadata ? this.metadata : new Metadata(this.metadata)).convert(convertFunction)
+      : undefined;
+    out.uri = this.uri;
+    out.fetchedUri = this.fetchedUri;
+    out.customData = this.customData;
+    out.toUploadToIpfs = this.toUploadToIpfs;
+    return out;
   }
 
   toProto(): prototokenization.CollectionMetadata {
@@ -227,8 +253,39 @@ export class TokenMetadataDetails<T extends NumberType> extends BaseNumberTypeCl
     return [];
   }
 
+  clone(): TokenMetadataDetails<T> {
+    if (this.constructor !== TokenMetadataDetails) return super.clone();
+    const out = Object.create(TokenMetadataDetails.prototype) as TokenMetadataDetails<T>;
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.metadata = this.metadata
+      ? this.metadata.constructor === Metadata
+        ? this.metadata.clone()
+        : new Metadata(deepCopyPrimitives(this.metadata))
+      : undefined;
+    out.uri = this.uri;
+    out.fetchedUri = this.fetchedUri;
+    out.customData = this.customData;
+    out.toUploadToIpfs = this.toUploadToIpfs;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): TokenMetadataDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as TokenMetadataDetails<U>;
+    if (this.constructor !== TokenMetadataDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as TokenMetadataDetails<U>;
+    }
+    const out = Object.create(TokenMetadataDetails.prototype) as TokenMetadataDetails<U>;
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.metadata = this.metadata
+      ? (this.metadata.constructor === Metadata ? this.metadata : new Metadata(this.metadata)).convert(convertFunction)
+      : undefined;
+    out.uri = this.uri;
+    out.fetchedUri = this.fetchedUri;
+    out.customData = this.customData;
+    out.toUploadToIpfs = this.toUploadToIpfs;
+    return out;
   }
 
   /**
