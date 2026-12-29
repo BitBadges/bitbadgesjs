@@ -7,7 +7,7 @@ import { CosmosCoin } from '@/core/coin.js';
 import { AddressList } from '@/core/addressLists.js';
 import { Metadata } from '@/api-indexer/metadata/metadata.js';
 import { CollectionMetadataDetails, TokenMetadataDetails } from '@/api-indexer/metadata/tokenMetadata.js';
-import { CoinTransfer, CollectionMetadata, TokenMetadata } from '@/core/misc.js';
+import { ApprovalIdentifierDetails, CoinTransfer, CollectionMetadata, TokenMetadata } from '@/core/misc.js';
 import {
   ApprovalAmounts,
   ApprovalCriteriaWithDetails,
@@ -637,5 +637,149 @@ describe('fast-path .clone() and .convert() differential parity', () => {
     expect(mutColClone.verifiedStandards).toEqual([]);
     expect(mutColClone.owners[0]).toBeInstanceOf(BalanceDocWithDetails);
     expect(mutColClone.collectionApprovals[0]).toBeInstanceOf(CollectionApprovalWithDetails);
+  });
+
+  it('normalizes AddressListDoc subclass inside CollectionApprovalWithDetails on clone() and convert(Stringify) without leaking bigint fields', () => {
+    const col = makeRichCollection<bigint>(1n);
+    const approval = col.collectionApprovals[0];
+    approval.toList = new AddressListDoc<bigint>({
+      _docId: 'doc-to',
+      listId: 'All',
+      addresses: ['bb1a'],
+      whitelist: true,
+      uri: '',
+      customData: '',
+      createdBy: 'bb1creator',
+      managedBy: 'bb1manager',
+      updateHistory: [],
+      createdBlock: 999n,
+      lastUpdated: 1700000000000n
+    });
+
+    const cloned = assertCloneParity(approval, CollectionApprovalWithDetails);
+    expect(cloned.toList.constructor).toBe(AddressList);
+    expect((cloned.toList as any).createdBlock).toBeUndefined();
+
+    const converted = approval.convert(Stringify);
+    const legacyConverted = legacyConvert(approval, Stringify);
+    expect(converted.toList.constructor).toBe(AddressList);
+    expect((converted.toList as any).createdBlock).toBeUndefined();
+    expect(converted.toJson()).toEqual(legacyConverted.toJson());
+    expect(converted.equals(legacyConverted, false)).toBe(true);
+    // Must serialize cleanly with native JSON.stringify (no leaked bigint fields!)
+    expect(() => JSON.stringify(converted.toJson())).not.toThrow();
+  });
+
+  it('normalizes GetBalanceByAddressSuccessResponse subclass inside BitBadgesCollection.owners on clone() and convert(Stringify)', () => {
+    const col = makeRichCollection<bigint>(1n);
+    const respOwner = new GetBalanceByAddressSuccessResponse<bigint>(col.owners[0].toJson() as any);
+    col.owners = [respOwner];
+
+    const cloned = assertCloneParity(col, BitBadgesCollection);
+    expect(cloned.owners[0].constructor).toBe(BalanceDocWithDetails);
+
+    const converted = col.convert(Stringify);
+    const legacyConverted = legacyConvert(col, Stringify);
+    expect(converted.owners[0].constructor).toBe(BalanceDocWithDetails);
+    expect(converted.toJson()).toEqual(legacyConverted.toJson());
+    expect(converted.equals(legacyConverted, false)).toBe(true);
+  });
+
+  it('handles null fields in ResetTimeIntervals/ApprovalAmounts/MaxNumTransfers clone() and preserves parent zero inference in MaxNumTransfers.convert(Numberify)', () => {
+    const rtiNull = new ResetTimeIntervals<bigint>({ startTime: 5n, intervalLength: 10n });
+    (rtiNull as any).intervalLength = null;
+    const rtiClone = assertCloneParity(rtiNull, ResetTimeIntervals);
+    expect(rtiClone.intervalLength).toBe(0n);
+
+    const aaNull = new ApprovalAmounts<bigint>({
+      overallApprovalAmount: 100n,
+      perFromAddressApprovalAmount: 0n,
+      perToAddressApprovalAmount: 10n,
+      perInitiatedByAddressApprovalAmount: 10n,
+      amountTrackerId: 'a1',
+      resetTimeIntervals: { startTime: 5n, intervalLength: 10n }
+    });
+    (aaNull.resetTimeIntervals as any).startTime = null;
+    const aaClone = assertCloneParity(aaNull, ApprovalAmounts);
+    expect(aaClone.resetTimeIntervals.startTime).toBe(0n);
+
+    const mntNull = new MaxNumTransfers<bigint>({
+      overallMaxNumTransfers: 10n,
+      perFromAddressMaxNumTransfers: 0n,
+      perToAddressMaxNumTransfers: 2n,
+      perInitiatedByAddressMaxNumTransfers: 2n,
+      amountTrackerId: 't1',
+      resetTimeIntervals: { startTime: 5n, intervalLength: 10n }
+    });
+    (mntNull.resetTimeIntervals as any).intervalLength = null;
+    const mntClone = assertCloneParity(mntNull, MaxNumTransfers);
+    expect(mntClone.resetTimeIntervals.intervalLength).toBe(0n);
+
+    // Parent zero type inference on convert(Numberify) when resetTimeIntervals fields are undefined
+    const mntUndefRti = new MaxNumTransfers<bigint>({
+      overallMaxNumTransfers: 10n,
+      perFromAddressMaxNumTransfers: 0n,
+      perToAddressMaxNumTransfers: 2n,
+      perInitiatedByAddressMaxNumTransfers: 2n,
+      amountTrackerId: 't2',
+      resetTimeIntervals: { startTime: 0n, intervalLength: 0n }
+    });
+    (mntUndefRti.resetTimeIntervals as any).startTime = undefined;
+    (mntUndefRti.resetTimeIntervals as any).intervalLength = undefined;
+    const mntNum = mntUndefRti.convert(Numberify);
+    const legacyMntNum = legacyConvert(mntUndefRti, Numberify);
+    expect(mntNum.resetTimeIntervals.startTime).toBe(0);
+    expect(typeof mntNum.resetTimeIntervals.startTime).toBe('number');
+    expect(mntNum.resetTimeIntervals.intervalLength).toBe(0);
+    expect(typeof mntNum.resetTimeIntervals.intervalLength).toBe('number');
+    expect(mntNum.toJson()).toEqual(legacyMntNum.toJson());
+    expect(mntNum.equals(legacyMntNum, false)).toBe(true);
+  });
+
+  it('hardens ApprovalCriteriaWithDetails.convert(Stringify) with mutated plain CoinTransfer.coins[0] and undefined/plain ApprovalAmounts.resetTimeIntervals', () => {
+    const col = makeRichCollection<bigint>(1n);
+    const criteria = col.collectionApprovals[0].approvalCriteria!;
+    // Mutate CoinTransfer.coins[0] to a plain object
+    (criteria.coinTransfers![0].coins as any)[0] = { amount: 777n, denom: 'ubadge' };
+    // Mutate ApprovalAmounts.resetTimeIntervals to a plain object with undefined fields
+    (criteria.approvalAmounts as any).resetTimeIntervals = { startTime: undefined, intervalLength: undefined };
+    (criteria.approvalAmounts as any).perFromAddressApprovalAmount = undefined;
+
+    const converted = criteria.convert(Stringify);
+    const legacyConverted = legacyConvert(criteria, Stringify);
+    expect(converted.coinTransfers![0].coins[0]).toBeInstanceOf(CosmosCoin);
+    expect(converted.coinTransfers![0].coins[0].amount).toBe('777');
+    expect(converted.approvalAmounts!.resetTimeIntervals.startTime).toBe('0');
+    expect(converted.approvalAmounts!.resetTimeIntervals.intervalLength).toBe('0');
+    expect(converted.approvalAmounts!.toJson()).toEqual(legacyConverted.approvalAmounts!.toJson());
+    expect(converted.approvalAmounts!.equals(legacyConverted.approvalAmounts!, false)).toBe(true);
+    expect(() => JSON.stringify(converted.toJson())).not.toThrow();
+  });
+
+  it('preserves null on CosmosCoin.convert({ keepOriginalObject: true }) and preserves custom ApprovalIdentifierDetails subclass on convert(BigIntify)', () => {
+    const nullCoin = new CosmosCoin<any>({ amount: null, denom: 'ubadge' });
+    const sameRef = nullCoin.convert(Stringify, { keepOriginalObject: true });
+    expect(sameRef).toBe(nullCoin);
+    expect(sameRef.amount).toBeNull();
+
+    class CustomApprovalIdentifierDetails<T extends NumberType> extends ApprovalIdentifierDetails<T> {
+      extraTag: string;
+      constructor(data: any) {
+        super(data);
+        this.extraTag = data.extraTag;
+      }
+    }
+    const custom = new CustomApprovalIdentifierDetails<bigint>({
+      approvalId: 'a1',
+      approvalLevel: 'collection',
+      approverAddress: 'bb1a',
+      version: 2n,
+      extraTag: 'preserved'
+    });
+    const converted = custom.convert(BigIntify) as unknown as CustomApprovalIdentifierDetails<bigint>;
+    expect(converted).toBeInstanceOf(CustomApprovalIdentifierDetails);
+    expect(converted.constructor).toBe(CustomApprovalIdentifierDetails);
+    expect(converted.extraTag).toBe('preserved');
+    expect(converted.version).toBe(2n);
   });
 });

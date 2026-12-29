@@ -1029,10 +1029,10 @@ export class CollectionPermissionsWithDetails<T extends NumberType>
     }
     const out = Object.create(CollectionPermissionsWithDetails.prototype) as CollectionPermissionsWithDetails<U>;
     const convAction = (a: ActionPermission<T>[] | undefined): ActionPermission<U>[] =>
-      Array.isArray(a) ? a.map((x) => (x instanceof ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)) : [];
+      Array.isArray(a) ? a.map((x) => (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)) : [];
     const convTokAction = (a: TokenIdsActionPermission<T>[] | undefined): TokenIdsActionPermission<U>[] =>
       Array.isArray(a)
-        ? a.map((x) => (x instanceof TokenIdsActionPermission ? x : new TokenIdsActionPermission(x)).convert(convertFunction))
+        ? a.map((x) => (x?.constructor === TokenIdsActionPermission ? x : new TokenIdsActionPermission(x)).convert(convertFunction))
         : [];
     out.canDeleteCollection = convAction(this.canDeleteCollection);
     out.canArchiveCollection = convAction(this.canArchiveCollection);
@@ -1044,7 +1044,7 @@ export class CollectionPermissionsWithDetails<T extends NumberType>
     out.canUpdateTokenMetadata = convTokAction(this.canUpdateTokenMetadata);
     out.canUpdateCollectionApprovals = Array.isArray(this.canUpdateCollectionApprovals)
       ? this.canUpdateCollectionApprovals.map((x) =>
-          (x instanceof CollectionApprovalPermissionWithDetails ? x : new CollectionApprovalPermissionWithDetails(x)).convert(convertFunction)
+          (x?.constructor === CollectionApprovalPermissionWithDetails ? x : new CollectionApprovalPermissionWithDetails(x)).convert(convertFunction)
         )
       : [];
     out.canAddMoreAliasPaths = convAction(this.canAddMoreAliasPaths);
@@ -1058,10 +1058,10 @@ export class CollectionPermissionsWithDetails<T extends NumberType>
     }
     const out = Object.create(CollectionPermissionsWithDetails.prototype) as CollectionPermissionsWithDetails<T>;
     const cloneAction = (a: ActionPermission<T>[] | undefined): ActionPermission<T>[] =>
-      Array.isArray(a) ? a.map((x) => (x instanceof ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x)))) : [];
+      Array.isArray(a) ? a.map((x) => (x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x)))) : [];
     const cloneTokAction = (a: TokenIdsActionPermission<T>[] | undefined): TokenIdsActionPermission<T>[] =>
       Array.isArray(a)
-        ? a.map((x) => (x instanceof TokenIdsActionPermission ? x.clone() : new TokenIdsActionPermission(deepCopyPrimitives(x))))
+        ? a.map((x) => (x?.constructor === TokenIdsActionPermission ? x.clone() : new TokenIdsActionPermission(deepCopyPrimitives(x))))
         : [];
     out.canDeleteCollection = cloneAction(this.canDeleteCollection);
     out.canArchiveCollection = cloneAction(this.canArchiveCollection);
@@ -1073,7 +1073,7 @@ export class CollectionPermissionsWithDetails<T extends NumberType>
     out.canUpdateTokenMetadata = cloneTokAction(this.canUpdateTokenMetadata);
     out.canUpdateCollectionApprovals = Array.isArray(this.canUpdateCollectionApprovals)
       ? this.canUpdateCollectionApprovals.map((x) =>
-          x instanceof CollectionApprovalPermissionWithDetails ? x.clone() : new CollectionApprovalPermissionWithDetails(deepCopyPrimitives(x))
+          x?.constructor === CollectionApprovalPermissionWithDetails ? x.clone() : new CollectionApprovalPermissionWithDetails(deepCopyPrimitives(x))
         )
       : [];
     out.canAddMoreAliasPaths = cloneAction(this.canAddMoreAliasPaths);
@@ -1124,19 +1124,19 @@ export class UserPermissionsWithDetails<T extends NumberType> extends UserPermis
     }
     const out = Object.create(UserPermissionsWithDetails.prototype) as UserPermissionsWithDetails<T>;
     out.canUpdateOutgoingApprovals = this.canUpdateOutgoingApprovals.map((x) =>
-      x instanceof UserOutgoingApprovalPermissionWithDetails ? x.clone() : new UserOutgoingApprovalPermissionWithDetails(deepCopyPrimitives(x))
+      x?.constructor === UserOutgoingApprovalPermissionWithDetails ? x.clone() : new UserOutgoingApprovalPermissionWithDetails(deepCopyPrimitives(x))
     );
     out.canUpdateIncomingApprovals = this.canUpdateIncomingApprovals.map((x) =>
-      x instanceof UserIncomingApprovalPermissionWithDetails ? x.clone() : new UserIncomingApprovalPermissionWithDetails(deepCopyPrimitives(x))
+      x?.constructor === UserIncomingApprovalPermissionWithDetails ? x.clone() : new UserIncomingApprovalPermissionWithDetails(deepCopyPrimitives(x))
     );
     out.canUpdateAutoApproveSelfInitiatedOutgoingTransfers = this.canUpdateAutoApproveSelfInitiatedOutgoingTransfers.map((x) =>
-      x instanceof ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
+      x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
     );
     out.canUpdateAutoApproveSelfInitiatedIncomingTransfers = this.canUpdateAutoApproveSelfInitiatedIncomingTransfers.map((x) =>
-      x instanceof ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
+      x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
     );
     out.canUpdateAutoApproveAllIncomingTransfers = this.canUpdateAutoApproveAllIncomingTransfers.map((x) =>
-      x instanceof ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
+      x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
     );
     return out;
   }
@@ -1147,19 +1147,19 @@ export class UserPermissionsWithDetails<T extends NumberType> extends UserPermis
     }
     const out = Object.create(UserPermissionsWithDetails.prototype) as UserPermissionsWithDetails<U>;
     out.canUpdateOutgoingApprovals = this.canUpdateOutgoingApprovals.map((x) =>
-      (x instanceof UserOutgoingApprovalPermissionWithDetails ? x : new UserOutgoingApprovalPermissionWithDetails(x)).convert(convertFunction)
+      (x?.constructor === UserOutgoingApprovalPermissionWithDetails ? x : new UserOutgoingApprovalPermissionWithDetails(x)).convert(convertFunction)
     );
     out.canUpdateIncomingApprovals = this.canUpdateIncomingApprovals.map((x) =>
-      (x instanceof UserIncomingApprovalPermissionWithDetails ? x : new UserIncomingApprovalPermissionWithDetails(x)).convert(convertFunction)
+      (x?.constructor === UserIncomingApprovalPermissionWithDetails ? x : new UserIncomingApprovalPermissionWithDetails(x)).convert(convertFunction)
     );
     out.canUpdateAutoApproveSelfInitiatedOutgoingTransfers = this.canUpdateAutoApproveSelfInitiatedOutgoingTransfers.map((x) =>
-      (x instanceof ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
+      (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
     );
     out.canUpdateAutoApproveSelfInitiatedIncomingTransfers = this.canUpdateAutoApproveSelfInitiatedIncomingTransfers.map((x) =>
-      (x instanceof ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
+      (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
     );
     out.canUpdateAutoApproveAllIncomingTransfers = this.canUpdateAutoApproveAllIncomingTransfers.map((x) =>
-      (x instanceof ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
+      (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
     );
     return out;
   }

@@ -330,7 +330,7 @@ export class CoinTransfer<T extends NumberType> extends BaseNumberTypeClass<Coin
     const coins = new Array<CosmosCoin<T>>(len);
     for (let i = 0; i < len; i++) {
       const c = this.coins[i];
-      coins[i] = c instanceof CosmosCoin ? c.clone() : new CosmosCoin<T>(c);
+      coins[i] = c?.constructor === CosmosCoin ? c.clone() : new CosmosCoin<T>(c);
     }
     out.coins = coins;
     out.overrideFromWithApproverAddress = this.overrideFromWithApproverAddress;
@@ -339,9 +339,12 @@ export class CoinTransfer<T extends NumberType> extends BaseNumberTypeClass<Coin
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CoinTransfer<U> {
+    if (this.constructor !== CoinTransfer || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CoinTransfer<U>;
+    }
     return new CoinTransfer<U>({
       to: this.to,
-      coins: this.coins.map((b) => b.convert(convertFunction)),
+      coins: this.coins.map((b) => (b?.constructor === CosmosCoin ? b.convert(convertFunction) : new CosmosCoin(b).convert(convertFunction))),
       overrideFromWithApproverAddress: this.overrideFromWithApproverAddress,
       overrideToWithInitiator: this.overrideToWithInitiator
     });
@@ -407,6 +410,7 @@ export class ApprovalIdentifierDetails<T extends NumberType>
   }
 
   clone(): ApprovalIdentifierDetails<T> {
+    if (this.constructor !== ApprovalIdentifierDetails) return super.clone();
     return new ApprovalIdentifierDetails<T>({ ...this });
   }
 
@@ -814,6 +818,7 @@ export class MerklePathItem extends CustomTypeClass<MerklePathItem> {
   }
 
   clone(): MerklePathItem {
+    if (this.constructor !== MerklePathItem) return super.clone();
     return new MerklePathItem({ ...this });
   }
 
@@ -861,6 +866,7 @@ export class MerkleProof extends CustomTypeClass<MerkleProof> implements MerkleP
   }
 
   clone(): MerkleProof {
+    if (this.constructor !== MerkleProof) return super.clone();
     return new MerkleProof({ ...this });
   }
 
@@ -1445,6 +1451,7 @@ export class ETHSignatureChallenge extends CustomTypeClass<ETHSignatureChallenge
   }
 
   clone(): ETHSignatureChallenge {
+    if (this.constructor !== ETHSignatureChallenge) return super.clone();
     return new ETHSignatureChallenge({ ...this });
   }
 
@@ -1502,6 +1509,7 @@ export class ETHSignatureProof extends CustomTypeClass<ETHSignatureProof> implem
   }
 
   clone(): ETHSignatureProof {
+    if (this.constructor !== ETHSignatureProof) return super.clone();
     return new ETHSignatureProof({ ...this });
   }
 

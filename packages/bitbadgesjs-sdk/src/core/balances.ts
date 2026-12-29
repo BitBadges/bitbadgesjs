@@ -829,8 +829,8 @@ export class Balance<T extends NumberType> extends BaseNumberTypeClass<Balance<T
     if (this.constructor !== Balance) return super.clone();
     const bal = Object.create(Balance.prototype) as Balance<T>;
     bal.amount = this.amount;
-    bal.tokenIds = this.tokenIds instanceof UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
-    bal.ownershipTimes = this.ownershipTimes instanceof UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    bal.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    bal.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
     return bal;
   }
 
@@ -838,11 +838,11 @@ export class Balance<T extends NumberType> extends BaseNumberTypeClass<Balance<T
     const bal = Object.create(Balance.prototype) as Balance<U>;
     bal.amount = convertFunction(this.amount);
     bal.tokenIds =
-      this.tokenIds instanceof UintRangeArray
+      this.tokenIds?.constructor === UintRangeArray
         ? this.tokenIds.convert(convertFunction)
         : UintRangeArray.From(this.tokenIds).convert(convertFunction);
     bal.ownershipTimes =
-      this.ownershipTimes instanceof UintRangeArray
+      this.ownershipTimes?.constructor === UintRangeArray
         ? this.ownershipTimes.convert(convertFunction)
         : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
     return bal;
@@ -1886,7 +1886,7 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
     const out = new BalanceArray<U>(len);
     for (let i = 0; i < len; i++) {
       const b = this[i];
-      out[i] = (b instanceof Balance ? b : new Balance(b)).convert(convertFunction);
+      out[i] = (b?.constructor === Balance ? b : new Balance(b)).convert(convertFunction);
     }
     return out;
   }
@@ -1896,7 +1896,7 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
     const out = new BalanceArray<T>(len);
     for (let i = 0; i < len; i++) {
       const b = this[i];
-      out[i] = b instanceof Balance ? b.clone() : new Balance(b);
+      out[i] = b?.constructor === Balance ? b.clone() : new Balance(b);
     }
     return out;
   }

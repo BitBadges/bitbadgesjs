@@ -43,7 +43,9 @@ export class CosmosCoin<T extends NumberType> extends BaseNumberTypeClass<Cosmos
     const t = typeof amt;
     const converted = t === 'bigint' || t === 'number' || t === 'string' ? convertFunction(amt) : (undefined as unknown as U);
     if (options?.keepOriginalObject) {
-      (this as unknown as CosmosCoin<U>).amount = converted;
+      if (converted !== undefined) {
+        (this as unknown as CosmosCoin<U>).amount = converted;
+      }
       return this as unknown as CosmosCoin<U>;
     }
     return new CosmosCoin<U>({

@@ -99,15 +99,15 @@ export class UserBalanceStoreWithDetails<T extends NumberType>
     }
     const out = Object.create(UserBalanceStoreWithDetails.prototype) as UserBalanceStoreWithDetails<U>;
     out.balances =
-      this.balances instanceof BalanceArray ? this.balances.convert(convertFunction) : BalanceArray.From(this.balances).convert(convertFunction);
+      this.balances?.constructor === BalanceArray ? this.balances.convert(convertFunction) : BalanceArray.From(this.balances).convert(convertFunction);
     out.incomingApprovals = this.incomingApprovals.map((x) =>
-      (x instanceof UserIncomingApprovalWithDetails ? x : new UserIncomingApprovalWithDetails(x)).convert(convertFunction)
+      (x?.constructor === UserIncomingApprovalWithDetails ? x : new UserIncomingApprovalWithDetails(x)).convert(convertFunction)
     );
     out.outgoingApprovals = this.outgoingApprovals.map((x) =>
-      (x instanceof UserOutgoingApprovalWithDetails ? x : new UserOutgoingApprovalWithDetails(x)).convert(convertFunction)
+      (x?.constructor === UserOutgoingApprovalWithDetails ? x : new UserOutgoingApprovalWithDetails(x)).convert(convertFunction)
     );
     out.userPermissions = (
-      this.userPermissions instanceof UserPermissionsWithDetails ? this.userPermissions : new UserPermissionsWithDetails(this.userPermissions)
+      this.userPermissions?.constructor === UserPermissionsWithDetails ? this.userPermissions : new UserPermissionsWithDetails(this.userPermissions)
     ).convert(convertFunction);
     out.autoApproveSelfInitiatedOutgoingTransfers = this.autoApproveSelfInitiatedOutgoingTransfers;
     out.autoApproveSelfInitiatedIncomingTransfers = this.autoApproveSelfInitiatedIncomingTransfers;
@@ -120,15 +120,15 @@ export class UserBalanceStoreWithDetails<T extends NumberType>
       return super.clone() as UserBalanceStoreWithDetails<T>;
     }
     const out = Object.create(UserBalanceStoreWithDetails.prototype) as UserBalanceStoreWithDetails<T>;
-    out.balances = this.balances instanceof BalanceArray ? this.balances.clone() : BalanceArray.From(this.balances);
+    out.balances = this.balances?.constructor === BalanceArray ? this.balances.clone() : BalanceArray.From(this.balances);
     out.incomingApprovals = this.incomingApprovals.map((x) =>
-      x instanceof UserIncomingApprovalWithDetails ? x.clone() : new UserIncomingApprovalWithDetails(deepCopyPrimitives(x))
+      x?.constructor === UserIncomingApprovalWithDetails ? x.clone() : new UserIncomingApprovalWithDetails(deepCopyPrimitives(x))
     );
     out.outgoingApprovals = this.outgoingApprovals.map((x) =>
-      x instanceof UserOutgoingApprovalWithDetails ? x.clone() : new UserOutgoingApprovalWithDetails(deepCopyPrimitives(x))
+      x?.constructor === UserOutgoingApprovalWithDetails ? x.clone() : new UserOutgoingApprovalWithDetails(deepCopyPrimitives(x))
     );
     out.userPermissions =
-      this.userPermissions instanceof UserPermissionsWithDetails
+      this.userPermissions?.constructor === UserPermissionsWithDetails
         ? this.userPermissions.clone()
         : new UserPermissionsWithDetails(deepCopyPrimitives(this.userPermissions));
     out.autoApproveSelfInitiatedOutgoingTransfers = this.autoApproveSelfInitiatedOutgoingTransfers;

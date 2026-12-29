@@ -91,7 +91,11 @@ export class CollectionMetadataDetails<T extends NumberType>
   clone(): CollectionMetadataDetails<T> {
     if (this.constructor !== CollectionMetadataDetails) return super.clone();
     const out = Object.create(CollectionMetadataDetails.prototype) as CollectionMetadataDetails<T>;
-    out.metadata = this.metadata ? (this.metadata instanceof Metadata ? this.metadata.clone() : new Metadata(deepCopyPrimitives(this.metadata))) : undefined;
+    out.metadata = this.metadata
+      ? this.metadata.constructor === Metadata
+        ? this.metadata.clone()
+        : new Metadata(deepCopyPrimitives(this.metadata))
+      : undefined;
     out.uri = this.uri;
     out.fetchedUri = this.fetchedUri;
     out.customData = this.customData;
@@ -105,7 +109,7 @@ export class CollectionMetadataDetails<T extends NumberType>
     }
     const out = Object.create(CollectionMetadataDetails.prototype) as CollectionMetadataDetails<U>;
     out.metadata = this.metadata
-      ? (this.metadata instanceof Metadata ? this.metadata : new Metadata(this.metadata)).convert(convertFunction)
+      ? (this.metadata.constructor === Metadata ? this.metadata : new Metadata(this.metadata)).convert(convertFunction)
       : undefined;
     out.uri = this.uri;
     out.fetchedUri = this.fetchedUri;
@@ -252,8 +256,12 @@ export class TokenMetadataDetails<T extends NumberType> extends BaseNumberTypeCl
   clone(): TokenMetadataDetails<T> {
     if (this.constructor !== TokenMetadataDetails) return super.clone();
     const out = Object.create(TokenMetadataDetails.prototype) as TokenMetadataDetails<T>;
-    out.tokenIds = this.tokenIds instanceof UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
-    out.metadata = this.metadata ? (this.metadata instanceof Metadata ? this.metadata.clone() : new Metadata(deepCopyPrimitives(this.metadata))) : undefined;
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.metadata = this.metadata
+      ? this.metadata.constructor === Metadata
+        ? this.metadata.clone()
+        : new Metadata(deepCopyPrimitives(this.metadata))
+      : undefined;
     out.uri = this.uri;
     out.fetchedUri = this.fetchedUri;
     out.customData = this.customData;
@@ -267,11 +275,11 @@ export class TokenMetadataDetails<T extends NumberType> extends BaseNumberTypeCl
     }
     const out = Object.create(TokenMetadataDetails.prototype) as TokenMetadataDetails<U>;
     out.tokenIds =
-      this.tokenIds instanceof UintRangeArray
+      this.tokenIds?.constructor === UintRangeArray
         ? this.tokenIds.convert(convertFunction)
         : UintRangeArray.From(this.tokenIds).convert(convertFunction);
     out.metadata = this.metadata
-      ? (this.metadata instanceof Metadata ? this.metadata : new Metadata(this.metadata)).convert(convertFunction)
+      ? (this.metadata.constructor === Metadata ? this.metadata : new Metadata(this.metadata)).convert(convertFunction)
       : undefined;
     out.uri = this.uri;
     out.fetchedUri = this.fetchedUri;
