@@ -29,10 +29,8 @@ export class UintRange<T extends NumberType> extends BaseNumberTypeClass<UintRan
   }
 
   clone(): UintRange<T> {
-    return new UintRange<T>({
-      start: this.start,
-      end: this.end
-    });
+    if (this.constructor !== UintRange) return super.clone();
+    return new UintRange<T>(this);
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UintRange<U> {
@@ -303,19 +301,20 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
   }
 
   clone(): UintRangeArray<T> {
-    const out = new UintRangeArray<T>();
-    for (let i = 0; i < this.length; i++) {
-      const r = this[i];
-      Array.prototype.push.call(out, new UintRange<T>({ start: r.start, end: r.end }));
+    const len = this.length;
+    const out = new UintRangeArray<T>(len);
+    for (let i = 0; i < len; i++) {
+      out[i] = new UintRange<T>(this[i]);
     }
     return out;
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UintRangeArray<U> {
-    const out = new UintRangeArray<U>();
-    for (let i = 0; i < this.length; i++) {
+    const len = this.length;
+    const out = new UintRangeArray<U>(len);
+    for (let i = 0; i < len; i++) {
       const r = this[i];
-      Array.prototype.push.call(out, new UintRange<U>({ start: convertFunction(r.start), end: convertFunction(r.end) }));
+      out[i] = new UintRange<U>({ start: convertFunction(r.start), end: convertFunction(r.end) });
     }
     return out;
   }

@@ -864,6 +864,22 @@ export class ApprovalAmounts<T extends NumberType> extends BaseNumberTypeClass<A
     return ['overallApprovalAmount', 'perToAddressApprovalAmount', 'perFromAddressApprovalAmount', 'perInitiatedByAddressApprovalAmount'];
   }
 
+  clone(): ApprovalAmounts<T> {
+    if (this.constructor !== ApprovalAmounts) return super.clone();
+    const rti = this.resetTimeIntervals;
+    if (rti instanceof ResetTimeIntervals && rti.startTime !== undefined && rti.intervalLength !== undefined) {
+      const out = Object.create(ApprovalAmounts.prototype) as ApprovalAmounts<T>;
+      out.overallApprovalAmount = this.overallApprovalAmount;
+      out.perToAddressApprovalAmount = this.perToAddressApprovalAmount;
+      out.perFromAddressApprovalAmount = this.perFromAddressApprovalAmount;
+      out.perInitiatedByAddressApprovalAmount = this.perInitiatedByAddressApprovalAmount;
+      out.amountTrackerId = this.amountTrackerId;
+      out.resetTimeIntervals = rti.clone();
+      return out;
+    }
+    return new ApprovalAmounts<T>(this);
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ApprovalAmounts<U> {
     return new ApprovalAmounts({
       overallApprovalAmount: convertFunction(this.overallApprovalAmount),
@@ -930,8 +946,31 @@ export class ResetTimeIntervals<T extends NumberType> extends BaseNumberTypeClas
     return ['startTime', 'intervalLength'];
   }
 
+  clone(): ResetTimeIntervals<T> {
+    if (this.constructor !== ResetTimeIntervals) return super.clone();
+    if (this.startTime !== undefined && this.intervalLength !== undefined) {
+      const out = Object.create(ResetTimeIntervals.prototype) as ResetTimeIntervals<T>;
+      out.startTime = this.startTime;
+      out.intervalLength = this.intervalLength;
+      return out;
+    }
+    return new ResetTimeIntervals<T>(this);
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ResetTimeIntervals<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ResetTimeIntervals<U>;
+    if (this.constructor !== ResetTimeIntervals || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ResetTimeIntervals<U>;
+    }
+    return new ResetTimeIntervals<U>({
+      startTime:
+        typeof this.startTime === 'bigint' || typeof this.startTime === 'number' || typeof this.startTime === 'string'
+          ? convertFunction(this.startTime)
+          : undefined,
+      intervalLength:
+        typeof this.intervalLength === 'bigint' || typeof this.intervalLength === 'number' || typeof this.intervalLength === 'string'
+          ? convertFunction(this.intervalLength)
+          : undefined
+    });
   }
 
   toProto(): prototokenization.ResetTimeIntervals {
@@ -1010,8 +1049,37 @@ export class MaxNumTransfers<T extends NumberType> extends BaseNumberTypeClass<M
     return ['overallMaxNumTransfers', 'perToAddressMaxNumTransfers', 'perFromAddressMaxNumTransfers', 'perInitiatedByAddressMaxNumTransfers'];
   }
 
+  clone(): MaxNumTransfers<T> {
+    if (this.constructor !== MaxNumTransfers) return super.clone();
+    const rti = this.resetTimeIntervals;
+    if (rti instanceof ResetTimeIntervals && rti.startTime !== undefined && rti.intervalLength !== undefined) {
+      const out = Object.create(MaxNumTransfers.prototype) as MaxNumTransfers<T>;
+      out.overallMaxNumTransfers = this.overallMaxNumTransfers;
+      out.perToAddressMaxNumTransfers = this.perToAddressMaxNumTransfers;
+      out.perFromAddressMaxNumTransfers = this.perFromAddressMaxNumTransfers;
+      out.perInitiatedByAddressMaxNumTransfers = this.perInitiatedByAddressMaxNumTransfers;
+      out.amountTrackerId = this.amountTrackerId;
+      out.resetTimeIntervals = rti.clone();
+      return out;
+    }
+    return new MaxNumTransfers<T>(this);
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): MaxNumTransfers<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as MaxNumTransfers<U>;
+    if (this.constructor !== MaxNumTransfers || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as MaxNumTransfers<U>;
+    }
+    const conv = (v: any): U => (typeof v === 'bigint' || typeof v === 'number' || typeof v === 'string' ? convertFunction(v) : (undefined as unknown as U));
+    return new MaxNumTransfers<U>({
+      overallMaxNumTransfers: conv(this.overallMaxNumTransfers),
+      perToAddressMaxNumTransfers: conv(this.perToAddressMaxNumTransfers),
+      perFromAddressMaxNumTransfers: conv(this.perFromAddressMaxNumTransfers),
+      perInitiatedByAddressMaxNumTransfers: conv(this.perInitiatedByAddressMaxNumTransfers),
+      amountTrackerId: this.amountTrackerId,
+      resetTimeIntervals: this.resetTimeIntervals
+        ? (this.resetTimeIntervals instanceof ResetTimeIntervals ? this.resetTimeIntervals : new ResetTimeIntervals(this.resetTimeIntervals)).convert(convertFunction)
+        : undefined
+    });
   }
 
   toProto(): prototokenization.MaxNumTransfers {
@@ -2138,8 +2206,16 @@ export class ApprovalInfoDetails<T extends NumberType> extends BaseNumberTypeCla
     this.image = data.image;
   }
 
+  clone(): ApprovalInfoDetails<T> {
+    if (this.constructor !== ApprovalInfoDetails) return super.clone();
+    return new ApprovalInfoDetails<T>(this);
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ApprovalInfoDetails<U> {
-    return new ApprovalInfoDetails(deepCopyPrimitives({ ...this }));
+    if (this.constructor !== ApprovalInfoDetails) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ApprovalInfoDetails<U>;
+    }
+    return new ApprovalInfoDetails<U>(this);
   }
 }
 
@@ -2197,12 +2273,177 @@ export class ApprovalCriteriaWithDetails<T extends NumberType> extends ApprovalC
     );
   }
 
-  convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ApprovalCriteriaWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ApprovalCriteriaWithDetails<U>;
+  clone(): ApprovalCriteriaWithDetails<T> {
+    if (this.constructor !== ApprovalCriteriaWithDetails) {
+      return super.clone() as ApprovalCriteriaWithDetails<T>;
+    }
+    const out = Object.create(ApprovalCriteriaWithDetails.prototype) as ApprovalCriteriaWithDetails<T>;
+    out.merkleChallenges = this.merkleChallenges
+      ? this.merkleChallenges.map((x) => (x instanceof MerkleChallengeWithDetails ? x.clone() : new MerkleChallengeWithDetails(deepCopyPrimitives(x))))
+      : undefined;
+    out.mustOwnTokens = this.mustOwnTokens
+      ? this.mustOwnTokens.map((x) => (x instanceof MustOwnTokens ? x.clone() : new MustOwnTokens(deepCopyPrimitives(x))))
+      : undefined;
+    out.predeterminedBalances = this.predeterminedBalances
+      ? this.predeterminedBalances instanceof PredeterminedBalances
+        ? this.predeterminedBalances.clone()
+        : new PredeterminedBalances(deepCopyPrimitives(this.predeterminedBalances))
+      : undefined;
+    out.approvalAmounts = this.approvalAmounts
+      ? this.approvalAmounts instanceof ApprovalAmounts
+        ? this.approvalAmounts.clone()
+        : new ApprovalAmounts(deepCopyPrimitives(this.approvalAmounts))
+      : undefined;
+    out.maxNumTransfers = this.maxNumTransfers
+      ? this.maxNumTransfers instanceof MaxNumTransfers
+        ? this.maxNumTransfers.clone()
+        : new MaxNumTransfers(deepCopyPrimitives(this.maxNumTransfers))
+      : undefined;
+    out.autoDeletionOptions = this.autoDeletionOptions
+      ? this.autoDeletionOptions instanceof AutoDeletionOptions
+        ? this.autoDeletionOptions.clone()
+        : new AutoDeletionOptions(deepCopyPrimitives(this.autoDeletionOptions))
+      : undefined;
+    out.requireToEqualsInitiatedBy = this.requireToEqualsInitiatedBy;
+    out.requireFromEqualsInitiatedBy = this.requireFromEqualsInitiatedBy;
+    out.requireToDoesNotEqualInitiatedBy = this.requireToDoesNotEqualInitiatedBy;
+    out.requireFromDoesNotEqualInitiatedBy = this.requireFromDoesNotEqualInitiatedBy;
+    out.overridesFromOutgoingApprovals = this.overridesFromOutgoingApprovals;
+    out.overridesToIncomingApprovals = this.overridesToIncomingApprovals;
+    out.coinTransfers = this.coinTransfers
+      ? this.coinTransfers.map((x) => (x instanceof CoinTransfer ? x.clone() : new CoinTransfer(deepCopyPrimitives(x))))
+      : undefined;
+    out.userApprovalSettings = this.userApprovalSettings
+      ? this.userApprovalSettings instanceof UserApprovalSettings
+        ? this.userApprovalSettings.clone()
+        : new UserApprovalSettings(deepCopyPrimitives(this.userApprovalSettings))
+      : undefined;
+    out.dynamicStoreChallenges = this.dynamicStoreChallenges
+      ? this.dynamicStoreChallenges.map((x) => (x instanceof DynamicStoreChallenge ? x.clone() : new DynamicStoreChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    out.ethSignatureChallenges = this.ethSignatureChallenges
+      ? this.ethSignatureChallenges.map((x) => (x instanceof ETHSignatureChallenge ? x.clone() : new ETHSignatureChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    out.senderChecks = this.senderChecks
+      ? this.senderChecks instanceof AddressChecks
+        ? this.senderChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.senderChecks))
+      : undefined;
+    out.recipientChecks = this.recipientChecks
+      ? this.recipientChecks instanceof AddressChecks
+        ? this.recipientChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.recipientChecks))
+      : undefined;
+    out.initiatorChecks = this.initiatorChecks
+      ? this.initiatorChecks instanceof AddressChecks
+        ? this.initiatorChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.initiatorChecks))
+      : undefined;
+    out.altTimeChecks = this.altTimeChecks
+      ? this.altTimeChecks instanceof AltTimeChecks
+        ? this.altTimeChecks.clone()
+        : new AltTimeChecks<T>(deepCopyPrimitives(this.altTimeChecks))
+      : undefined;
+    out.mustPrioritize = this.mustPrioritize;
+    out.votingChallenges = this.votingChallenges
+      ? this.votingChallenges.map((x) => (x instanceof VotingChallenge ? x.clone() : new VotingChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((c) =>
+          c instanceof EVMQueryChallengeWithDetails ? c.clone() : new EVMQueryChallengeWithDetails(deepCopyPrimitives(c))
+        )
+      : undefined;
+    out.allowBackedMinting = this.allowBackedMinting;
+    out.allowSpecialWrapping = this.allowSpecialWrapping;
+    return out;
   }
 
-  clone(): ApprovalCriteriaWithDetails<T> {
-    return super.clone() as ApprovalCriteriaWithDetails<T>;
+  convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ApprovalCriteriaWithDetails<U> {
+    if (this.constructor !== ApprovalCriteriaWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ApprovalCriteriaWithDetails<U>;
+    }
+    const out = Object.create(ApprovalCriteriaWithDetails.prototype) as ApprovalCriteriaWithDetails<U>;
+    out.merkleChallenges = this.merkleChallenges
+      ? this.merkleChallenges.map((x) =>
+          (x instanceof MerkleChallengeWithDetails ? x : new MerkleChallengeWithDetails(x)).convert(convertFunction)
+        )
+      : undefined;
+    out.mustOwnTokens = this.mustOwnTokens
+      ? this.mustOwnTokens.map((x) => (x instanceof MustOwnTokens ? x : new MustOwnTokens(x)).convert(convertFunction))
+      : undefined;
+    out.predeterminedBalances = this.predeterminedBalances
+      ? (this.predeterminedBalances instanceof PredeterminedBalances
+          ? this.predeterminedBalances
+          : new PredeterminedBalances(this.predeterminedBalances)
+        ).convert(convertFunction)
+      : undefined;
+    out.approvalAmounts = this.approvalAmounts
+      ? (this.approvalAmounts instanceof ApprovalAmounts ? this.approvalAmounts : new ApprovalAmounts(this.approvalAmounts)).convert(
+          convertFunction
+        )
+      : undefined;
+    out.maxNumTransfers = this.maxNumTransfers
+      ? (this.maxNumTransfers instanceof MaxNumTransfers ? this.maxNumTransfers : new MaxNumTransfers(this.maxNumTransfers)).convert(
+          convertFunction
+        )
+      : undefined;
+    out.autoDeletionOptions = this.autoDeletionOptions
+      ? (this.autoDeletionOptions instanceof AutoDeletionOptions
+          ? this.autoDeletionOptions
+          : new AutoDeletionOptions(this.autoDeletionOptions)
+        ).convert(convertFunction)
+      : undefined;
+    out.requireToEqualsInitiatedBy = this.requireToEqualsInitiatedBy;
+    out.requireFromEqualsInitiatedBy = this.requireFromEqualsInitiatedBy;
+    out.requireToDoesNotEqualInitiatedBy = this.requireToDoesNotEqualInitiatedBy;
+    out.requireFromDoesNotEqualInitiatedBy = this.requireFromDoesNotEqualInitiatedBy;
+    out.overridesFromOutgoingApprovals = this.overridesFromOutgoingApprovals;
+    out.overridesToIncomingApprovals = this.overridesToIncomingApprovals;
+    out.coinTransfers = this.coinTransfers
+      ? this.coinTransfers.map((x) => (x instanceof CoinTransfer ? x : new CoinTransfer(x)).convert(convertFunction))
+      : undefined;
+    out.userApprovalSettings = this.userApprovalSettings
+      ? (this.userApprovalSettings instanceof UserApprovalSettings
+          ? this.userApprovalSettings
+          : new UserApprovalSettings(this.userApprovalSettings)
+        ).convert(convertFunction)
+      : undefined;
+    out.dynamicStoreChallenges = this.dynamicStoreChallenges
+      ? this.dynamicStoreChallenges.map((x) => (x instanceof DynamicStoreChallenge ? x : new DynamicStoreChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.ethSignatureChallenges = this.ethSignatureChallenges
+      ? this.ethSignatureChallenges.map((x) => (x instanceof ETHSignatureChallenge ? x.clone() : new ETHSignatureChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    out.senderChecks = this.senderChecks
+      ? this.senderChecks instanceof AddressChecks
+        ? this.senderChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.senderChecks))
+      : undefined;
+    out.recipientChecks = this.recipientChecks
+      ? this.recipientChecks instanceof AddressChecks
+        ? this.recipientChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.recipientChecks))
+      : undefined;
+    out.initiatorChecks = this.initiatorChecks
+      ? this.initiatorChecks instanceof AddressChecks
+        ? this.initiatorChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.initiatorChecks))
+      : undefined;
+    out.altTimeChecks = this.altTimeChecks
+      ? (this.altTimeChecks instanceof AltTimeChecks ? this.altTimeChecks : new AltTimeChecks<T>(this.altTimeChecks)).convert(convertFunction)
+      : undefined;
+    out.mustPrioritize = this.mustPrioritize;
+    out.votingChallenges = this.votingChallenges
+      ? this.votingChallenges.map((x) => (x instanceof VotingChallenge ? x : new VotingChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((c) =>
+          (c instanceof EVMQueryChallengeWithDetails ? c : new EVMQueryChallengeWithDetails(c)).convert(convertFunction)
+        )
+      : undefined;
+    out.allowBackedMinting = this.allowBackedMinting;
+    out.allowSpecialWrapping = this.allowSpecialWrapping;
+    return out;
   }
 }
 
@@ -2363,11 +2604,80 @@ export class CollectionApprovalWithDetails<T extends NumberType> extends Collect
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CollectionApprovalWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionApprovalWithDetails<U>;
+    if (this.constructor !== CollectionApprovalWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionApprovalWithDetails<U>;
+    }
+    const out = Object.create(CollectionApprovalWithDetails.prototype) as CollectionApprovalWithDetails<U>;
+    out.toListId = this.toListId;
+    out.fromListId = this.fromListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes =
+      this.transferTimes instanceof UintRangeArray
+        ? this.transferTimes.convert(convertFunction)
+        : UintRangeArray.From(this.transferTimes).convert(convertFunction);
+    out.tokenIds =
+      this.tokenIds instanceof UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.ownershipTimes =
+      this.ownershipTimes instanceof UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.approvalId = this.approvalId;
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.version =
+      typeof this.version === 'bigint' || typeof this.version === 'number' || typeof this.version === 'string'
+        ? convertFunction(this.version)
+        : (undefined as unknown as U);
+    out.details = this.details
+      ? this.details instanceof ApprovalInfoDetails
+        ? (this.details.clone() as unknown as ApprovalInfoDetails<U>)
+        : new ApprovalInfoDetails<U>(this.details)
+      : undefined;
+    out.toList = this.toList instanceof AddressList ? this.toList.clone() : new AddressList(deepCopyPrimitives(this.toList));
+    out.fromList = this.fromList instanceof AddressList ? this.fromList.clone() : new AddressList(deepCopyPrimitives(this.fromList));
+    out.initiatedByList =
+      this.initiatedByList instanceof AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
+    out.approvalCriteria = this.approvalCriteria
+      ? (this.approvalCriteria instanceof ApprovalCriteriaWithDetails
+          ? this.approvalCriteria
+          : new ApprovalCriteriaWithDetails(this.approvalCriteria)
+        ).convert(convertFunction)
+      : undefined;
+    return out;
   }
 
   clone(): CollectionApprovalWithDetails<T> {
-    return super.clone() as CollectionApprovalWithDetails<T>;
+    if (this.constructor !== CollectionApprovalWithDetails) {
+      return super.clone() as CollectionApprovalWithDetails<T>;
+    }
+    const out = Object.create(CollectionApprovalWithDetails.prototype) as CollectionApprovalWithDetails<T>;
+    out.toListId = this.toListId;
+    out.fromListId = this.fromListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes = this.transferTimes instanceof UintRangeArray ? this.transferTimes.clone() : UintRangeArray.From(this.transferTimes);
+    out.tokenIds = this.tokenIds instanceof UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.ownershipTimes = this.ownershipTimes instanceof UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.approvalId = this.approvalId;
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.version = this.version;
+    out.details = this.details
+      ? this.details instanceof ApprovalInfoDetails
+        ? this.details.clone()
+        : new ApprovalInfoDetails<T>(this.details)
+      : undefined;
+    out.toList = this.toList instanceof AddressList ? this.toList.clone() : new AddressList(deepCopyPrimitives(this.toList));
+    out.fromList = this.fromList instanceof AddressList ? this.fromList.clone() : new AddressList(deepCopyPrimitives(this.fromList));
+    out.initiatedByList =
+      this.initiatedByList instanceof AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
+    out.approvalCriteria = this.approvalCriteria
+      ? this.approvalCriteria instanceof ApprovalCriteriaWithDetails
+        ? this.approvalCriteria.clone()
+        : new ApprovalCriteriaWithDetails(deepCopyPrimitives(this.approvalCriteria))
+      : undefined;
+    return out;
   }
 
   castToUniversalPermission(): UniversalPermission {

@@ -82,6 +82,15 @@ export class TokenMetadata<T extends NumberType> extends BaseNumberTypeClass<Tok
     this.customData = tokenMetadata.customData;
   }
 
+  clone(): TokenMetadata<T> {
+    if (this.constructor !== TokenMetadata) return super.clone();
+    const out = Object.create(TokenMetadata.prototype) as TokenMetadata<T>;
+    out.uri = this.uri;
+    out.tokenIds = this.tokenIds instanceof UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.customData = this.customData;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): TokenMetadata<U> {
     return new TokenMetadata<U>({
       uri: this.uri,
@@ -264,6 +273,11 @@ export class CollectionMetadata extends CustomTypeClass<CollectionMetadata> impl
     this.customData = collectionMetadata.customData;
   }
 
+  clone(): CollectionMetadata {
+    if (this.constructor !== CollectionMetadata) return super.clone();
+    return new CollectionMetadata(this);
+  }
+
   toProto(): prototokenization.CollectionMetadata {
     return new prototokenization.CollectionMetadata({
       uri: this.uri,
@@ -306,6 +320,22 @@ export class CoinTransfer<T extends NumberType> extends BaseNumberTypeClass<Coin
 
   getNumberFieldNames(): string[] {
     return [];
+  }
+
+  clone(): CoinTransfer<T> {
+    if (this.constructor !== CoinTransfer) return super.clone();
+    const out = Object.create(CoinTransfer.prototype) as CoinTransfer<T>;
+    out.to = this.to;
+    const len = this.coins.length;
+    const coins = new Array<CosmosCoin<T>>(len);
+    for (let i = 0; i < len; i++) {
+      const c = this.coins[i];
+      coins[i] = c instanceof CosmosCoin ? c.clone() : new CosmosCoin<T>(c);
+    }
+    out.coins = coins;
+    out.overrideFromWithApproverAddress = this.overrideFromWithApproverAddress;
+    out.overrideToWithInitiator = this.overrideToWithInitiator;
+    return out;
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CoinTransfer<U> {

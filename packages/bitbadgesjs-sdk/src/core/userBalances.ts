@@ -1,6 +1,6 @@
 import type { iUserBalanceStore, iUserBalanceStoreWithDetails } from '@/interfaces/types/userBalances.js';
 import type { ConvertOptions, CustomType } from '@/common/base.js';
-import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes } from '@/common/base.js';
+import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, deepCopyPrimitives } from '@/common/base.js';
 import * as prototokenization from '@/proto/tokenization/transfers_pb.js';
 import { UserBalanceStore as ProtoUserBalanceStore } from '@/proto/tokenization/user_balance_store_pb.js';
 import { UserIncomingApproval as ProtoUserIncomingApproval, UserOutgoingApproval as ProtoUserOutgoingApproval } from '@/proto/tokenization/approvals_pb.js';
@@ -94,10 +94,46 @@ export class UserBalanceStoreWithDetails<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserBalanceStoreWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserBalanceStoreWithDetails<U>;
+    if (this.constructor !== UserBalanceStoreWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserBalanceStoreWithDetails<U>;
+    }
+    const out = Object.create(UserBalanceStoreWithDetails.prototype) as UserBalanceStoreWithDetails<U>;
+    out.balances =
+      this.balances instanceof BalanceArray ? this.balances.convert(convertFunction) : BalanceArray.From(this.balances).convert(convertFunction);
+    out.incomingApprovals = this.incomingApprovals.map((x) =>
+      (x instanceof UserIncomingApprovalWithDetails ? x : new UserIncomingApprovalWithDetails(x)).convert(convertFunction)
+    );
+    out.outgoingApprovals = this.outgoingApprovals.map((x) =>
+      (x instanceof UserOutgoingApprovalWithDetails ? x : new UserOutgoingApprovalWithDetails(x)).convert(convertFunction)
+    );
+    out.userPermissions = (
+      this.userPermissions instanceof UserPermissionsWithDetails ? this.userPermissions : new UserPermissionsWithDetails(this.userPermissions)
+    ).convert(convertFunction);
+    out.autoApproveSelfInitiatedOutgoingTransfers = this.autoApproveSelfInitiatedOutgoingTransfers;
+    out.autoApproveSelfInitiatedIncomingTransfers = this.autoApproveSelfInitiatedIncomingTransfers;
+    out.autoApproveAllIncomingTransfers = this.autoApproveAllIncomingTransfers;
+    return out;
   }
 
   clone(): UserBalanceStoreWithDetails<T> {
-    return super.clone() as UserBalanceStoreWithDetails<T>;
+    if (this.constructor !== UserBalanceStoreWithDetails) {
+      return super.clone() as UserBalanceStoreWithDetails<T>;
+    }
+    const out = Object.create(UserBalanceStoreWithDetails.prototype) as UserBalanceStoreWithDetails<T>;
+    out.balances = this.balances instanceof BalanceArray ? this.balances.clone() : BalanceArray.From(this.balances);
+    out.incomingApprovals = this.incomingApprovals.map((x) =>
+      x instanceof UserIncomingApprovalWithDetails ? x.clone() : new UserIncomingApprovalWithDetails(deepCopyPrimitives(x))
+    );
+    out.outgoingApprovals = this.outgoingApprovals.map((x) =>
+      x instanceof UserOutgoingApprovalWithDetails ? x.clone() : new UserOutgoingApprovalWithDetails(deepCopyPrimitives(x))
+    );
+    out.userPermissions =
+      this.userPermissions instanceof UserPermissionsWithDetails
+        ? this.userPermissions.clone()
+        : new UserPermissionsWithDetails(deepCopyPrimitives(this.userPermissions));
+    out.autoApproveSelfInitiatedOutgoingTransfers = this.autoApproveSelfInitiatedOutgoingTransfers;
+    out.autoApproveSelfInitiatedIncomingTransfers = this.autoApproveSelfInitiatedIncomingTransfers;
+    out.autoApproveAllIncomingTransfers = this.autoApproveAllIncomingTransfers;
+    return out;
   }
 }

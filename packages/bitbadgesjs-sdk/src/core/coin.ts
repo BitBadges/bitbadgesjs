@@ -30,8 +30,26 @@ export class CosmosCoin<T extends NumberType> extends BaseNumberTypeClass<Cosmos
     return ['amount'];
   }
 
+  clone(): CosmosCoin<T> {
+    if (this.constructor !== CosmosCoin) return super.clone();
+    return new CosmosCoin<T>(this);
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CosmosCoin<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CosmosCoin<U>;
+    if (this.constructor !== CosmosCoin) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CosmosCoin<U>;
+    }
+    const amt = this.amount;
+    const t = typeof amt;
+    const converted = t === 'bigint' || t === 'number' || t === 'string' ? convertFunction(amt) : (undefined as unknown as U);
+    if (options?.keepOriginalObject) {
+      (this as unknown as CosmosCoin<U>).amount = converted;
+      return this as unknown as CosmosCoin<U>;
+    }
+    return new CosmosCoin<U>({
+      amount: converted,
+      denom: this.denom
+    });
   }
 
   static fromProto<T extends NumberType>(data: { amount: string; denom: string }, convertFunction: (val: NumberType) => T): CosmosCoin<T> {

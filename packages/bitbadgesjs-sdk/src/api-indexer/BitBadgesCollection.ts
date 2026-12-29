@@ -1,5 +1,11 @@
 import type { ConvertOptions, CustomType } from '@/common/base.js';
-import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, getConverterFunction } from '@/common/base.js';
+import {
+  BaseNumberTypeClass,
+  clonePlainForConvert,
+  convertClassPropertiesAndMaintainNumberTypes,
+  deepCopyPrimitives,
+  getConverterFunction
+} from '@/common/base.js';
 import type { NumberType } from '@/common/string-numbers.js';
 import { BigIntify } from '@/common/string-numbers.js';
 import { AddressList } from '@/core/addressLists.js';
@@ -12,6 +18,7 @@ import {
   CollectionInvariantsWithDetails,
   CosmosCoinWrapperPathWithDetails,
   TokenMetadata,
+  UpdateHistory,
   validateCollectionMetadataUpdate,
   validateCustomDataUpdate,
   validateIsArchivedUpdate,
@@ -292,11 +299,183 @@ export class BitBadgesCollection<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): BitBadgesCollection<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as BitBadgesCollection<U>;
+    if (this.constructor !== BitBadgesCollection || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as BitBadgesCollection<U>;
+    }
+    const isBigIntTarget = convertFunction === BigIntify;
+    if (isBigIntTarget && typeof this.createdBlock === 'bigint') {
+      return this.clone() as unknown as BitBadgesCollection<U>;
+    }
+    const convNum = (v: any): U =>
+      typeof v === 'bigint' || typeof v === 'number' || typeof v === 'string' ? convertFunction(v) : (undefined as unknown as U);
+
+    const out = Object.create(BitBadgesCollection.prototype) as BitBadgesCollection<U>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.collectionId = this.collectionId;
+    out.collectionMetadata = (
+      this.collectionMetadata instanceof CollectionMetadataDetails ? this.collectionMetadata : new CollectionMetadataDetails(this.collectionMetadata)
+    ).convert(convertFunction);
+    out.tokenMetadata = this.tokenMetadata.map((x) =>
+      (x instanceof TokenMetadataDetails ? x : new TokenMetadataDetails(x)).convert(convertFunction)
+    );
+    out.customData = this.customData;
+    out.manager = this.manager;
+    out.collectionPermissions = (
+      this.collectionPermissions instanceof CollectionPermissionsWithDetails
+        ? this.collectionPermissions
+        : new CollectionPermissionsWithDetails(this.collectionPermissions)
+    ).convert(convertFunction);
+    out.collectionApprovals = this.collectionApprovals.map((x) =>
+      (x instanceof CollectionApprovalWithDetails ? x : new CollectionApprovalWithDetails(x)).convert(convertFunction)
+    );
+    out.standards = Array.isArray(this.standards) ? this.standards.slice() : clonePlainForConvert(this.standards);
+    out.verifiedStandards = Array.isArray(this.verifiedStandards) ? this.verifiedStandards.slice() : [];
+    out.isArchived = this.isArchived;
+    out.defaultBalances = (
+      this.defaultBalances instanceof UserBalanceStoreWithDetails ? this.defaultBalances : new UserBalanceStoreWithDetails(this.defaultBalances)
+    ).convert(convertFunction);
+    out.createdBy = this.createdBy;
+    out.createdBlock = convNum(this.createdBlock);
+    out.createdTimestamp = convNum(this.createdTimestamp) as any;
+    out.updateHistory = this.updateHistory.map((x) => (x instanceof UpdateHistory ? x : new UpdateHistory(x)).convert(convertFunction));
+    out.mintEscrowAddress = this.mintEscrowAddress;
+    out.validTokenIds =
+      this.validTokenIds instanceof UintRangeArray
+        ? this.validTokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.validTokenIds).convert(convertFunction);
+    out.cosmosCoinWrapperPaths = this.cosmosCoinWrapperPaths.map((x) =>
+      (x instanceof CosmosCoinWrapperPathWithDetails ? x : new CosmosCoinWrapperPathWithDetails(x)).convert(convertFunction)
+    );
+    out.aliasPaths = this.aliasPaths.map((x) =>
+      (x instanceof AliasPathWithDetails ? x : new AliasPathWithDetails(x)).convert(convertFunction)
+    );
+    out.invariants = (
+      this.invariants instanceof CollectionInvariantsWithDetails ? this.invariants : new CollectionInvariantsWithDetails(this.invariants)
+    ).convert(convertFunction);
+    out.activity = this.activity.map((x) => (x instanceof TransferActivityDoc ? x : new TransferActivityDoc(x)).convert(convertFunction));
+    out.owners = this.owners.map((x) => (x instanceof BalanceDocWithDetails ? x : new BalanceDocWithDetails(x)).convert(convertFunction));
+    out.challengeTrackers = this.challengeTrackers.map((x) =>
+      (x instanceof MerkleChallengeTrackerDoc ? x : new MerkleChallengeTrackerDoc(x)).convert(convertFunction)
+    );
+    out.approvalTrackers = this.approvalTrackers.map((x) =>
+      (x instanceof ApprovalTrackerDoc ? x : new ApprovalTrackerDoc(x)).convert(convertFunction)
+    );
+    out.listings = this.listings.map((x) => (x instanceof UtilityPageDoc ? x : new UtilityPageDoc(x)).convert(convertFunction));
+    out.nsfw = this.nsfw
+      ? {
+          ...clonePlainForConvert(this.nsfw),
+          tokenIds:
+            this.nsfw.tokenIds instanceof UintRangeArray
+              ? this.nsfw.tokenIds.convert(convertFunction)
+              : UintRangeArray.From(this.nsfw.tokenIds).convert(convertFunction)
+        }
+      : undefined;
+    out.reported = this.reported
+      ? {
+          ...clonePlainForConvert(this.reported),
+          tokenIds:
+            this.reported.tokenIds instanceof UintRangeArray
+              ? this.reported.tokenIds.convert(convertFunction)
+              : UintRangeArray.From(this.reported.tokenIds).convert(convertFunction)
+        }
+      : undefined;
+    out.views = clonePlainForConvert(this.views);
+    out.claims = this.claims.map((x) => (x instanceof ClaimDetails ? x : new ClaimDetails(x)).convert(convertFunction));
+    out.stats = this.stats ? (this.stats instanceof CollectionStatsDoc ? this.stats : new CollectionStatsDoc(this.stats)).convert(convertFunction) : undefined;
+    out.tokenFloorPrices = this.tokenFloorPrices
+      ? this.tokenFloorPrices.map((x) => (x instanceof TokenFloorPriceDoc ? x : new TokenFloorPriceDoc(x)).convert(convertFunction))
+      : undefined;
+    out.standardsConformance = this.standardsConformance !== undefined ? clonePlainForConvert(this.standardsConformance) : undefined;
+    out.standardsInfo = this.standardsInfo !== undefined ? clonePlainForConvert(this.standardsInfo) : undefined;
+    return out;
   }
 
   clone(): BitBadgesCollection<T> {
-    return super.clone() as BitBadgesCollection<T>;
+    if (this.constructor !== BitBadgesCollection) {
+      return super.clone() as BitBadgesCollection<T>;
+    }
+    const out = Object.create(BitBadgesCollection.prototype) as BitBadgesCollection<T>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.collectionId = this.collectionId;
+    out.collectionMetadata =
+      this.collectionMetadata instanceof CollectionMetadataDetails
+        ? this.collectionMetadata.clone()
+        : new CollectionMetadataDetails(deepCopyPrimitives(this.collectionMetadata));
+    out.tokenMetadata = this.tokenMetadata.map((x) =>
+      x instanceof TokenMetadataDetails ? x.clone() : new TokenMetadataDetails(deepCopyPrimitives(x))
+    );
+    out.customData = this.customData;
+    out.manager = this.manager;
+    out.collectionPermissions =
+      this.collectionPermissions instanceof CollectionPermissionsWithDetails
+        ? this.collectionPermissions.clone()
+        : new CollectionPermissionsWithDetails(deepCopyPrimitives(this.collectionPermissions));
+    out.collectionApprovals = this.collectionApprovals.map((x) =>
+      x instanceof CollectionApprovalWithDetails ? x.clone() : new CollectionApprovalWithDetails(deepCopyPrimitives(x))
+    );
+    out.standards = Array.isArray(this.standards) ? this.standards.slice() : deepCopyPrimitives(this.standards);
+    out.verifiedStandards = Array.isArray(this.verifiedStandards) ? this.verifiedStandards.slice() : [];
+    out.isArchived = this.isArchived;
+    out.defaultBalances =
+      this.defaultBalances instanceof UserBalanceStoreWithDetails
+        ? this.defaultBalances.clone()
+        : new UserBalanceStoreWithDetails(deepCopyPrimitives(this.defaultBalances));
+    out.createdBy = this.createdBy;
+    out.createdBlock = this.createdBlock;
+    out.createdTimestamp = this.createdTimestamp;
+    out.updateHistory = this.updateHistory.map((x) => (x instanceof UpdateHistory ? x.clone() : new UpdateHistory(deepCopyPrimitives(x))));
+    out.mintEscrowAddress = this.mintEscrowAddress;
+    out.validTokenIds = this.validTokenIds instanceof UintRangeArray ? this.validTokenIds.clone() : UintRangeArray.From(this.validTokenIds);
+    out.cosmosCoinWrapperPaths = this.cosmosCoinWrapperPaths.map((x) =>
+      x instanceof CosmosCoinWrapperPathWithDetails
+        ? (x.clone() as CosmosCoinWrapperPathWithDetails<T>)
+        : new CosmosCoinWrapperPathWithDetails(deepCopyPrimitives(x))
+    );
+    out.aliasPaths = this.aliasPaths.map((x) =>
+      x instanceof AliasPathWithDetails ? (x.clone() as AliasPathWithDetails<T>) : new AliasPathWithDetails(deepCopyPrimitives(x))
+    );
+    out.invariants =
+      this.invariants instanceof CollectionInvariantsWithDetails
+        ? (this.invariants.clone() as CollectionInvariantsWithDetails<T>)
+        : new CollectionInvariantsWithDetails(deepCopyPrimitives(this.invariants));
+    out.activity = this.activity.map((x) =>
+      x instanceof TransferActivityDoc ? (x.clone() as TransferActivityDoc<T>) : new TransferActivityDoc(deepCopyPrimitives(x))
+    );
+    out.owners = this.owners.map((x) => (x instanceof BalanceDocWithDetails ? x.clone() : new BalanceDocWithDetails(deepCopyPrimitives(x))));
+    out.challengeTrackers = this.challengeTrackers.map((x) =>
+      x instanceof MerkleChallengeTrackerDoc ? x.clone() : new MerkleChallengeTrackerDoc(deepCopyPrimitives(x))
+    );
+    out.approvalTrackers = this.approvalTrackers.map((x) =>
+      x instanceof ApprovalTrackerDoc ? x.clone() : new ApprovalTrackerDoc(deepCopyPrimitives(x))
+    );
+    out.listings = this.listings.map((x) => (x instanceof UtilityPageDoc ? x.clone() : new UtilityPageDoc(deepCopyPrimitives(x))));
+    out.nsfw = this.nsfw
+      ? {
+          ...deepCopyPrimitives(this.nsfw),
+          tokenIds: this.nsfw.tokenIds instanceof UintRangeArray ? this.nsfw.tokenIds.clone() : UintRangeArray.From(this.nsfw.tokenIds)
+        }
+      : undefined;
+    out.reported = this.reported
+      ? {
+          ...deepCopyPrimitives(this.reported),
+          tokenIds: this.reported.tokenIds instanceof UintRangeArray ? this.reported.tokenIds.clone() : UintRangeArray.From(this.reported.tokenIds)
+        }
+      : undefined;
+    out.views = deepCopyPrimitives(this.views);
+    out.claims = this.claims.map((x) => (x instanceof ClaimDetails ? x.clone() : new ClaimDetails(deepCopyPrimitives(x))));
+    out.stats = this.stats
+      ? this.stats instanceof CollectionStatsDoc
+        ? (this.stats.clone() as CollectionStatsDoc<T>)
+        : new CollectionStatsDoc(deepCopyPrimitives(this.stats))
+      : undefined;
+    out.tokenFloorPrices = this.tokenFloorPrices
+      ? this.tokenFloorPrices.map((x) => (x instanceof TokenFloorPriceDoc ? x.clone() : new TokenFloorPriceDoc(deepCopyPrimitives(x))))
+      : undefined;
+    out.standardsConformance = this.standardsConformance !== undefined ? deepCopyPrimitives(this.standardsConformance) : undefined;
+    out.standardsInfo = this.standardsInfo !== undefined ? deepCopyPrimitives(this.standardsInfo) : undefined;
+    return out;
   }
 
   /**

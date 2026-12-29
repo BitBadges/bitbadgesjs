@@ -1,6 +1,8 @@
 import type { JsonObject } from '@bufbuild/protobuf';
 import type { NumberType } from './string-numbers.js';
-import { BigIntify, Numberify, Stringify } from './string-numbers.js';
+import { BigIntify, Numberify, NumberifyIfPossible, Stringify } from './string-numbers.js';
+
+const hasOwn = Object.prototype.hasOwnProperty;
 
 /**
  * @category API Requests / Responses
@@ -193,14 +195,41 @@ export function deepCopyPrimitives<T>(obj: T): T {
   return deepCopyWithBigInts(obj);
 }
 
+/**
+ * Deep-copies a plain value for `.convert()`, matching `convertNode`'s semantics
+ * (skips `undefined` and `function` properties on plain objects, copies Arrays and Dates).
+ */
+export function clonePlainForConvert<T>(value: T): T {
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    const len = value.length;
+    const copy = new Array(len);
+    for (let i = 0; i < len; i++) {
+      const v = value[i];
+      copy[i] = typeof v === 'object' && v !== null ? clonePlainForConvert(v) : v;
+    }
+    return copy as unknown as T;
+  }
+  if (value instanceof Date) {
+    return new Date(value) as unknown as T;
+  }
+  const copiedObj: Record<string, any> = {};
+  for (const key in value) {
+    if (!hasOwn.call(value, key)) continue;
+    const v = (value as any)[key];
+    if (v !== undefined && typeof v !== 'function') {
+      copiedObj[key] = typeof v === 'object' && v !== null ? clonePlainForConvert(v) : v;
+    }
+  }
+  return copiedObj as unknown as T;
+}
+
 function deepCopyWithBigInts<T>(obj: T): T {
   if (typeof obj !== 'object' || obj === null) {
-    // Base case: return primitive values as-is
+    // Base case: return primitive values (including bigints) as-is
     return obj;
-  }
-
-  if (typeof obj === 'bigint') {
-    return BigInt(obj) as unknown as T;
   }
 
   // Handle Arrays with a single loop
@@ -208,7 +237,8 @@ function deepCopyWithBigInts<T>(obj: T): T {
     const len = obj.length;
     const copy = new Array(len);
     for (let i = 0; i < len; i++) {
-      copy[i] = deepCopyWithBigInts(obj[i]);
+      const v = obj[i];
+      copy[i] = typeof v === 'object' && v !== null ? deepCopyWithBigInts(v) : v;
     }
     return copy as unknown as T;
   }
@@ -221,8 +251,9 @@ function deepCopyWithBigInts<T>(obj: T): T {
   const copiedObj: Record<string, any> = {};
   // Deep copy each property of the object
   for (const key in obj) {
-    if (Object.prototype.hasOwnProperty.call(obj, key)) {
-      copiedObj[key] = deepCopyWithBigInts(obj[key]);
+    if (hasOwn.call(obj, key)) {
+      const v = obj[key];
+      copiedObj[key] = typeof v === 'object' && v !== null ? deepCopyWithBigInts(v) : v;
     }
   }
 
@@ -417,7 +448,8 @@ function convertValueToJsonDeep(value: any): any {
     const len = value.length;
     const copy = new Array(len);
     for (let i = 0; i < len; i++) {
-      copy[i] = convertValueToJsonDeep(value[i]);
+      const v = value[i];
+      copy[i] = typeof v === 'object' && v !== null ? convertValueToJsonDeep(v) : v;
     }
     return copy;
   }
@@ -429,8 +461,9 @@ function convertValueToJsonDeep(value: any): any {
   }
   const copiedObj: Record<string, any> = {};
   for (const key in value) {
-    if (Object.prototype.hasOwnProperty.call(value, key)) {
-      copiedObj[key] = convertValueToJsonDeep(value[key]);
+    if (hasOwn.call(value, key)) {
+      const v = value[key];
+      copiedObj[key] = typeof v === 'object' && v !== null ? convertValueToJsonDeep(v) : v;
     }
   }
   return copiedObj;
@@ -440,10 +473,10 @@ function convertClassPropertiesToJsonDeep(obj: any): JsonObject {
   const json: JsonObject = {};
 
   for (const prop in obj) {
-    if (Object.prototype.hasOwnProperty.call(obj, prop)) {
+    if (hasOwn.call(obj, prop)) {
       const value = obj[prop];
       if (typeof value !== 'undefined' && typeof value !== 'function') {
-        json[prop] = convertValueToJsonDeep(value);
+        json[prop] = typeof value === 'object' && value !== null ? convertValueToJsonDeep(value) : value;
       }
     }
   }
@@ -520,6 +553,82 @@ function getCurrentType<T extends CustomType<T>>(obj: T): 'string' | 'number' | 
   return 'unknown';
 }
 
+function convertNode<U extends NumberType>(
+  obj: any,
+  convertFunction: (item: NumberType) => U,
+  keepOriginal: boolean
+): any {
+  let numberFields: string[] | undefined;
+  if (typeof obj.getNumberFieldNames === 'function') {
+    numberFields = obj.getNumberFieldNames();
+  }
+  const nfLen = numberFields ? numberFields.length : 0;
+  const nf0 = nfLen > 0 ? numberFields![0] : '';
+  const nf1 = nfLen > 1 ? numberFields![1] : '';
+
+  const json: any = keepOriginal ? obj : {};
+  for (const prop in obj) {
+    if (!hasOwn.call(obj, prop)) continue;
+    const value = obj[prop];
+    const valueType = typeof value;
+    if (valueType === 'undefined' || valueType === 'function') continue;
+
+    const isNumField =
+      nfLen > 0 && (nfLen === 1 ? prop === nf0 : nfLen === 2 ? prop === nf0 || prop === nf1 : numberFields!.includes(prop));
+
+    if (isNumField) {
+      if (valueType === 'bigint' || valueType === 'number' || valueType === 'string') {
+        json[prop] = convertFunction(value);
+      } else if (Array.isArray(value)) {
+        const len = value.length;
+        const target = keepOriginal ? value : new Array(len);
+        for (let i = 0; i < len; i++) {
+          target[i] = convertFunction(value[i]);
+        }
+        json[prop] = target;
+      } else if (valueType === 'object' && value !== null) {
+        const target: Record<string, any> = keepOriginal ? value : {};
+        for (const key in value) {
+          if (!hasOwn.call(value, key)) continue;
+          const val = value[key];
+          if (val !== undefined && val !== null) {
+            target[key] = convertFunction(val as NumberType);
+          } else if (!keepOriginal) {
+            target[key] = val;
+          }
+        }
+        json[prop] = target;
+      }
+    } else if (Array.isArray(value)) {
+      const len = value.length;
+      const target = keepOriginal ? value : new Array(len);
+      for (let i = 0; i < len; i++) {
+        const item = value[i];
+        target[i] =
+          typeof item === 'object' && item !== null
+            ? item instanceof Date
+              ? keepOriginal
+                ? item
+                : new Date(item)
+              : convertNode(item, convertFunction, keepOriginal)
+            : item;
+      }
+      json[prop] = target;
+    } else if (valueType === 'object' && value !== null) {
+      json[prop] =
+        value instanceof Date
+          ? keepOriginal
+            ? value
+            : new Date(value)
+          : convertNode(value, convertFunction, keepOriginal);
+    } else {
+      json[prop] = value;
+    }
+  }
+
+  return json;
+}
+
 /**
  * Converts the number fields of a class instance to their new type, while maintaining the rest of the class structure.
  *
@@ -533,80 +642,29 @@ export function convertClassPropertiesAndMaintainNumberTypes<U extends NumberTyp
   options?: ConvertOptions,
   depth = 0
 ): CustomType<any> {
-  let numberFields: string[] = [];
-  const Constructor = obj.constructor as new (data?: any) => any;
-
-  //One huge optimization to avoid redundant conversions is to check if we are doing a bigint -> bigint conversion
-  //Note we can't do this with string / numbers due to our NumberifyIfPossible approach)
-  //If so, we can just apply the convertFunction to the value directly.
-  if (depth === 0 && typeof convertFunction(0) === 'bigint' && getCurrentType(obj) === 'bigint') {
-    return options?.keepOriginalObject ? obj : new Constructor(deepCopyPrimitives(obj));
-  }
-
-  //If the object implements the numberFields() method, then we know it's a NumberTypeConvertible object itself.
-  //We can apply convertFunction to the number fields.
-  if (typeof obj.getNumberFieldNames === 'function') {
-    numberFields = obj.getNumberFieldNames();
-  }
-
   const keepOriginal = Boolean(options?.keepOriginalObject);
-  const json: any = keepOriginal ? obj : {};
-  const object = obj as any;
-  for (const prop in object) {
-    if (Object.prototype.hasOwnProperty.call(object, prop)) {
-      const value = object[prop];
-      const valueType = typeof value;
-      if (valueType !== 'undefined' && valueType !== 'function') {
-        if (numberFields.length > 0 && numberFields.includes(prop)) {
-          if (valueType === 'bigint' || valueType === 'number' || valueType === 'string') {
-            json[prop] = convertFunction(value);
-          } else if (Array.isArray(value)) {
-            const len = value.length;
-            const target = keepOriginal ? value : new Array(len);
-            for (let i = 0; i < len; i++) {
-              target[i] = convertFunction(value[i]);
-            }
-            json[prop] = target;
-          } else if (valueType === 'object' && value !== null) {
-            const target: Record<string, any> = keepOriginal ? value : {};
-            for (const [key, val] of Object.entries(value)) {
-              if (val !== undefined && val !== null) {
-                target[key] = convertFunction(val as NumberType);
-              } else if (!keepOriginal) {
-                target[key] = val;
-              }
-            }
-            json[prop] = target;
-          }
-        } else if (Array.isArray(value)) {
-          //we assume no mixed types in arrays
-          const len = value.length;
-          const target = keepOriginal ? value : new Array(len);
-          for (let i = 0; i < len; i++) {
-            const item = value[i];
-            target[i] =
-              typeof item === 'object' && item !== null
-                ? item instanceof Date
-                  ? keepOriginal
-                    ? item
-                    : new Date(item)
-                  : convertClassPropertiesAndMaintainNumberTypes(item, convertFunction, options, depth + 1)
-                : item;
-          }
-          json[prop] = target;
-        } else if (valueType === 'object' && value !== null) {
-          json[prop] =
-            value instanceof Date
-              ? keepOriginal
-                ? value
-                : new Date(value)
-              : convertClassPropertiesAndMaintainNumberTypes(value, convertFunction, options, depth + 1);
-        } else {
-          json[prop] = value;
-        }
-      }
+
+  if (depth === 0) {
+    // One huge optimization to avoid redundant conversions is to check if we are doing a bigint -> bigint conversion
+    // (Note we can't do this with string / numbers due to our NumberifyIfPossible approach)
+    const isBigIntTarget =
+      convertFunction === BigIntify
+        ? true
+        : convertFunction === Stringify || convertFunction === Numberify || convertFunction === NumberifyIfPossible
+          ? false
+          : typeof convertFunction(0) === 'bigint';
+    if (isBigIntTarget && getCurrentType(obj) === 'bigint') {
+      if (keepOriginal) return obj;
+      if (typeof obj.clone === 'function') return obj.clone();
+      const Constructor = obj.constructor as new (data?: any) => any;
+      return new Constructor(deepCopyPrimitives(obj));
     }
+
+    const json = convertNode(obj, convertFunction, keepOriginal);
+    if (keepOriginal) return json;
+    const Constructor = obj.constructor as new (data?: any) => any;
+    return new Constructor(json);
   }
 
-  return depth === 0 ? (keepOriginal ? json : new Constructor(json)) : json;
+  return convertNode(obj, convertFunction, keepOriginal);
 }
