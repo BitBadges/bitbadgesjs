@@ -1431,6 +1431,26 @@ const pruneMetadataToFetch = <T extends NumberType>(cachedCollection: BitBadgesC
   } as { doNotFetchCollectionMetadata: boolean; uris: string[] };
 };
 
+function mergeByDocId<D extends { _docId: string }>(existing: D[], incoming: D[] | undefined): D[] {
+  if (!incoming || incoming.length === 0) return existing;
+  const indexById = new Map<string, number>();
+  for (let i = 0; i < existing.length; i++) {
+    if (!indexById.has(existing[i]._docId)) {
+      indexById.set(existing[i]._docId, i);
+    }
+  }
+  for (const item of incoming) {
+    const existingIdx = indexById.get(item._docId);
+    if (existingIdx !== undefined) {
+      existing[existingIdx] = item;
+    } else {
+      indexById.set(item._docId, existing.length);
+      existing.push(item);
+    }
+  }
+  return existing;
+}
+
 function updateCollectionWithResponse<T extends NumberType>(
   oldCollection: BitBadgesCollection<T> | undefined,
   newCollectionResponse: BitBadgesCollection<T>
@@ -1465,78 +1485,19 @@ function updateCollectionWithResponse<T extends NumberType>(
       const newVal = val;
 
       newViews[key] = {
-        ids: [...(oldVal?.ids || []), ...(newVal?.ids || [])].filter((val, index, self) => self.findIndex((x) => x === val) === index),
+        ids: Array.from(new Set([...(oldVal?.ids || []), ...(newVal?.ids || [])])),
         pagination: newVal.pagination,
         type: val.type
       };
     }
   }
 
-  const activity = cachedCollection.activity || [];
-  for (const newActivity of newCollection.activity || []) {
-    //If we already have the activity, replace it (we want newer data)
-    const existingActivity = activity.findIndex((x) => x._docId === newActivity._docId);
-    if (existingActivity !== -1) {
-      activity[existingActivity] = newActivity;
-    } else {
-      activity.push(newActivity);
-    }
-  }
-
-  const owners = cachedCollection.owners || [];
-  for (const newOwner of newCollection.owners || []) {
-    //If we already have the owner, replace it (we want newer data)
-    const existingOwner = owners.findIndex((x) => x._docId === newOwner._docId);
-    if (existingOwner !== -1) {
-      owners[existingOwner] = newOwner;
-    } else {
-      owners.push(newOwner);
-    }
-  }
-
-  const challengeTrackers = cachedCollection.challengeTrackers || [];
-  for (const newChallengeTracker of newCollection.challengeTrackers || []) {
-    //If we already have the challengeTracker, replace it (we want newer data)
-    const existingChallengeTracker = challengeTrackers.findIndex((x) => x._docId === newChallengeTracker._docId);
-    if (existingChallengeTracker !== -1) {
-      challengeTrackers[existingChallengeTracker] = newChallengeTracker;
-    } else {
-      challengeTrackers.push(newChallengeTracker);
-    }
-  }
-
-  const approvalTrackers = cachedCollection.approvalTrackers || [];
-  for (const newApprovalTracker of newCollection.approvalTrackers || []) {
-    //If we already have the approvalTracker, replace it (we want newer data)
-    const existingApprovalTracker = approvalTrackers.findIndex((x) => x._docId === newApprovalTracker._docId);
-    if (existingApprovalTracker !== -1) {
-      approvalTrackers[existingApprovalTracker] = newApprovalTracker;
-    } else {
-      approvalTrackers.push(newApprovalTracker);
-    }
-  }
-
-  const listings = cachedCollection.listings || [];
-  for (const newListing of newCollection.listings || []) {
-    //If we already have the listing, replace it (we want newer data)
-    const existingListing = listings.findIndex((x) => x._docId === newListing._docId);
-    if (existingListing !== -1) {
-      listings[existingListing] = newListing;
-    } else {
-      listings.push(newListing);
-    }
-  }
-
-  const tokenFloorPrices = cachedCollection.tokenFloorPrices || [];
-  for (const newTokenFloorPrice of newCollection.tokenFloorPrices || []) {
-    //If we already have the tokenFloorPrice, replace it (we want newer data)
-    const existingTokenFloorPrice = tokenFloorPrices.findIndex((x) => x._docId === newTokenFloorPrice._docId);
-    if (existingTokenFloorPrice !== -1) {
-      tokenFloorPrices[existingTokenFloorPrice] = newTokenFloorPrice;
-    } else {
-      tokenFloorPrices.push(newTokenFloorPrice);
-    }
-  }
+  const activity = mergeByDocId(cachedCollection.activity || [], newCollection.activity);
+  const owners = mergeByDocId(cachedCollection.owners || [], newCollection.owners);
+  const challengeTrackers = mergeByDocId(cachedCollection.challengeTrackers || [], newCollection.challengeTrackers);
+  const approvalTrackers = mergeByDocId(cachedCollection.approvalTrackers || [], newCollection.approvalTrackers);
+  const listings = mergeByDocId(cachedCollection.listings || [], newCollection.listings);
+  const tokenFloorPrices = mergeByDocId(cachedCollection.tokenFloorPrices || [], newCollection.tokenFloorPrices);
 
   const newCollectionMetadata = newCollection.getCollectionMetadata() || cachedCollection?.getCollectionMetadata();
   const newCollectionMetadataToSet = newCollection.collectionMetadata || cachedCollection?.collectionMetadata;

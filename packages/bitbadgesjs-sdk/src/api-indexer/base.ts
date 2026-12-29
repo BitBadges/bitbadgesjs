@@ -75,6 +75,15 @@ function parseRetryAfter(headers: any): number | undefined {
 }
 
 /**
+ * Default HTTP timeout (in milliseconds) applied to the SDK's axios client
+ * so stalled network sockets cannot hang indefinitely. Callers can override
+ * this via `iBitBadgesApi.timeout` (or pass `0` to disable).
+ *
+ * @category API
+ */
+export const DEFAULT_API_TIMEOUT_MS = 30_000;
+
+/**
  * @category Interfaces
  */
 export interface iBitBadgesApi<T extends NumberType = bigint> {
@@ -86,6 +95,11 @@ export interface iBitBadgesApi<T extends NumberType = bigint> {
    */
   convertFunction?: (num: NumberType) => T;
   appendedHeaders?: Record<string, string>;
+  /**
+   * Default HTTP request timeout in milliseconds for the underlying axios client.
+   * Defaults to {@link DEFAULT_API_TIMEOUT_MS} (30,000 ms). Pass `0` to disable.
+   */
+  timeout?: number;
 }
 
 function urlPath(url: unknown, baseURL?: unknown): string | undefined {
@@ -144,6 +158,7 @@ export class BaseBitBadgesApi<T extends NumberType = bigint> {
     this.apiKey = details.apiKey || envApiKey;
     this.appendedHeaders = details.appendedHeaders || {};
     this.axios = axios.create({
+      timeout: details.timeout ?? DEFAULT_API_TIMEOUT_MS,
       withCredentials: true,
       headers: {
         'Content-type': 'application/json',

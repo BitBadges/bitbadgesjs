@@ -1,7 +1,9 @@
 import axios from 'axios';
 import { BigIntify, Numberify, Stringify } from '@/common/string-numbers.js';
 import { BitBadgesAPI, BitBadgesApi, BitBadgesAdminAPI } from './BitBadgesApi.js';
-import { BaseBitBadgesApi } from './base.js';
+import { BaseBitBadgesApi, DEFAULT_API_TIMEOUT_MS } from './base.js';
+import { BitBadgesCollection } from './BitBadgesCollection.js';
+import { BitBadgesUserInfo } from './BitBadgesUserInfo.js';
 
 const KEY = 'test-secret-key-123';
 const TOKEN = 'test-secret-token-456';
@@ -513,5 +515,237 @@ describe('BitBadgesAPI default convertFunction (BB-472)', () => {
     expect(strRot?.startTime).toBe('0');
     expect(strRot?.intervalLength).toBe('0');
     expect(strRot?.chargePeriodLength).toBe('0');
+  });
+});
+
+describe('BaseBitBadgesApi default axios timeout (SDK-6)', () => {
+  it('sets a sensible default timeout so stalled requests cannot hang indefinitely', () => {
+    expect(DEFAULT_API_TIMEOUT_MS).toBe(30_000);
+    expect(new BaseBitBadgesApi().axios.defaults.timeout).toBe(DEFAULT_API_TIMEOUT_MS);
+    expect(new BitBadgesAPI().axios.defaults.timeout).toBe(DEFAULT_API_TIMEOUT_MS);
+  });
+
+  it('allows callers to override timeout including 0 to disable', () => {
+    expect(new BaseBitBadgesApi({ timeout: 5_000 }).axios.defaults.timeout).toBe(5_000);
+    expect(new BitBadgesAPI({ timeout: 0 }).axios.defaults.timeout).toBe(0);
+  });
+});
+
+describe('BitBadgesCollection & BitBadgesUserInfo O(N) response merges (SDK-6)', () => {
+  it('merges collection views and _docId arrays in place while preserving insertion order and replacing duplicates with newer entries', () => {
+    const baseCollectionData: any = {
+      _docId: '42',
+      collectionId: '42',
+      createdBy: 'bb1creator',
+      manager: 'bb1creator',
+      createdBlock: 1n,
+      createdTimestamp: 1n,
+      validTokenIds: [{ start: 1n, end: 10n }],
+      standards: [],
+      customData: '',
+      isArchived: false,
+      mintEscrowAddress: 'bb1creator',
+      collectionMetadata: { uri: 'ipfs://col', customData: '' },
+      tokenMetadata: [],
+      collectionApprovals: [],
+      collectionPermissions: {
+        canDeleteCollection: [],
+        canArchiveCollection: [],
+        canUpdateStandards: [],
+        canUpdateCustomData: [],
+        canUpdateManager: [],
+        canUpdateCollectionMetadata: [],
+        canUpdateValidTokenIds: [],
+        canUpdateTokenMetadata: [],
+        canUpdateCollectionApprovals: [],
+        canAddMoreAliasPaths: [],
+        canAddMoreCosmosCoinWrapperPaths: []
+      },
+      defaultBalances: {
+        balances: [],
+        outgoingApprovals: [],
+        incomingApprovals: [],
+        autoApproveSelfInitiatedOutgoingTransfers: true,
+        autoApproveSelfInitiatedIncomingTransfers: true,
+        autoApproveAllIncomingTransfers: true,
+        userPermissions: {
+          canUpdateOutgoingApprovals: [],
+          canUpdateIncomingApprovals: [],
+          canUpdateAutoApproveSelfInitiatedOutgoingTransfers: [],
+          canUpdateAutoApproveSelfInitiatedIncomingTransfers: [],
+          canUpdateAutoApproveAllIncomingTransfers: []
+        }
+      },
+      updateHistory: [],
+      cosmosCoinWrapperPaths: [],
+      aliasPaths: [],
+      invariants: {
+        noCustomOwnershipTimes: true,
+        maxSupplyPerId: 0n,
+        noForcefulPostMintTransfers: true,
+        disablePoolCreation: true
+      },
+      activity: [
+        {
+          _docId: 'act-1',
+          collectionId: '42',
+          from: 'Mint',
+          to: ['bb1a'],
+          initiatedBy: 'bb1a',
+          balances: [],
+          timestamp: 10n,
+          block: 1n,
+          txHash: 'old'
+        },
+        {
+          _docId: 'act-2',
+          collectionId: '42',
+          from: 'Mint',
+          to: ['bb1b'],
+          initiatedBy: 'bb1b',
+          balances: [],
+          timestamp: 20n,
+          block: 2n,
+          txHash: 'keep'
+        }
+      ],
+      owners: [],
+      challengeTrackers: [],
+      approvalTrackers: [],
+      claims: [],
+      listings: [],
+      tokenFloorPrices: [],
+      views: {
+        v1: { ids: ['id-1', 'id-2'], pagination: { bookmark: 'b1', hasMore: true }, type: 'transferActivity' }
+      }
+    };
+
+    const col = new BitBadgesCollection<bigint>(baseCollectionData);
+    const update = new BitBadgesCollection<bigint>({
+      ...baseCollectionData,
+      activity: [
+        {
+          _docId: 'act-1',
+          collectionId: '42',
+          from: 'Mint',
+          to: ['bb1a'],
+          initiatedBy: 'bb1a',
+          balances: [],
+          timestamp: 10n,
+          block: 1n,
+          txHash: 'updated'
+        },
+        {
+          _docId: 'act-3',
+          collectionId: '42',
+          from: 'Mint',
+          to: ['bb1c'],
+          initiatedBy: 'bb1c',
+          balances: [],
+          timestamp: 30n,
+          block: 3n,
+          txHash: 'new'
+        }
+      ],
+      views: {
+        v1: { ids: ['id-2', 'id-3', 'id-1', 'id-4'], pagination: { bookmark: 'b2', hasMore: false }, type: 'transferActivity' }
+      }
+    });
+
+    col.updateWithNewResponse(update);
+
+    expect(col.views.v1?.ids).toEqual(['id-1', 'id-2', 'id-3', 'id-4']);
+    expect(col.views.v1?.pagination).toEqual({ bookmark: 'b2', hasMore: false });
+    expect(col.activity.map((a) => [a._docId, (a as any).txHash])).toEqual([
+      ['act-1', 'updated'],
+      ['act-2', 'keep'],
+      ['act-3', 'new']
+    ]);
+  });
+
+  it('merges user views and deduplicates account arrays by _docId while preserving existing ordering semantics', () => {
+    const baseUserData: any = {
+      _docId: 'bb1user',
+      address: 'bb1user',
+      bitbadgesAddress: 'bb1user',
+      ethAddress: '0x1111111111111111111111111111111111111111',
+      publicKey: '',
+      pubKeyType: 'secp256k1',
+      accountNumber: 1n,
+      sequence: 1n,
+      balances: [],
+      collected: [],
+      activity: [
+        {
+          _docId: 'a1',
+          collectionId: '1',
+          from: 'Mint',
+          to: ['bb1user'],
+          initiatedBy: 'bb1user',
+          balances: [],
+          timestamp: 100n,
+          block: 1n,
+          txHash: 'first'
+        },
+        {
+          _docId: 'a2',
+          collectionId: '1',
+          from: 'Mint',
+          to: ['bb1user'],
+          initiatedBy: 'bb1user',
+          balances: [],
+          timestamp: 200n,
+          block: 2n,
+          txHash: 'second'
+        }
+      ],
+      challengeTrackers: [],
+      approvalTrackers: [],
+      siwbbRequests: [],
+      claimActivity: [],
+      pointsActivity: [],
+      views: {
+        transferActivity: { ids: ['a1', 'a2'], pagination: { bookmark: 'p1', hasMore: true }, type: 'transferActivity' }
+      }
+    };
+
+    const user = new BitBadgesUserInfo<bigint>(baseUserData);
+    const update = new BitBadgesUserInfo<bigint>({
+      ...baseUserData,
+      activity: [
+        {
+          _docId: 'a1',
+          collectionId: '1',
+          from: 'Mint',
+          to: ['bb1user'],
+          initiatedBy: 'bb1user',
+          balances: [],
+          timestamp: 100n,
+          block: 1n,
+          txHash: 'duplicate'
+        },
+        {
+          _docId: 'a3',
+          collectionId: '1',
+          from: 'Mint',
+          to: ['bb1user'],
+          initiatedBy: 'bb1user',
+          balances: [],
+          timestamp: 300n,
+          block: 3n,
+          txHash: 'third'
+        }
+      ],
+      views: {
+        transferActivity: { ids: ['a2', 'a3', 'a1'], pagination: { bookmark: 'p2', hasMore: false }, type: 'transferActivity' }
+      }
+    });
+
+    user.updateWithNewResponse(update);
+
+    expect(user.views.transferActivity?.ids).toEqual(['a1', 'a2', 'a3']);
+    expect(user.activity).toHaveLength(3);
+    const byId = Object.fromEntries(user.activity.map((a) => [a._docId, (a as any).txHash]));
+    expect(byId).toEqual({ a1: 'first', a2: 'second', a3: 'third' });
   });
 });

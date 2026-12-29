@@ -1,6 +1,5 @@
 /** @type {import('ts-jest').JestConfigWithTsJest} */
 module.exports = {
-  preset: 'ts-jest',
   testEnvironment: 'node',
   setupFiles: ['./jest.setup.js'],
   roots: ['<rootDir>/src', '<rootDir>/scripts'],
@@ -15,7 +14,17 @@ module.exports = {
   resolver: 'ts-jest-resolver',
   transformIgnorePatterns: ['/node_modules/(?!(ai|@ai-sdk|@workflow/serde|eventsource-parser|fast-check|zod/v4/(?:locales|core))/)'],
   transform: {
-    '^.+\\.(ts|tsx)?$': 'ts-jest',
+    // Only the 3 files that invoke `typia.validate`/`typia.assert` require the
+    // full TypeScript program + typia compiler plugin. All other TS files use
+    // single-file `ts.transpileModule`, preserving exact TS CommonJS emit
+    // (including dynamic `import()` -> CJS require) while avoiding full
+    // typechecking per Jest worker. Full spec typechecking runs via
+    // `bun run typecheck` (`tsc --noEmit`).
+    'src[/\\\\]api-indexer[/\\\\](BitBadgesApi|BitBadgesCollection|BitBadgesUserInfo)\\.ts$': [
+      'ts-jest',
+      { diagnostics: false }
+    ],
+    '^.+\\.(ts|tsx)$': '<rootDir>/scripts/jest-ts-transpile.cjs',
     '^.+\\.(js|jsx)$': ['babel-jest', { plugins: ['@babel/plugin-transform-modules-commonjs'] }]
   }
 };

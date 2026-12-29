@@ -96,6 +96,110 @@ export class CollectionMetadataDetails<T extends NumberType>
   }
 }
 
+function serializeMetadataForDedupKey<T extends NumberType>(metadata: Metadata<T> | undefined): string {
+  if (metadata === undefined) return 'undefined';
+  return JSON.stringify(metadata, (_k, v) => (typeof v === 'bigint' ? `${v.toString()}n` : v));
+}
+
+function tokenMetadataDedupKey<T extends NumberType>(detail: TokenMetadataDetails<T>): string {
+  return JSON.stringify([
+    detail.uri,
+    detail.fetchedUri ?? null,
+    detail.customData,
+    detail.toUploadToIpfs ?? null,
+    serializeMetadataForDedupKey(detail.metadata)
+  ]);
+}
+
+function tokenMetadataDetailsMatch<T extends NumberType>(a: TokenMetadataDetails<T>, b: TokenMetadataDetails<T>): boolean {
+  return (
+    a.uri === b.uri &&
+    a.customData === b.customData &&
+    a.toUploadToIpfs === b.toUploadToIpfs &&
+    a.fetchedUri === b.fetchedUri &&
+    ((b.metadata === undefined && a.metadata === undefined) || Boolean(a.metadata?.equals(b.metadata)))
+  );
+}
+
+function subtractSortedIntervals<T extends NumberType>(ranges: UintRangeArray<T>, sortedToRemove: readonly { start: bigint; end: bigint }[]): void {
+  if (ranges.length === 0 || sortedToRemove.length === 0) return;
+  const minRemove = sortedToRemove[0].start;
+  const maxRemove = sortedToRemove[sortedToRemove.length - 1].end;
+
+  // Quick check: if no range in `ranges` can possibly intersect [minRemove, maxRemove], skip allocation entirely
+  let anyPossibleOverlap = false;
+  for (let i = 0; i < ranges.length; i++) {
+    const r = ranges[i];
+    if (BigInt(r.end) >= minRemove && BigInt(r.start) <= maxRemove) {
+      anyPossibleOverlap = true;
+      break;
+    }
+  }
+  if (!anyPossibleOverlap) return;
+
+  const sample = ranges[0].start;
+  const convert: (v: bigint) => T =
+    typeof sample === 'bigint'
+      ? (v) => v as unknown as T
+      : typeof sample === 'string'
+        ? (v) => v.toString() as unknown as T
+        : (v) => Number(v) as unknown as T;
+
+  const remaining: UintRange<T>[] = [];
+  let changed = false;
+
+  for (let i = 0; i < ranges.length; i++) {
+    const r = ranges[i];
+    let curStart = BigInt(r.start);
+    const rEnd = BigInt(r.end);
+    if (rEnd < minRemove || curStart > maxRemove) {
+      remaining.push(r);
+      continue;
+    }
+
+    // Binary search for the first interval in sortedToRemove with end >= curStart
+    let lo = 0;
+    let hi = sortedToRemove.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sortedToRemove[mid].end < curStart) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+
+    if (lo >= sortedToRemove.length || sortedToRemove[lo].start > rEnd) {
+      remaining.push(r);
+      continue;
+    }
+
+    changed = true;
+    for (let j = lo; j < sortedToRemove.length; j++) {
+      const rem = sortedToRemove[j];
+      if (rem.start > rEnd) break;
+      if (rem.start > curStart) {
+        remaining.push(new UintRange<T>({ start: convert(curStart), end: convert(rem.start - 1n) }));
+      }
+      if (rem.end >= rEnd) {
+        curStart = rEnd + 1n;
+        break;
+      }
+      curStart = rem.end + 1n;
+    }
+    if (curStart <= rEnd) {
+      remaining.push(new UintRange<T>({ start: convert(curStart), end: convert(rEnd) }));
+    }
+  }
+
+  if (changed) {
+    ranges.length = 0;
+    for (let i = 0; i < remaining.length; i++) {
+      Array.prototype.push.call(ranges, remaining[i]);
+    }
+  }
+}
+
 /**
  * @inheritDoc iTokenMetadataDetails
  * @category Collections
@@ -167,78 +271,76 @@ export class TokenMetadataDetails<T extends NumberType> extends BaseNumberTypeCl
     currTokenMetadata: TokenMetadataDetails<T>[],
     newTokenMetadataDetailsArr: TokenMetadataDetails<T>[]
   ) => {
-    const allTokenIdsToBeUpdated = UintRangeArray.From(newTokenMetadataDetailsArr.map((x) => x.tokenIds).flat()).sortAndMerge();
+    const allTokenIdsToBeUpdated = UintRangeArray.From(newTokenMetadataDetailsArr.flatMap((x) => x.tokenIds)).sortAndMerge();
+    const sortedToRemove = allTokenIdsToBeUpdated.map((r) => ({ start: BigInt(r.start), end: BigInt(r.end) }));
     for (let i = 0; i < currTokenMetadata.length; i++) {
       const val = currTokenMetadata[i];
       if (!val) continue; //For TS
 
-      val.tokenIds.remove(allTokenIdsToBeUpdated);
+      subtractSortedIntervals(val.tokenIds, sortedToRemove);
     }
 
     currTokenMetadata = currTokenMetadata.filter((val) => val && val.tokenIds.length > 0);
 
-    const currMetadataStrs = currTokenMetadata.map((x) => JSON.stringify(x.metadata)).sort((a, b) => a.localeCompare(b));
+    const entriesByKey = new Map<string, TokenMetadataDetails<T>[]>();
+    for (let i = 0; i < currTokenMetadata.length; i++) {
+      const val = currTokenMetadata[i];
+      if (!val) continue;
+      const key = tokenMetadataDedupKey(val);
+      const bucket = entriesByKey.get(key);
+      if (bucket) {
+        bucket.push(val);
+      } else {
+        entriesByKey.set(key, [val]);
+      }
+    }
+
+    const dirtyEntries = new Set<TokenMetadataDetails<T>>();
 
     for (const newTokenMetadataDetails of newTokenMetadataDetailsArr) {
-      const currentMetadata = newTokenMetadataDetails.metadata;
+      if (!newTokenMetadataDetails || newTokenMetadataDetails.tokenIds.length === 0) continue;
 
-      for (const tokenUintRange of newTokenMetadataDetails.tokenIds) {
-        const startTokenId = tokenUintRange.start;
-        const endTokenId = tokenUintRange.end;
-
-        //If the metadata we are updating is already in the array (with matching uri and id), we can just insert the token IDs
-        let currTokenMetadataExists = false;
-        const currStr = JSON.stringify(currentMetadata);
-        const idx = currMetadataStrs.indexOf(currStr);
-
-        if (idx !== -1) {
-          const val = currTokenMetadata[idx];
-          if (!val) continue; //For TS
-
-          if (
-            val.uri === newTokenMetadataDetails.uri &&
-            val.customData === newTokenMetadataDetails.customData &&
-            val.toUploadToIpfs === newTokenMetadataDetails.toUploadToIpfs &&
-            val.fetchedUri === newTokenMetadataDetails.fetchedUri &&
-            ((currentMetadata === undefined && undefined === val.metadata) || val.metadata?.equals(currentMetadata))
-          ) {
-            currTokenMetadataExists = true;
-            const newUintRange = new UintRange({ start: startTokenId, end: endTokenId });
-            if (val.tokenIds.length > 0) {
-              val.tokenIds.push(newUintRange);
-              val.tokenIds.sortAndMerge();
-            } else {
-              val.tokenIds = UintRangeArray.From([newUintRange]);
-            }
+      const key = tokenMetadataDedupKey(newTokenMetadataDetails);
+      const bucket = entriesByKey.get(key);
+      let existingMatch: TokenMetadataDetails<T> | undefined;
+      if (bucket) {
+        for (let i = 0; i < bucket.length; i++) {
+          if (tokenMetadataDetailsMatch(bucket[i], newTokenMetadataDetails)) {
+            existingMatch = bucket[i];
+            break;
           }
         }
+      }
 
-        //Recreate the array with the updated token IDs
-        //If some metadata object no longer has any corresponding token IDs, we can remove it from the array
-
-        //If we did not find the metadata in the array and metadata !== undefined, we need to add it
-        if (!currTokenMetadataExists) {
-          currTokenMetadata.push(
-            new TokenMetadataDetails({
-              metadata: currentMetadata ? { ...currentMetadata } : undefined,
-              tokenIds: [
-                {
-                  start: startTokenId,
-                  end: endTokenId
-                }
-              ],
-              uri: newTokenMetadataDetails.uri,
-              fetchedUri: newTokenMetadataDetails.fetchedUri,
-              customData: newTokenMetadataDetails.customData,
-              toUploadToIpfs: newTokenMetadataDetails.toUploadToIpfs
-            })
-          );
-
-          const hashedMetadataStr = JSON.stringify(newTokenMetadataDetails.metadata);
-          currMetadataStrs.push(hashedMetadataStr);
-          currMetadataStrs.sort((a, b) => a.localeCompare(b));
+      if (existingMatch) {
+        for (const tokenUintRange of newTokenMetadataDetails.tokenIds) {
+          existingMatch.tokenIds.push(new UintRange({ start: tokenUintRange.start, end: tokenUintRange.end }));
+        }
+        dirtyEntries.add(existingMatch);
+      } else {
+        const currentMetadata = newTokenMetadataDetails.metadata;
+        const created = new TokenMetadataDetails<T>({
+          metadata: currentMetadata ? { ...currentMetadata } : undefined,
+          tokenIds: newTokenMetadataDetails.tokenIds.map((r) => ({ start: r.start, end: r.end })),
+          uri: newTokenMetadataDetails.uri,
+          fetchedUri: newTokenMetadataDetails.fetchedUri,
+          customData: newTokenMetadataDetails.customData,
+          toUploadToIpfs: newTokenMetadataDetails.toUploadToIpfs
+        });
+        if (created.tokenIds.length > 1) {
+          dirtyEntries.add(created);
+        }
+        currTokenMetadata.push(created);
+        if (bucket) {
+          bucket.push(created);
+        } else {
+          entriesByKey.set(key, [created]);
         }
       }
+    }
+
+    for (const entry of dirtyEntries) {
+      entry.tokenIds.sortAndMerge();
     }
 
     currTokenMetadata = currTokenMetadata.filter((val) => val && val.tokenIds.length > 0);
