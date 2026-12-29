@@ -22,7 +22,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { toolRegistry, listTools, callTool, isToolRemoteSafe } from './tools/registry.js';
-import { listResources, readResource } from './resources/registry.js';
+import { listResources, readResourceAsync } from './resources/registry.js';
 
 /**
  * Tools that rely on local CLI/filesystem/keyring/lifecycle binaries, local browser-review daemons,
@@ -397,10 +397,10 @@ export function createServer(options: CreateServerOptions = {}): Server {
     resources: listResources()
   }));
 
-  // Register resource read handler — delegates to the resource registry.
+  // Register resource read handler — delegates to the bundler-safe async resource loader.
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const { uri } = request.params;
-    const result = readResource(uri);
+    const result = await readResourceAsync(uri);
     if (result.isError) {
       throw new Error(result.text);
     }

@@ -246,8 +246,8 @@ describe('lazy startup parity — SKILL_IDS & resourceRegistry metadata stay in 
     expect([...SKILL_IDS]).toEqual(getAllSkillInstructions().map((s) => s.id).sort());
   });
 
-  it('resourceRegistry metadata matches individual resource module exports', async () => {
-    const { listResources, readResource } = await import('../resources/registry.js');
+  it('resourceRegistry metadata matches individual resource module exports and readResourceAsync matches readResource', async () => {
+    const { listResources, readResource, readResourceAsync } = await import('../resources/registry.js');
     const resourcesIndex = await import('../resources/index.js');
     const byUri = new Map(listResources().map((r) => [r.uri, r]));
     const expectedInfos = [
@@ -267,9 +267,24 @@ describe('lazy startup parity — SKILL_IDS & resourceRegistry metadata stay in 
       const read = readResource(info.uri);
       expect(read.isError).toBeFalsy();
       expect(read.text.length).toBeGreaterThan(0);
+      expect(await readResourceAsync(info.uri)).toEqual(read);
     }
     const skillsRead = readResource('bitbadges://skills/all');
     expect(skillsRead.isError).toBeFalsy();
     expect(skillsRead.text.length).toBeGreaterThan(0);
+    expect(await readResourceAsync('bitbadges://skills/all')).toEqual(skillsRead);
+  });
+
+  it('inlined schemas for search_knowledge_base and diagnose_error stay in sync with utility modules', async () => {
+    const { searchKnowledgeBaseTool } = await import('./utilities/searchKnowledgeBase.js');
+    const { diagnoseErrorTool } = await import('./utilities/diagnoseError.js');
+    expect(toolRegistry.search_knowledge_base.tool).toEqual(searchKnowledgeBaseTool);
+    expect(toolRegistry.diagnose_error.tool).toEqual(diagnoseErrorTool);
+    const searchRes = await callTool('search_knowledge_base', { query: 'approval' });
+    expect(searchRes.isError).toBeFalsy();
+    expect(searchRes.result.results.length).toBeGreaterThan(0);
+    const diagRes = await callTool('diagnose_error', { error: 'out of gas' });
+    expect(diagRes.isError).toBeFalsy();
+    expect(diagRes.result.success).toBe(true);
   });
 });

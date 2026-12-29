@@ -12,21 +12,44 @@ function escapeRegExp(s: string): string {
  * relative subpath (e.g. `builder/resources/registry`). Works across Node ESM,
  * Node CJS, Bun, and Jest without using `import.meta.url` (which breaks CJS tsc
  * builds) or bare `require(` (which breaks `check-package-imports.ts` on ESM).
+ *
+ * Matches `file://` URLs separately from delimiter-bounded absolute paths so
+ * macOS/Windows paths containing spaces (e.g. `/Users/Jane Doe/...` or
+ * `C:\Program Files\...`) are never truncated.
  */
-function findModuleFileFromStack(subpathNoExt: string): string | undefined {
-  const stack = new Error().stack;
+export function findModuleFileFromStack(subpathNoExt: string, stackOverride?: string): string | undefined {
+  const stack = stackOverride ?? new Error().stack;
   if (!stack) return undefined;
   const normalized = subpathNoExt.replace(/\\/g, '/').replace(/\.(?:[cm]?js|ts)$/, '');
   const pathPattern = normalized.split('/').map(escapeRegExp).join('[/\\\\]');
-  const re = new RegExp(`((?:file://)?[^\\s()]*?${pathPattern}\\.(?:[cm]?js|ts))`, 'i');
+
+  // 1. `file://` URLs (ESM stack frames on Node/Bun — spaces may be percent-encoded or raw)
+  const fileUrlRe = new RegExp(`(file://[^\\r\\n()]*?${pathPattern}\\.(?:[cm]?js|ts))(?::\\d+:\\d+)?`, 'i');
+  // 2. Delimiter-bounded absolute POSIX (`/foo/bar`) or Windows (`C:\foo\bar`) paths
+  const absPathRe = new RegExp(
+    `(?:^|\\(|@|\\bat\\s+)((?:[a-zA-Z]:[/\\\\]|/)[^\\r\\n()]*?${pathPattern}\\.(?:[cm]?js|ts))`,
+    'i'
+  );
+
   for (const line of stack.split('\n')) {
-    const match = line.match(re);
-    if (!match) continue;
-    const raw = match[1];
-    try {
-      return raw.startsWith('file://') ? fileURLToPath(raw) : raw;
-    } catch {
-      return raw;
+    const urlMatch = line.match(fileUrlRe);
+    if (urlMatch) {
+      const rawUrl = urlMatch[1];
+      try {
+        const decoded = fileURLToPath(rawUrl.replace(/ /g, '%20'));
+        return /^\/[a-zA-Z]:[/\\]/.test(decoded) ? decoded.slice(1) : decoded;
+      } catch {
+        // Handle cross-platform file:///C:/... URLs when running on POSIX (and vice versa)
+        if (/^file:\/\/\/[a-zA-Z]:\//.test(rawUrl)) {
+          return decodeURIComponent(rawUrl.slice('file:///'.length));
+        }
+        return rawUrl;
+      }
+    }
+
+    const pathMatch = line.match(absPathRe);
+    if (pathMatch) {
+      return pathMatch[1];
     }
   }
   return undefined;
@@ -62,6 +85,7 @@ function getCjsRequireFor(subpathNoExt: string, dirnameHint?: string): NodeJS.Re
     const relJs = `${subpathNoExt.replace(/\.(?:[cm]?js|ts)$/, '')}.js`;
     const candidates = [
       join(process.cwd(), 'dist', 'cjs', relJs),
+      join(process.cwd(), 'node_modules', 'bitbadges', 'dist', 'cjs', relJs),
       join(process.cwd(), 'packages', 'bitbadgesjs-sdk', 'dist', 'cjs', relJs),
       join(process.cwd(), 'src', `${subpathNoExt.replace(/\.(?:[cm]?js|ts)$/, '')}.ts`)
     ];
@@ -111,6 +135,7 @@ export function readSiblingJsonSync<T = any>(
   candidates.push(
     join(process.cwd(), 'src', parentRel, filename),
     join(process.cwd(), 'dist', 'cjs', parentRel, filename),
+    join(process.cwd(), 'node_modules', 'bitbadges', 'dist', 'cjs', parentRel, filename),
     join(process.cwd(), 'packages', 'bitbadgesjs-sdk', 'src', parentRel, filename),
     join(process.cwd(), 'packages', 'bitbadgesjs-sdk', 'dist', 'cjs', parentRel, filename)
   );

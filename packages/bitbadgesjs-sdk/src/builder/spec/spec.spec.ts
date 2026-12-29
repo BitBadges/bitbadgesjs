@@ -41,6 +41,7 @@ function assertChainValidAndCompliant(
     const nonAgentWallet = compRes.violations.filter((v) => v.standard !== 'Agent Wallet');
     expect({ label, nonAgentWallet }).toEqual({ label, nonAgentWallet: [] });
     const awMessages = compRes.violations.filter((v) => v.standard === 'Agent Wallet').map((v) => v.message);
+    expect(awMessages).toHaveLength(options.expectedAgentWalletViolations.length);
     for (const pattern of options.expectedAgentWalletViolations) {
       expect(awMessages.some((m) => pattern.test(m))).toBe(true);
     }

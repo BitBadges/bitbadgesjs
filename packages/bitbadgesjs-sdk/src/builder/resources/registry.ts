@@ -159,6 +159,76 @@ export interface ReadResourceResult {
 }
 
 /**
+ * Read a resource by URI asynchronously using static-literal dynamic imports
+ * so bundlers (Next.js / webpack / esbuild / Vercel) can statically trace and
+ * bundle every resource while keeping startup cost at 0 KB.
+ */
+export async function readResourceAsync(uri: string): Promise<ReadResourceResult> {
+  const entry = resourceRegistry[uri];
+  if (!entry) {
+    return {
+      uri,
+      mimeType: 'text/plain',
+      text: `Unknown resource: ${uri}`,
+      isError: true
+    };
+  }
+  try {
+    let text: string;
+    switch (uri) {
+      case 'bitbadges://tokens/registry':
+        text = JSON.stringify((await import('./tokenRegistry.js')).getTokenRegistryContent(), null, 2);
+        break;
+      case 'bitbadges://rules/critical':
+        text = (await import('./masterPrompt.js')).getMasterPromptContent();
+        break;
+      case 'bitbadges://skills/all':
+        text = (await import('./skillInstructions.js')).formatSkillInstructionsForDisplay();
+        break;
+      case 'bitbadges://docs/concepts':
+        text = (await import('./conceptsDocs.js')).getConceptsDocsContent();
+        break;
+      case 'bitbadges://docs/examples':
+        text = (await import('./examplesDocs.js')).getExamplesDocsContent();
+        break;
+      case 'bitbadges://recipes/all':
+        text = (await import('./recipes.js')).getRecipesContent();
+        break;
+      case 'bitbadges://learnings/all':
+        text = (await import('./learnings.js')).getLearningsContent();
+        break;
+      case 'bitbadges://errors/patterns':
+        text = (await import('./errorPatterns.js')).getErrorPatternsContent();
+        break;
+      case 'bitbadges://docs/frontend':
+        text = (await import('./frontendDocs.js')).getFrontendDocsContent();
+        break;
+      case 'bitbadges://workflows/all':
+        text = (await import('./workflows.js')).getWorkflowsContent();
+        break;
+      case 'bitbadges://schema/token-builder':
+        text = (await import('./tokenSchema.js')).getTokenSchemaContent();
+        break;
+      default:
+        text = entry.read();
+        break;
+    }
+    return {
+      uri,
+      mimeType: entry.info.mimeType,
+      text
+    };
+  } catch (error) {
+    return {
+      uri,
+      mimeType: 'text/plain',
+      text: `Error reading resource: ${error instanceof Error ? error.message : String(error)}`,
+      isError: true
+    };
+  }
+}
+
+/**
  * Read a resource by URI. Never throws — unknown URIs return an error result.
  */
 export function readResource(uri: string): ReadResourceResult {

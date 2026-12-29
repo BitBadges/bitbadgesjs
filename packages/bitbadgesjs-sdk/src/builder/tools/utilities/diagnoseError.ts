@@ -4,23 +4,7 @@
  */
 
 import { z } from 'zod';
-import type { ErrorPattern } from '../../resources/errorPatterns.js';
-import { loadSyncModule } from '../../utils/lazyRequire.js';
-
-let cachedErrorPatterns: ErrorPattern[] | null = null;
-function getErrorPatterns(): ErrorPattern[] {
-  if (!cachedErrorPatterns) {
-    const cjsReq = typeof module !== 'undefined' && typeof module.require === 'function' ? module.require.bind(module) : undefined;
-    const dirHint = typeof __dirname === 'string' ? __dirname : undefined;
-    cachedErrorPatterns = loadSyncModule<{ ERROR_PATTERNS: ErrorPattern[] }>(
-      'builder/tools/utilities/diagnoseError',
-      '../../resources/errorPatterns.js',
-      cjsReq,
-      dirHint
-    ).ERROR_PATTERNS;
-  }
-  return cachedErrorPatterns;
-}
+import { ERROR_PATTERNS, type ErrorPattern } from '../../resources/errorPatterns.js';
 
 export const diagnoseErrorSchema = z.object({
   error: z.string().describe('The error message or description'),
@@ -95,7 +79,7 @@ export function handleDiagnoseError(input: DiagnoseErrorInput): DiagnoseErrorRes
   const { error, context } = input;
 
   // Score all patterns
-  const scored = getErrorPatterns()
+  const scored = ERROR_PATTERNS
     .map(pattern => ({
       pattern,
       score: scorePatternMatch(pattern, error, context)

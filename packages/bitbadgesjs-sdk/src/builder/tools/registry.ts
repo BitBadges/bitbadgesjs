@@ -16,44 +16,51 @@ import { normalizeTxMessages } from '../../cli/utils/normalizeMsg.js';
  * content blocks directly.
  */
 
+// Import lightweight utilities directly (skipping the barrel `./index.js` so
+// `searchKnowledgeBase.ts` and `diagnoseError.ts` — which statically import
+// the ~363 KB docs/error-patterns corpora for bundler traceability — are
+// loaded only via static-literal dynamic `import(...)` when invoked).
+import { lookupTokenInfoTool, handleLookupTokenInfo } from './utilities/lookupTokenInfo.js';
+import { validateTransactionTool, handleValidateTransaction } from './utilities/validateTransaction.js';
+import { getCurrentTimestampTool, handleGetCurrentTimestamp } from './utilities/getCurrentTimestamp.js';
+import { flagReviewItemTool, handleFlagReviewItem } from './utilities/flagReviewItem.js';
+import { convertAddressTool, handleConvertAddress } from './utilities/convertAddress.js';
+import { validateAddressTool, handleValidateAddress } from './utilities/validateAddress.js';
+import { fetchDocsTool, handleFetchDocs } from './utilities/fetchDocs.js';
+import { generateUniqueIdTool, handleGenerateUniqueId } from './utilities/generateUniqueId.js';
+
 import {
-  // Utilities
-  lookupTokenInfoTool, handleLookupTokenInfo,
-  validateTransactionTool, handleValidateTransaction,
-  getCurrentTimestampTool, handleGetCurrentTimestamp,
-  flagReviewItemTool, handleFlagReviewItem,
   // Components
   generateBackingAddressTool, handleGenerateBackingAddress,
   generateApprovalTool, handleGenerateApproval,
   generatePermissionsTool, handleGeneratePermissions,
   generateAliasPathTool, handleGenerateAliasPath,
-  // Address utilities
-  convertAddressTool, handleConvertAddress,
-  validateAddressTool, handleValidateAddress,
-  // Documentation
-  fetchDocsTool, handleFetchDocs,
-  // Query tools
+  generateWrapperAddressTool, handleGenerateWrapperAddress
+} from './components/index.js';
+
+import {
+  // Query tools & Collection analysis
   queryCollectionTool, handleQueryCollection,
   queryBalanceTool, handleQueryBalance,
   simulateTransactionTool, handleSimulateTransaction,
   verifyOwnershipTool, handleVerifyOwnership,
   searchTool, handleSearch,
   searchPluginsTool, handleSearchPlugins,
-  // Knowledge base
-  searchKnowledgeBaseTool, handleSearchKnowledgeBase,
-  diagnoseErrorTool, handleDiagnoseError,
-  // Collection analysis
   analyzeCollectionTool, handleAnalyzeCollection,
   buildTransferTool, handleBuildTransfer,
-  // Dynamic store
   buildDynamicStoreTool, handleBuildDynamicStore,
   queryDynamicStoreTool, handleQueryDynamicStore,
-  // Explain
+  listPresetsTool, handleListPresets
+} from './queries/index.js';
+
+import {
+  // Explain, unified review, claim builder
   explainCollectionTool, handleExplainCollection,
-  // Unified review
   reviewCollectionTool, handleReviewCollection,
-  // Claim builder
-  buildClaimTool, handleBuildClaim,
+  buildClaimTool, handleBuildClaim
+} from './builders/index.js';
+
+import {
   // Session-based per-field tools (v2)
   setStandardsTool, handleSetStandards,
   setValidTokenIdsTool, handleSetValidTokenIds,
@@ -68,7 +75,6 @@ import {
   addApprovalTool, handleAddApproval,
   addPresetApprovalTool, handleAddPresetApproval,
   removeApprovalTool, handleRemoveApproval,
-  listPresetsTool, handleListPresets,
   setApprovalMetadataTool, handleSetApprovalMetadata,
   addAliasPathTool, handleAddAliasPath,
   removeAliasPathTool, handleRemoveAliasPath,
@@ -79,10 +85,8 @@ import {
   getTransactionTool, handleGetTransaction,
   getReviewUrlTool, handleGetReviewUrl,
   resetSessionTool, handleResetSession,
-  setIsArchivedTool, handleSetIsArchived,
-  generateUniqueIdTool, handleGenerateUniqueId,
-  generateWrapperAddressTool, handleGenerateWrapperAddress
-} from './index.js';
+  setIsArchivedTool, handleSetIsArchived
+} from './session/index.js';
 
 import { SKILL_IDS } from '../resources/skillIds.js';
 import { buildPaymentRequestV2Tool, handleBuildPaymentRequestV2 } from './builders/buildPaymentRequestV2.js';
@@ -119,6 +123,7 @@ export {
   resourceRegistry,
   listResources,
   readResource,
+  readResourceAsync,
   type ResourceInfo,
   type ResourceEntry,
   type ReadResourceResult
@@ -196,6 +201,45 @@ const getSkillInstructionsTool: ToolSchema = {
       }
     },
     required: ['skillId']
+  }
+};
+
+const searchKnowledgeBaseToolSchema: ToolSchema = {
+  name: 'search_knowledge_base',
+  description: 'Search across all BitBadges knowledge — embedded docs, learnings, recipes, error patterns, and critical rules. Returns ranked, relevant snippets. Use this before asking questions or when debugging.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: {
+        type: 'string',
+        description: 'Search query — keywords, error messages, or concepts'
+      },
+      category: {
+        type: 'string',
+        enum: ['all', 'docs', 'learnings', 'recipes', 'errors', 'rules'],
+        description: 'Optional category filter (default: all)'
+      }
+    },
+    required: ['query']
+  }
+};
+
+const diagnoseErrorToolSchema: ToolSchema = {
+  name: 'diagnose_error',
+  description: 'Diagnose BitBadges transaction errors and get suggested fixes. Pass the error message and optionally the context of what you were doing.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      error: {
+        type: 'string',
+        description: 'The error message or description'
+      },
+      context: {
+        type: 'string',
+        description: 'Optional context — what you were trying to do, transaction JSON snippet, etc.'
+      }
+    },
+    required: ['error']
   }
 };
 
@@ -328,9 +372,17 @@ const postStandardToolEntries: Record<string, ToolEntry> = {
   // Documentation
   fetch_docs: entry(fetchDocsTool, async (args: any) => await handleFetchDocs(args)),
 
-  // Knowledge base
-  search_knowledge_base: entry(searchKnowledgeBaseTool, handleSearchKnowledgeBase),
-  diagnose_error: entry(diagnoseErrorTool, handleDiagnoseError, undefined, () => false),
+  // Knowledge base (bundler-safe static-literal lazy imports)
+  search_knowledge_base: entry(
+    searchKnowledgeBaseToolSchema,
+    async (args: any) => (await import('./utilities/searchKnowledgeBase.js')).handleSearchKnowledgeBase(args)
+  ),
+  diagnose_error: entry(
+    diagnoseErrorToolSchema,
+    async (args: any) => (await import('./utilities/diagnoseError.js')).handleDiagnoseError(args),
+    undefined,
+    () => false
+  ),
 
   // Query tools (require API key)
   query_collection: entry(queryCollectionTool, async (args: any) => await handleQueryCollection(args)),
