@@ -172,67 +172,91 @@ describe('consolidated typia API & model payload validators', () => {
         let apiValidatorsLoaded = false;
         let modelValidatorsLoaded = false;
 
-        await new Promise<void>((resolve, reject) => {
-          jest.isolateModules(() => {
-            jest.doMock('./apiPayloadValidators.js', () => {
-              apiValidatorsLoaded = true;
-              return jest.requireActual('./apiPayloadValidators.js');
-            });
-            jest.doMock('./modelPayloadValidators.js', () => {
-              modelValidatorsLoaded = true;
-              return jest.requireActual('./modelPayloadValidators.js');
-            });
-
-            // Importing root barrel + API + model modules must NOT load either validator chunk.
-            const root = require('../index.js');
-            const { BitBadgesAPI: IsolatedApi } = require('./BitBadgesApi.js');
-            const { BitBadgesCollection: IsolatedCollection } = require('./BitBadgesCollection.js');
-            const { BitBadgesUserInfo: IsolatedUserInfo } = require('./BitBadgesUserInfo.js');
-
-            expect(typeof root.BitBadgesAPI).toBe('function');
-            expect(typeof IsolatedCollection).toBe('function');
-            expect(typeof IsolatedUserInfo).toBe('function');
-            expect(apiValidatorsLoaded).toBe(false);
-            expect(modelValidatorsLoaded).toBe(false);
-
-            const api = new IsolatedApi({ apiUrl: 'http://localhost:3001' });
-            (api as any).axios.get = jest.fn();
-            (api as any).axios.post = jest.fn();
-
-            // Instantiating BitBadgesAPI also must NOT load either validator chunk.
-            expect(apiValidatorsLoaded).toBe(false);
-            expect(modelValidatorsLoaded).toBe(false);
-
-            // Invoking a model method loads ONLY modelPayloadValidators, not apiPayloadValidators.
-            IsolatedUserInfo.GetAccount(api, { address: 123 } as any)
-              .then(
-                () => {
-                  throw new Error('Expected invalid account payload to reject');
-                },
-                (err: Error) => {
-                  expect(err.message).toContain('Invalid payload:');
-                  expect(modelValidatorsLoaded).toBe(true);
-                  expect(apiValidatorsLoaded).toBe(false);
-                  // Now invoking a BitBadgesAPI method lazily loads apiPayloadValidators.
-                  return api.getStatus('bad' as any);
-                }
-              )
-              .then(
-                () => {
-                  throw new Error('Expected invalid status payload to reject');
-                },
-                (err: Error) => {
-                  expect(err.message).toContain('Invalid payload:');
-                  expect(apiValidatorsLoaded).toBe(true);
-                  resolve();
-                }
-              )
-              .catch(reject);
+        await jest.isolateModulesAsync(async () => {
+          jest.doMock('./apiPayloadValidators.js', () => {
+            apiValidatorsLoaded = true;
+            return jest.requireActual('./apiPayloadValidators.js');
           });
+          jest.doMock('./modelPayloadValidators.js', () => {
+            modelValidatorsLoaded = true;
+            return jest.requireActual('./modelPayloadValidators.js');
+          });
+
+          // Importing root barrel + API + model modules must NOT load either validator chunk.
+          const root = require('../index.js');
+          const { BitBadgesAPI: IsolatedApi } = require('./BitBadgesApi.js');
+          const { BitBadgesCollection: IsolatedCollection } = require('./BitBadgesCollection.js');
+          const { BitBadgesUserInfo: IsolatedUserInfo } = require('./BitBadgesUserInfo.js');
+
+          expect(typeof root.BitBadgesAPI).toBe('function');
+          expect(typeof IsolatedCollection).toBe('function');
+          expect(typeof IsolatedUserInfo).toBe('function');
+          expect(apiValidatorsLoaded).toBe(false);
+          expect(modelValidatorsLoaded).toBe(false);
+
+          const api = new IsolatedApi({ apiUrl: 'http://localhost:3001' });
+          (api as any).axios.get = jest.fn();
+          (api as any).axios.post = jest.fn();
+
+          // Instantiating BitBadgesAPI also must NOT load either validator chunk.
+          expect(apiValidatorsLoaded).toBe(false);
+          expect(modelValidatorsLoaded).toBe(false);
+
+          // Invoking a model method loads ONLY modelPayloadValidators, not apiPayloadValidators.
+          await expect(IsolatedUserInfo.GetAccount(api, { address: 123 } as any)).rejects.toThrow('Invalid payload:');
+          expect(modelValidatorsLoaded).toBe(true);
+          expect(apiValidatorsLoaded).toBe(false);
+
+          // Now invoking a BitBadgesAPI method lazily loads apiPayloadValidators.
+          await expect(api.getStatus('bad' as any)).rejects.toThrow('Invalid payload:');
+          expect(apiValidatorsLoaded).toBe(true);
         });
       } finally {
         consoleErrorSpy.mockRestore();
       }
     }, 60_000);
+
+    it('recovers from transient dynamic-import failures on subsequent calls for both validator loaders', async () => {
+      await jest.isolateModulesAsync(async () => {
+        let apiAttempts = 0;
+        let modelAttempts = 0;
+        const apiAssertSpy = jest.fn();
+        const modelAssertSpy = jest.fn();
+
+        jest.doMock('./apiPayloadValidators.js', () => {
+          apiAttempts += 1;
+          if (apiAttempts === 1) {
+            throw new Error('transient api chunk failure');
+          }
+          return {
+            assertValidApiPayload: apiAssertSpy,
+            assertString: jest.fn((v: string) => v)
+          };
+        });
+
+        jest.doMock('./modelPayloadValidators.js', () => {
+          modelAttempts += 1;
+          if (modelAttempts === 1) {
+            throw new Error('transient model chunk failure');
+          }
+          return {
+            assertValidModelPayload: modelAssertSpy
+          };
+        });
+
+        const { assertValidApiPayload: lazyAssertApi } = require('./validateApiPayload.js');
+        const { assertValidModelPayload: lazyAssertModel } = require('./validateModelPayload.js');
+
+        await expect(lazyAssertApi('iGetStatusPayload', {})).rejects.toThrow('transient api chunk failure');
+        await lazyAssertApi('iGetStatusPayload', {});
+        expect(apiAttempts).toBe(2);
+        expect(apiAssertSpy).toHaveBeenCalledWith('iGetStatusPayload', {});
+
+        await expect(lazyAssertModel('iGetAccountPayload', {})).rejects.toThrow('transient model chunk failure');
+        await lazyAssertModel('iGetAccountPayload', {});
+        expect(modelAttempts).toBe(2);
+        expect(modelAssertSpy).toHaveBeenCalledWith('iGetAccountPayload', {});
+      });
+    });
   });
 });
