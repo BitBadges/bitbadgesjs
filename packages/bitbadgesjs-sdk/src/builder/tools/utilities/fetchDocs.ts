@@ -14,7 +14,6 @@
  * unchanged.
  */
 import { z } from 'zod';
-import { getTaskBundle } from '../../resources/taskBundles.js';
 
 export const fetchDocsSchema = z.object({
   topic: z
@@ -111,7 +110,10 @@ export function __resetFetchDocsCache(): void {
 export async function handleFetchDocs(input: FetchDocsInput): Promise<FetchDocsResult> {
   const { topic } = input;
   try {
-    if (topic.startsWith('task:')) return { success: true, topic, content: JSON.stringify(getTaskBundle(topic.slice(5))), url: 'bitbadges://skills/all' };
+    if (topic.startsWith('task:')) {
+      const { getTaskBundle } = await import('../../resources/taskBundles.js');
+      return { success: true, topic, content: JSON.stringify(getTaskBundle(topic.slice(5))), url: 'bitbadges://skills/all' };
+    }
     const text = await loadLlmsFull();
     const sections = text.split(/(?=^#{1,3}\s)/m);
     const terms = topic

@@ -10,7 +10,7 @@
  * alias as a thin delegate — invoking it forwards every arg to the
  * canonical `bb build <subtype>` command.
  *
- * Usage: `parent.addCommand(makeBuildAlias('auction', buildCommand))`.
+ * Usage: `parent.addCommand(makeBuildAlias('auction', buildCommandOrLoader))`.
  *
  * Caveats:
  * - `--help` flow is forwarded manually (Commander would otherwise
@@ -21,7 +21,10 @@
 
 import { Command } from 'commander';
 
-export function makeBuildAlias(buildSubtype: string, buildCommand: Command): Command {
+export function makeBuildAlias(
+  buildSubtype: string,
+  buildCommandOrLoader: Command | (() => Promise<Command>)
+): Command {
   const alias = new Command('build')
     .description(
       `Alias for \`bb build ${buildSubtype}\` — same flags, same output. Provided so muscle memory from in-app builders and v1 surveys keeps working.`
@@ -30,6 +33,8 @@ export function makeBuildAlias(buildSubtype: string, buildCommand: Command): Com
     .allowExcessArguments(true)
     .helpOption(false)
     .action(async (_opts, cmd) => {
+      const buildCommand =
+        typeof buildCommandOrLoader === 'function' ? await buildCommandOrLoader() : buildCommandOrLoader;
       const sub = buildCommand.commands.find((c) => c.name() === buildSubtype);
       if (!sub) {
         process.stderr.write(`Internal error: \`bb build ${buildSubtype}\` subcommand not registered.\n`);

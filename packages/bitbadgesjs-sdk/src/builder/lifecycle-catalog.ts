@@ -1,5 +1,19 @@
-import fixtures from './lifecycle-fixtures.json';
+import type LifecycleFixturesFile from './lifecycle-fixtures.json';
 import { describeStandards } from './standards.js';
+import { readSiblingJsonSync } from './utils/lazyRequire.js';
+
+let cachedFixtures: typeof LifecycleFixturesFile | undefined;
+
+function loadLifecycleFixtures(): typeof LifecycleFixturesFile {
+  if (!cachedFixtures) {
+    cachedFixtures = readSiblingJsonSync<typeof LifecycleFixturesFile>(
+      'builder/lifecycle-catalog',
+      'lifecycle-fixtures.json',
+      typeof __dirname === 'string' ? __dirname : undefined
+    );
+  }
+  return cachedFixtures;
+}
 
 export const lifecycleExcluded = [
   'signatures',
@@ -40,6 +54,7 @@ const references: Record<string, { templates: string[]; limits: string }> = {
 };
 
 export function getLifecycleCapabilities() {
+  const fixtures = loadLifecycleFixtures();
   return {
     version: 1,
     maturity: 'experimental',
@@ -64,6 +79,7 @@ export function getLifecycleCapabilities() {
 }
 
 export function getLifecycleTemplate(id: string) {
+  const fixtures = loadLifecycleFixtures();
   if (!Object.hasOwn(fixtures.fixtures, id)) throw new Error(`Unknown lifecycle template: ${id}. Read get_lifecycle_capabilities.`);
   const fixture = fixtures.fixtures[id as keyof typeof fixtures.fixtures];
   return {
@@ -77,6 +93,7 @@ export function getLifecycleTemplate(id: string) {
 }
 
 export function lifecycleProvenance(scenario: unknown) {
+  const fixtures = loadLifecycleFixtures();
   const canonical = (value: unknown) =>
     JSON.stringify(value, (_, item) =>
       item && typeof item === 'object' && !Array.isArray(item)

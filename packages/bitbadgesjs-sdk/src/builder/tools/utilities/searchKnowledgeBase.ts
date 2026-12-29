@@ -4,14 +4,7 @@
  */
 
 import { z } from 'zod';
-import { getConceptsDocsContent } from '../../resources/conceptsDocs.js';
-import { getExamplesDocsContent } from '../../resources/examplesDocs.js';
-import { getMasterPromptContent } from '../../resources/masterPrompt.js';
-import { getRecipesContent, RECIPES } from '../../resources/recipes.js';
-import { getLearningsContent } from '../../resources/learnings.js';
-import { getErrorPatternsContent } from '../../resources/errorPatterns.js';
-import { getFrontendDocsContent } from '../../resources/frontendDocs.js';
-import { getWorkflowsContent } from '../../resources/workflows.js';
+import { loadSyncModule } from '../../utils/lazyRequire.js';
 
 export const searchKnowledgeBaseSchema = z.object({
   query: z.string().describe('Search query — keywords, error messages, or concepts'),
@@ -140,34 +133,45 @@ function scoreRelevance(section: KnowledgeSection, queryTerms: string[]): number
   return keywordScore + bonus;
 }
 
+let cachedKnowledgeIndex: KnowledgeSection[] | null = null;
+
+function loadDocModule(specifier: string): any {
+  const cjsReq = typeof module !== 'undefined' && typeof module.require === 'function' ? module.require.bind(module) : undefined;
+  const dirHint = typeof __dirname === 'string' ? __dirname : undefined;
+  return loadSyncModule('builder/tools/utilities/searchKnowledgeBase', specifier, cjsReq, dirHint);
+}
+
 /**
- * Build the full knowledge index
+ * Build (and cache) the full knowledge index lazily on first search call.
  */
 function buildKnowledgeIndex(): KnowledgeSection[] {
+  if (cachedKnowledgeIndex) return cachedKnowledgeIndex;
+
   const sections: KnowledgeSection[] = [];
 
   // Docs
-  sections.push(...splitBySections(getConceptsDocsContent(), 'docs/concepts', 'docs'));
-  sections.push(...splitBySections(getExamplesDocsContent(), 'docs/examples', 'docs'));
+  sections.push(...splitBySections(loadDocModule('../../resources/conceptsDocs.js').getConceptsDocsContent(), 'docs/concepts', 'docs'));
+  sections.push(...splitBySections(loadDocModule('../../resources/examplesDocs.js').getExamplesDocsContent(), 'docs/examples', 'docs'));
 
   // Rules
-  sections.push(...splitBySections(getMasterPromptContent(), 'rules/critical', 'rules'));
+  sections.push(...splitBySections(loadDocModule('../../resources/masterPrompt.js').getMasterPromptContent(), 'rules/critical', 'rules'));
 
   // Recipes
-  sections.push(...splitBySections(getRecipesContent(), 'recipes', 'recipes'));
+  sections.push(...splitBySections(loadDocModule('../../resources/recipes.js').getRecipesContent(), 'recipes', 'recipes'));
 
   // Learnings
-  sections.push(...splitBySections(getLearningsContent(), 'learnings', 'learnings'));
+  sections.push(...splitBySections(loadDocModule('../../resources/learnings.js').getLearningsContent(), 'learnings', 'learnings'));
 
   // Error patterns
-  sections.push(...splitBySections(getErrorPatternsContent(), 'errors', 'errors'));
+  sections.push(...splitBySections(loadDocModule('../../resources/errorPatterns.js').getErrorPatternsContent(), 'errors', 'errors'));
 
   // Frontend
-  sections.push(...splitBySections(getFrontendDocsContent(), 'docs/frontend', 'docs'));
+  sections.push(...splitBySections(loadDocModule('../../resources/frontendDocs.js').getFrontendDocsContent(), 'docs/frontend', 'docs'));
 
   // Workflows
-  sections.push(...splitBySections(getWorkflowsContent(), 'workflows', 'docs'));
+  sections.push(...splitBySections(loadDocModule('../../resources/workflows.js').getWorkflowsContent(), 'workflows', 'docs'));
 
+  cachedKnowledgeIndex = sections;
   return sections;
 }
 

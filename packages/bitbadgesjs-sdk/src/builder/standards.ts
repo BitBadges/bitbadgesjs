@@ -1,5 +1,5 @@
 import { listStandardBuilders } from '../core/builders/input-schemas.js';
-import { PAYMENT_REQUEST_EXAMPLES } from '../cli/utils/payment-request-examples.js';
+import { PAYMENT_REQUEST_EXAMPLES } from '../cli/utils/payment-request-example-list.js';
 
 export type StandardOperation = {
   id: string;

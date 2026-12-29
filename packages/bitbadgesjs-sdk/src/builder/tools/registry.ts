@@ -84,17 +84,17 @@ import {
   generateWrapperAddressTool, handleGenerateWrapperAddress
 } from './index.js';
 
-import { getSkillInstructions, getAllSkillInstructions } from '../resources/index.js';
+import { SKILL_IDS } from '../resources/skillIds.js';
 import { buildPaymentRequestV2Tool, handleBuildPaymentRequestV2 } from './builders/buildPaymentRequestV2.js';
 import { createHash } from 'node:crypto';
 import { standardBuilderTools } from './builders/buildStandard.js';
-import { createStandardActionTools, executeInstalledCli } from './standardActions.js';
-import { getSigningRequestStatus, listSigningRequests } from '../../cli/utils/signing-requests.js';
+import {
+  createStandardActionTools,
+  executeInstalledCli,
+  STANDARD_ACTION_TOOL_NAMES,
+  STANDARD_ACTION_TOOL_NAME_SET
+} from './standardActions.js';
 import { z } from 'zod';
-import { runLifecycle, getLifecycleSchema, lifecycleDiagnostics } from '../lifecycle.js';
-import { getLifecycleCapabilities, getLifecycleTemplate } from '../lifecycle-catalog.js';
-import { verifyLifecycleIntent } from '../lifecycleIntent.js';
-import { requestBrowserReview } from '../../cli/utils/browser-review.js';
 import { artifactIdentity, canonicalJson, parseIntent, verifyIntent, repairArtifact } from '../../core/intent.js';
 import { getSessionBinding } from '../session/artifactBinding.js';
 import { getTransaction, ensureStringNumbers } from '../session/sessionState.js';
@@ -106,11 +106,6 @@ import {
   diffCompileSpec,
   analyzeSimulationDiff
 } from '../spec/index.js';
-import {
-  generateCodeModeDts,
-  searchCodeModeApi,
-  runBitBadgesScript
-} from '../codemode/index.js';
 
 // Re-export session persistence helpers so external consumers (e.g.
 // bitbadges-cli) can snapshot / restore session state across process
@@ -186,9 +181,7 @@ function entry(
 // curated ones (auto-mint, prediction-market, bounty, crowdfund, auction,
 // product-catalog). Computing the list here means every future skill addition
 // appears in the tool description automatically — no manual sync required.
-const availableSkillIds = getAllSkillInstructions()
-  .map((s) => s.id)
-  .sort();
+const availableSkillIds = [...SKILL_IDS];
 const skillIdList = availableSkillIds.join(', ');
 
 const getSkillInstructionsTool: ToolSchema = {
@@ -206,22 +199,19 @@ const getSkillInstructionsTool: ToolSchema = {
   }
 };
 
-/**
- * The tool registry. Keys are builder tool names.
- */
-export const toolRegistry: Record<string, ToolEntry> = {
-  request_browser_review: entry({ name: 'request_browser_review', description: 'Create a pending general transaction request using the existing browser signing bridge. Returns request ID, URL, expiry and recovery instructions immediately. Human wallet signing is separate. Collection preview links alone are not transaction requests.', inputSchema: { type: 'object', properties: { artifact: { type: 'object', description: 'Explicit {messages:[{typeUrl,value}]} transaction.' }, expectedAddress: { type: 'string' }, network: { type: 'string', enum: ['mainnet', 'testnet', 'local'] }, signOnly: { type: 'boolean' }, timeoutSeconds: { type: 'integer', minimum: 60, maximum: 1800 }, review: { type: 'object', description: 'Optional version1 intent/evidence sidecar bound to artifact and signer/network.' } }, required: ['artifact', 'expectedAddress', 'network'] } }, requestBrowserReview, undefined, undefined, false),
-  verify_lifecycle_intent: entry({ name: 'verify_lifecycle_intent', description: 'Experimental: execute a scenario bound to the exact artifact and retain per-requirement static findings beside observed lifecycle evidence. Supplied assertions cannot prove complete intent coverage; unmatched requirements remain unverified. Read lifecycle_schema first.', inputSchema: { type: 'object', properties: { artifact: { type: 'object' }, intent: { type: 'object' }, scenario: { type: 'object' }, requiredCoverage: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['artifact', 'intent', 'scenario'] } }, args => verifyLifecycleIntent(args), undefined, undefined, false),
+const preStandardToolEntries: Record<string, ToolEntry> = {
+  request_browser_review: entry({ name: 'request_browser_review', description: 'Create a pending general transaction request using the existing browser signing bridge. Returns request ID, URL, expiry and recovery instructions immediately. Human wallet signing is separate. Collection preview links alone are not transaction requests.', inputSchema: { type: 'object', properties: { artifact: { type: 'object', description: 'Explicit {messages:[{typeUrl,value}]} transaction.' }, expectedAddress: { type: 'string' }, network: { type: 'string', enum: ['mainnet', 'testnet', 'local'] }, signOnly: { type: 'boolean' }, timeoutSeconds: { type: 'integer', minimum: 60, maximum: 1800 }, review: { type: 'object', description: 'Optional version1 intent/evidence sidecar bound to artifact and signer/network.' } }, required: ['artifact', 'expectedAddress', 'network'] } }, async (args) => (await import('../../cli/utils/browser-review.js')).requestBrowserReview(args), undefined, undefined, false),
+  verify_lifecycle_intent: entry({ name: 'verify_lifecycle_intent', description: 'Experimental: execute a scenario bound to the exact artifact and retain per-requirement static findings beside observed lifecycle evidence. Supplied assertions cannot prove complete intent coverage; unmatched requirements remain unverified. Read lifecycle_schema first.', inputSchema: { type: 'object', properties: { artifact: { type: 'object' }, intent: { type: 'object' }, scenario: { type: 'object' }, requiredCoverage: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['artifact', 'intent', 'scenario'] } }, async (args) => (await import('../lifecycleIntent.js')).verifyLifecycleIntent(args), undefined, undefined, false),
   get_lifecycle_capabilities: entry(
     { name: 'get_lifecycle_capabilities', description: 'Discover experimental local lifecycle reference coverage for every installed standard, exclusions, and use/avoid guidance. Offline; no runner required. Not product certification.', inputSchema: { type: 'object', properties: {} } },
-    (args) => { z.object({}).strict().parse(args); return getLifecycleCapabilities(); },
+    async (args) => { z.object({}).strict().parse(args); return (await import('../lifecycle-catalog.js')).getLifecycleCapabilities(); },
     undefined,
     undefined,
     false
   ),
   get_lifecycle_template: entry(
     { name: 'get_lifecycle_template', description: 'Read a revision-pinned synthetic lifecycle reference and runnable input. Discover IDs with get_lifecycle_capabilities. Modified scenarios are caller-authored; references do not certify products.', inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
-    (args) => getLifecycleTemplate(z.object({ id: z.string() }).strict().parse(args).id),
+    async (args) => (await import('../lifecycle-catalog.js')).getLifecycleTemplate(z.object({ id: z.string() }).strict().parse(args).id),
     undefined,
     undefined,
     false
@@ -232,14 +222,14 @@ export const toolRegistry: Record<string, ToolEntry> = {
       description: 'Experimental: execute supplied assertions in isolated local module state. Not product certification. Never signs or broadcasts. Required external coverage remains unverified. Read get_lifecycle_capabilities and lifecycle_schema first.',
       inputSchema: { type: 'object', properties: { scenario: { type: 'object' }, requiredCoverage: { type: 'array', items: { type: 'string' }, maxItems: 30 } }, required: ['scenario'] }
     },
-    (args) => runLifecycle(z.object({ scenario: z.record(z.string(), z.unknown()), requiredCoverage: z.array(z.string().max(100)).max(30).optional() }).strict().parse(args)),
+    async (args) => (await import('../lifecycle.js')).runLifecycle(z.object({ scenario: z.record(z.string(), z.unknown()), requiredCoverage: z.array(z.string().max(100)).max(30).optional() }).strict().parse(args)),
     undefined,
     undefined,
     false
   ),
   lifecycle_schema: entry(
     { name: 'lifecycle_schema', description: 'Read the installed local runner scenario schema, including assertions and time controls. Offline; requires the optional runner executable.', inputSchema: { type: 'object', properties: {} } },
-    (args) => { z.object({}).strict().parse(args); return getLifecycleSchema(); },
+    async (args) => { z.object({}).strict().parse(args); return (await import('../lifecycle.js')).getLifecycleSchema(); },
     undefined,
     undefined,
     false
@@ -248,6 +238,7 @@ export const toolRegistry: Record<string, ToolEntry> = {
     { name: 'environment_diagnostics', description: 'Inspect local lifecycle runner availability and configured service readiness without returning credentials or making network calls.', inputSchema: { type: 'object', properties: {} } },
     async (args) => {
       z.object({}).strict().parse(args);
+      const { lifecycleDiagnostics } = await import('../lifecycle.js');
       return {
         version: 1,
         catalogHash: getCapabilityCatalog().catalogHash,
@@ -267,17 +258,19 @@ export const toolRegistry: Record<string, ToolEntry> = {
     (args) => { const { intent } = z.object({ intent: z.unknown() }).strict().parse(args); const parsed = parseIntent(intent); return { intent: parsed, intentId: artifactIdentity(parsed), clarificationRequired: parsed.requirements.length === 0 || parsed.unresolvedDecisions.length > 0 || parsed.requirements.some(r => r.value === null || r.kind === 'unsupported') }; }),
   verify_repairs: entry({ name: 'verify_repairs', description: 'Check at most three candidate repairs against unchanged original intent. Preserve every attempted evidence revision. Unsupported requirements stop repair; never signs or submits.', inputSchema: { type: 'object', properties: { intent: { type: 'object' }, original: { type: 'object' }, candidates: { type: 'array', maxItems: 3, items: { type: 'object' } } }, required: ['intent', 'original', 'candidates'] } },
     (args) => repairArtifact(z.object({ intent: z.record(z.string(), z.unknown()), original: z.record(z.string(), z.unknown()), candidates: z.array(z.record(z.string(), z.unknown())).max(3) }).strict().parse(args))),
-  ...standardBuilderTools,
-  ...createStandardActionTools(executeInstalledCli, () => getCapabilityCatalog().catalogHash),
+  ...standardBuilderTools
+};
+
+const postStandardToolEntries: Record<string, ToolEntry> = {
   list_signing_requests: {
     remoteSafe: false,
     tool: { name: 'list_signing_requests', description: 'List saved local browser request IDs. Does not sign or submit.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } } as ToolSchema,
-    run: (args: unknown) => { z.object({}).strict().parse(args); return { requestIds: listSigningRequests() }; }
+    run: async (args: unknown) => { z.object({}).strict().parse(args); return { requestIds: (await import('../../cli/utils/signing-requests.js')).listSigningRequests() }; }
   },
   signing_request_status: {
     remoteSafe: false,
     tool: { name: 'signing_request_status', description: 'Inspect a saved browser request. With resume=true, returns the same URL only while its original listener is live. Never creates or submits another transaction; unknown outcomes require reconciliation.', inputSchema: { type: 'object', properties: { requestId: { type: 'string', pattern: '^[a-f0-9]{32}$' }, resume: { type: 'boolean' }, verify: { type: 'boolean', description: 'Verify configured chain execution and request message binding.' } }, required: ['requestId'], additionalProperties: false } } as ToolSchema,
-    run: (args: unknown) => { const input = z.object({ requestId: z.string().regex(/^[a-f0-9]{32}$/), resume: z.boolean().optional(), verify: z.boolean().optional() }).strict().parse(args); return getSigningRequestStatus(input.requestId, input.resume, input.verify); }
+    run: async (args: unknown) => { const input = z.object({ requestId: z.string().regex(/^[a-f0-9]{32}$/), resume: z.boolean().optional(), verify: z.boolean().optional() }).strict().parse(args); return (await import('../../cli/utils/signing-requests.js')).getSigningRequestStatus(input.requestId, input.resume, input.verify); }
   },
   get_standards: entry(
     {
@@ -301,7 +294,7 @@ export const toolRegistry: Record<string, ToolEntry> = {
       description: 'List installed canonical skill summaries. Equivalent to bb dev skills; read details with get_skill_instructions using skillId.',
       inputSchema: { type: 'object', additionalProperties: false, properties: {} }
     },
-    () => getAllSkillInstructions().map(({ instructions: _instructions, ...summary }) => summary)
+    async () => (await import('../resources/skillInstructions.js')).getAllSkillInstructions().map(({ instructions: _instructions, ...summary }) => summary)
   ),
   build_payment_request_v2: entry(buildPaymentRequestV2Tool, handleBuildPaymentRequestV2),
   // Utilities
@@ -317,7 +310,8 @@ export const toolRegistry: Record<string, ToolEntry> = {
   generate_alias_path: entry(generateAliasPathTool, handleGenerateAliasPath),
 
   // Skill instructions (inline)
-  get_skill_instructions: entry(getSkillInstructionsTool, (args: { skillId: string }) => {
+  get_skill_instructions: entry(getSkillInstructionsTool, async (args: { skillId: string }) => {
+    const { getSkillInstructions, getAllSkillInstructions } = await import('../resources/skillInstructions.js');
     const instruction = getSkillInstructions(args.skillId);
     if (instruction) return instruction;
     const allSkills = getAllSkillInstructions();
@@ -500,7 +494,7 @@ export const toolRegistry: Record<string, ToolEntry> = {
         properties: { filterSymbol: { type: 'string', description: 'Optional symbol or keyword filter.' } }
       }
     },
-    (args: any) => ({ dts: generateCodeModeDts(args?.filterSymbol) }),
+    async (args: any) => ({ dts: (await import('../codemode/index.js')).generateCodeModeDts(args?.filterSymbol) }),
     (result: any) => (typeof result?.dts === 'string' ? result.dts : JSON.stringify(result, null, 2)),
     undefined,
     true
@@ -518,11 +512,15 @@ export const toolRegistry: Record<string, ToolEntry> = {
         required: ['query']
       }
     },
-    (args: any) => {
+    async (args: any) => {
+      const { searchCodeModeApi } = await import('../codemode/index.js');
       const remoteOnly = args?.remoteOnly === true;
-      const extra = Object.values(toolRegistry)
-        .filter((e) => !remoteOnly || e.remoteSafe === true)
-        .map((e) => ({ name: e.tool.name, description: e.tool.description }));
+      const extra = Object.keys(toolRegistry)
+        .filter((name) => !remoteOnly || isToolRemoteSafe(name))
+        .map((name) => {
+          const e = toolRegistry[name];
+          return { name: e.tool.name, description: e.tool.description };
+        });
       return searchCodeModeApi(String(args?.query ?? ''), extra, args?.limit);
     },
     undefined,
@@ -544,8 +542,8 @@ export const toolRegistry: Record<string, ToolEntry> = {
         required: ['code']
       }
     },
-    (args: any) =>
-      runBitBadgesScript(args?.code, {
+    async (args: any) =>
+      (await import('../codemode/index.js')).runBitBadgesScript(args?.code, {
         timeoutMs: args?.timeoutMs,
         maxOutputBytes: args?.maxOutputBytes
       }),
@@ -555,12 +553,76 @@ export const toolRegistry: Record<string, ToolEntry> = {
   )
 };
 
+const baseToolRegistry: Record<string, ToolEntry> = {
+  ...preStandardToolEntries,
+  ...postStandardToolEntries
+};
+
+const lazyStandardActionTools = createStandardActionTools(executeInstalledCli, () => getCapabilityCatalog().catalogHash);
+
+const ORDERED_TOOL_NAMES: readonly string[] = [
+  ...Object.keys(preStandardToolEntries),
+  ...STANDARD_ACTION_TOOL_NAMES,
+  ...Object.keys(postStandardToolEntries)
+];
+
+/**
+ * The tool registry. Keys are builder tool names.
+ *
+ * The 76 `standard_*` CLI action tools are materialized lazily per surface so
+ * lean/remote consumers and `listTools('core')` never eagerly import all 14
+ * CLI commander command trees at module evaluation time.
+ */
+export const toolRegistry: Record<string, ToolEntry> = new Proxy(baseToolRegistry, {
+  get(target, prop, receiver) {
+    if (typeof prop === 'string' && STANDARD_ACTION_TOOL_NAME_SET.has(prop) && !Object.prototype.hasOwnProperty.call(target, prop)) {
+      return lazyStandardActionTools[prop];
+    }
+    return Reflect.get(target, prop, receiver);
+  },
+  has(target, prop) {
+    if (typeof prop === 'string' && STANDARD_ACTION_TOOL_NAME_SET.has(prop)) {
+      return true;
+    }
+    return Reflect.has(target, prop);
+  },
+  ownKeys(target) {
+    const extraKeys = Object.keys(target).filter(
+      (k) => !Object.prototype.hasOwnProperty.call(preStandardToolEntries, k) && !Object.prototype.hasOwnProperty.call(postStandardToolEntries, k) && !STANDARD_ACTION_TOOL_NAME_SET.has(k)
+    );
+    return [...ORDERED_TOOL_NAMES, ...extraKeys];
+  },
+  getOwnPropertyDescriptor(target, prop) {
+    if (typeof prop === 'string' && STANDARD_ACTION_TOOL_NAME_SET.has(prop) && !Object.prototype.hasOwnProperty.call(target, prop)) {
+      return {
+        get: () => lazyStandardActionTools[prop],
+        set: (val: ToolEntry) => {
+          target[prop] = val;
+        },
+        enumerable: true,
+        configurable: true
+      };
+    }
+    return Reflect.getOwnPropertyDescriptor(target, prop);
+  },
+  set(target, prop, value) {
+    if (typeof prop === 'string') {
+      target[prop] = value;
+      return true;
+    }
+    return Reflect.set(target, prop, value);
+  }
+});
+
 /**
  * Single-source-of-truth check deciding whether a registered tool is safe to expose
  * in hosted/remote HTTP MCP or AI SDK sessions (`entry.remoteSafe === true`).
  */
 export function isToolRemoteSafe(toolName: string): boolean {
-  const item = Object.prototype.hasOwnProperty.call(toolRegistry, toolName) ? toolRegistry[toolName] : undefined;
+  if (STANDARD_ACTION_TOOL_NAME_SET.has(toolName)) {
+    return false;
+  }
+  const item = Object.prototype.hasOwnProperty.call(baseToolRegistry, toolName) ? baseToolRegistry[toolName] : undefined;
   return item?.remoteSafe === true;
 }
 
@@ -754,11 +816,18 @@ export function parseToolsetsEnv(raw: string | readonly string[] | undefined): S
  * toolset categories (or by the `BITBADGES_MCP_TOOLSETS` env var when
  * `toolsets` is omitted).
  */
-export function listTools(toolsets?: string | readonly string[]): ToolSchema[] {
+export function listTools(
+  toolsets?: string | readonly string[],
+  options?: { remoteOnly?: boolean }
+): ToolSchema[] {
   const active = parseToolsetsEnv(toolsets !== undefined ? toolsets : process.env.BITBADGES_MCP_TOOLSETS);
-  const all = Object.values(toolRegistry).map((e) => e.tool);
-  if (!active) return all;
-  return all.filter((tool) => getToolToolsets(tool.name).some((t) => active.has(t)));
+  const remoteOnly = options?.remoteOnly === true;
+  const names = Object.keys(toolRegistry).filter((name) => {
+    if (remoteOnly && !isToolRemoteSafe(name)) return false;
+    if (!active) return true;
+    return getToolToolsets(name).some((t) => active.has(t));
+  });
+  return names.map((name) => toolRegistry[name].tool);
 }
 
 export interface CallToolResult {

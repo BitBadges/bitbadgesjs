@@ -30,9 +30,7 @@ import { listResources, readResource } from './resources/registry.js';
  * Derived directly from `toolRegistry` (`entry.remoteSafe !== true`) as a single source of truth.
  */
 export const LOCAL_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set<string>(
-  Object.entries(toolRegistry)
-    .filter(([, entry]) => entry.remoteSafe !== true)
-    .map(([name]) => name)
+  Object.keys(toolRegistry).filter((name) => !isToolRemoteSafe(name))
 );
 
 export function inferToolAnnotations(toolName: string): {
@@ -167,9 +165,7 @@ export function getServerInstructions(
   toolsets?: string | readonly string[]
 ): string {
   const activeTools = new Set<string>(
-    listTools(toolsets)
-      .filter((t) => mode === 'local' || isToolRemoteSafe(t.name))
-      .map((t) => t.name)
+    listTools(toolsets, { remoteOnly: mode === 'remote' }).map((t) => t.name)
   );
   const has = (name: string): boolean => activeTools.has(name);
 
@@ -324,12 +320,10 @@ export function createServer(options: CreateServerOptions = {}): Server {
 
   // ListTools — dump registered tools in registry order (honoring BITBADGES_MCP_TOOLSETS + remoteSafe + MCP annotations).
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const tools = listTools(options.toolsets)
-      .filter((t) => mode === 'local' || isToolRemoteSafe(t.name))
-      .map((t) => ({
-        ...t,
-        annotations: inferToolAnnotations(t.name)
-      }));
+    const tools = listTools(options.toolsets, { remoteOnly: mode === 'remote' }).map((t) => ({
+      ...t,
+      annotations: inferToolAnnotations(t.name)
+    }));
     return { tools };
   });
 

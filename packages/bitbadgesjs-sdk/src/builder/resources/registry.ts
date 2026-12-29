@@ -6,33 +6,12 @@
  * (bitbadges-cli, bitbadgeschaind) see the same surface.
  *
  * A resource is a static-ish document addressed by URI. Unlike tools, reads
- * are idempotent and take no args — each entry just holds the metadata block
- * and a `read()` function that returns the body as a string.
+ * are idempotent and take no args — each entry holds lightweight metadata
+ * inline and lazily loads its ~363 KB markdown/JSON corpus only when `.read()`
+ * is actually invoked.
  */
 
-import {
-  tokenRegistryResourceInfo,
-  getTokenRegistryContent,
-  masterPromptResourceInfo,
-  getMasterPromptContent,
-  formatSkillInstructionsForDisplay,
-  conceptsDocsResourceInfo,
-  getConceptsDocsContent,
-  examplesDocsResourceInfo,
-  getExamplesDocsContent,
-  recipesResourceInfo,
-  getRecipesContent,
-  learningsResourceInfo,
-  getLearningsContent,
-  errorPatternsResourceInfo,
-  getErrorPatternsContent,
-  frontendDocsResourceInfo,
-  getFrontendDocsContent,
-  workflowsResourceInfo,
-  getWorkflowsContent,
-  tokenSchemaResourceInfo,
-  getTokenSchemaContent
-} from './index.js';
+import { loadSyncModule } from '../utils/lazyRequire.js';
 
 export interface ResourceInfo {
   uri: string;
@@ -46,61 +25,126 @@ export interface ResourceEntry {
   read: () => string;
 }
 
-// Inline ResourceInfo for the skills resource — it was defined ad-hoc inside
-// server.ts before. Keeping the same metadata the stdio server used to expose.
-const skillsAllInfo: ResourceInfo = {
-  uri: 'bitbadges://skills/all',
-  name: 'Skill Instructions',
-  description: 'Instructions for all builder skills',
-  mimeType: 'text/markdown'
-};
+const moduleCache = new Map<string, any>();
 
-export const resourceRegistry: Record<string, ResourceEntry> = {
-  [tokenRegistryResourceInfo.uri]: {
-    info: tokenRegistryResourceInfo,
-    read: () => JSON.stringify(getTokenRegistryContent(), null, 2)
+function loadResourceModule<T = any>(specifier: string): T {
+  const cached = moduleCache.get(specifier);
+  if (cached) return cached as T;
+  const cjsReq = typeof module !== 'undefined' && typeof module.require === 'function' ? module.require.bind(module) : undefined;
+  const dirHint = typeof __dirname === 'string' ? __dirname : undefined;
+  const loaded = loadSyncModule<T>('builder/resources/registry', specifier, cjsReq, dirHint);
+  moduleCache.set(specifier, loaded);
+  return loaded;
+}
+
+const RESOURCE_SPECS: ReadonlyArray<{
+  info: ResourceInfo;
+  read: () => string;
+}> = [
+  {
+    info: {
+      uri: 'bitbadges://tokens/registry',
+      name: 'Token Registry',
+      description: 'IBC denoms, symbols, decimals, and pre-generated backing addresses for BitBadges',
+      mimeType: 'application/json'
+    },
+    read: () => JSON.stringify(loadResourceModule('./tokenRegistry.js').getTokenRegistryContent(), null, 2)
   },
-  [masterPromptResourceInfo.uri]: {
-    info: masterPromptResourceInfo,
-    read: () => getMasterPromptContent()
+  {
+    info: {
+      uri: 'bitbadges://rules/critical',
+      name: 'Critical Rules',
+      description: 'Critical rules that must be followed when building BitBadges transactions',
+      mimeType: 'text/markdown'
+    },
+    read: () => loadResourceModule('./masterPrompt.js').getMasterPromptContent()
   },
-  [skillsAllInfo.uri]: {
-    info: skillsAllInfo,
-    read: () => formatSkillInstructionsForDisplay()
+  {
+    info: {
+      uri: 'bitbadges://skills/all',
+      name: 'Skill Instructions',
+      description: 'Instructions for all builder skills',
+      mimeType: 'text/markdown'
+    },
+    read: () => loadResourceModule('./skillInstructions.js').formatSkillInstructionsForDisplay()
   },
-  [conceptsDocsResourceInfo.uri]: {
-    info: conceptsDocsResourceInfo,
-    read: () => getConceptsDocsContent()
+  {
+    info: {
+      uri: 'bitbadges://docs/concepts',
+      name: 'Core Concepts',
+      description: 'Core BitBadges concepts: transferability, approvals, permissions, balances, and address lists',
+      mimeType: 'text/markdown'
+    },
+    read: () => loadResourceModule('./conceptsDocs.js').getConceptsDocsContent()
   },
-  [examplesDocsResourceInfo.uri]: {
-    info: examplesDocsResourceInfo,
-    read: () => getExamplesDocsContent()
+  {
+    info: {
+      uri: 'bitbadges://docs/examples',
+      name: 'Full Examples',
+      description: 'Complete transaction JSON examples for NFT collections, fungible tokens, and Smart Tokens',
+      mimeType: 'text/markdown'
+    },
+    read: () => loadResourceModule('./examplesDocs.js').getExamplesDocsContent()
   },
-  [recipesResourceInfo.uri]: {
-    info: recipesResourceInfo,
-    read: () => getRecipesContent()
+  {
+    info: {
+      uri: 'bitbadges://recipes/all',
+      name: 'Code Recipes & Decision Matrices',
+      description: 'Code snippets and decision matrices for common BitBadges operations',
+      mimeType: 'text/markdown'
+    },
+    read: () => loadResourceModule('./recipes.js').getRecipesContent()
   },
-  [learningsResourceInfo.uri]: {
-    info: learningsResourceInfo,
-    read: () => getLearningsContent()
+  {
+    info: {
+      uri: 'bitbadges://learnings/all',
+      name: 'Learnings & Gotchas',
+      description: 'Known gotchas, tips, and discoveries from building with BitBadges',
+      mimeType: 'text/markdown'
+    },
+    read: () => loadResourceModule('./learnings.js').getLearningsContent()
   },
-  [errorPatternsResourceInfo.uri]: {
-    info: errorPatternsResourceInfo,
-    read: () => getErrorPatternsContent()
+  {
+    info: {
+      uri: 'bitbadges://errors/patterns',
+      name: 'Error Patterns',
+      description: 'Common error messages mapped to diagnoses and fixes',
+      mimeType: 'text/markdown'
+    },
+    read: () => loadResourceModule('./errorPatterns.js').getErrorPatternsContent()
   },
-  [frontendDocsResourceInfo.uri]: {
-    info: frontendDocsResourceInfo,
-    read: () => getFrontendDocsContent()
+  {
+    info: {
+      uri: 'bitbadges://docs/frontend',
+      name: 'Reference Frontend Patterns',
+      description: 'Patterns from the BitBadges reference frontend (Next.js + Ant Design). Adapt to your own stack as needed.',
+      mimeType: 'text/markdown'
+    },
+    read: () => loadResourceModule('./frontendDocs.js').getFrontendDocsContent()
   },
-  [workflowsResourceInfo.uri]: {
-    info: workflowsResourceInfo,
-    read: () => getWorkflowsContent()
+  {
+    info: {
+      uri: 'bitbadges://workflows/all',
+      name: 'Workflow Chains',
+      description: 'Step-by-step tool chains for common multi-step BitBadges operations',
+      mimeType: 'text/markdown'
+    },
+    read: () => loadResourceModule('./workflows.js').getWorkflowsContent()
   },
-  [tokenSchemaResourceInfo.uri]: {
-    info: tokenSchemaResourceInfo,
-    read: () => getTokenSchemaContent()
+  {
+    info: {
+      uri: 'bitbadges://schema/token-builder',
+      name: 'Token Builder Schema',
+      description: 'Annotated schema for collection building: design axes, field reference, approval patterns, permission presets, and validation checklist',
+      mimeType: 'text/markdown'
+    },
+    read: () => loadResourceModule('./tokenSchema.js').getTokenSchemaContent()
   }
-};
+];
+
+export const resourceRegistry: Record<string, ResourceEntry> = Object.fromEntries(
+  RESOURCE_SPECS.map((entry) => [entry.info.uri, entry])
+);
 
 /** List every registered resource metadata block in registry order. */
 export function listResources(): ResourceInfo[] {

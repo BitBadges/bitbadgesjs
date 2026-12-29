@@ -325,9 +325,7 @@ export function createBitBadgesAiSdkTools(
   const mode: AdapterMode = options.mode ?? 'remote';
   const tools: Record<string, BitBadgesAiSdkTool> = {};
 
-  const registryTools = listTools(options.toolsets).filter(
-    (t) => mode === 'local' || isToolRemoteSafe(t.name)
-  );
+  const registryTools = listTools(options.toolsets, { remoteOnly: mode === 'remote' });
 
   for (const schema of registryTools) {
     const zodSchema = toolInputSchemaToZod(schema.inputSchema);

@@ -15,13 +15,10 @@
  */
 import type { Command } from 'commander';
 import crypto from 'crypto';
-import { parseBrowserTxRequest, parseBrowserTxResult } from '../../core/browser-signing.js';
-import { getApiUrl, getApiKeyForNetwork, resolveNetwork } from './io.js';
 import { tagHelpGroups } from './help-groups.js';
-import { NETWORK_CONFIGS, type NetworkMode } from '../../signing/types.js';
-import { runBurnerCreate, pickBurner, type BurnerNetwork } from './burner.js';
-import { requireBbDenom, DEFAULT_FEE_DENOM } from './denom.js';
-import { saveSigningRequest, setSigningRequestUrl, finishSigningRequest } from './signing-requests.js';
+import type { NetworkMode } from '../../signing/types.js';
+import type { BurnerNetwork } from './burner.js';
+import { DEFAULT_FEE_DENOM } from './denom.js';
 
 export interface DeployOpts {
   browser?: boolean;
@@ -121,10 +118,22 @@ export async function browserBroadcast(
   opts: DeployOpts,
   ctx: { expectedAddress?: string } = {}
 ): Promise<{ payload: any; result: any }> {
+  const [
+    { getApiUrl, getApiKeyForNetwork, resolveNetwork },
+    { NETWORK_CONFIGS },
+    { parseBrowserTxRequest, parseBrowserTxResult },
+    { saveSigningRequest, setSigningRequestUrl, finishSigningRequest },
+    { bridgeSign, resolveFrontendUrl }
+  ] = await Promise.all([
+    import('./io.js'),
+    import('../../signing/types.js'),
+    import('../../core/browser-signing.js'),
+    import('./signing-requests.js'),
+    import('../auth/browser-bridge.js')
+  ]);
   const networkName = resolveNetwork(opts as any);
   const apiUrl = getApiUrl(opts as any);
   const apiKey = getApiKeyForNetwork(opts as any);
-  const { bridgeSign, resolveFrontendUrl } = await import('../auth/browser-bridge.js');
   const frontendUrl = resolveFrontendUrl(networkName, opts.frontendUrl);
   const expectedAddress = opts.expectedAddress ?? ctx.expectedAddress ?? opts.manager ?? opts.creator;
   if (!expectedAddress) throw new Error('Browser signing requires --expected-address, --creator or --manager to identify the signer.');
@@ -191,6 +200,17 @@ export async function burnerBroadcast(
   builtMsg: { typeUrl: string; value: any },
   opts: DeployOpts
 ): Promise<{ payload: any; result: any }> {
+  const [
+    { getApiUrl, getApiKeyForNetwork, resolveNetwork },
+    { NETWORK_CONFIGS },
+    { runBurnerCreate, pickBurner },
+    { requireBbDenom }
+  ] = await Promise.all([
+    import('./io.js'),
+    import('../../signing/types.js'),
+    import('./burner.js'),
+    import('./denom.js')
+  ]);
   const networkName = resolveNetwork(opts as any);
   const network: BurnerNetwork = networkName as NetworkMode;
   const apiUrl = getApiUrl(opts as any);

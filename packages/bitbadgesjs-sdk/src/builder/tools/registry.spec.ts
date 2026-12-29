@@ -239,3 +239,37 @@ describe('required-field preflight treats "" as a value, not a gap', () => {
     expect(res.text).toContain('image');
   });
 });
+
+describe('lazy startup parity — SKILL_IDS & resourceRegistry metadata stay in sync', () => {
+  it('SKILL_IDS matches sorted SKILL_INSTRUCTIONS IDs exactly', async () => {
+    const { SKILL_IDS } = await import('../resources/skillIds.js');
+    expect([...SKILL_IDS]).toEqual(getAllSkillInstructions().map((s) => s.id).sort());
+  });
+
+  it('resourceRegistry metadata matches individual resource module exports', async () => {
+    const { listResources, readResource } = await import('../resources/registry.js');
+    const resourcesIndex = await import('../resources/index.js');
+    const byUri = new Map(listResources().map((r) => [r.uri, r]));
+    const expectedInfos = [
+      resourcesIndex.tokenRegistryResourceInfo,
+      resourcesIndex.masterPromptResourceInfo,
+      resourcesIndex.conceptsDocsResourceInfo,
+      resourcesIndex.examplesDocsResourceInfo,
+      resourcesIndex.recipesResourceInfo,
+      resourcesIndex.learningsResourceInfo,
+      resourcesIndex.errorPatternsResourceInfo,
+      resourcesIndex.frontendDocsResourceInfo,
+      resourcesIndex.workflowsResourceInfo,
+      resourcesIndex.tokenSchemaResourceInfo
+    ];
+    for (const info of expectedInfos) {
+      expect(byUri.get(info.uri)).toEqual(info);
+      const read = readResource(info.uri);
+      expect(read.isError).toBeFalsy();
+      expect(read.text.length).toBeGreaterThan(0);
+    }
+    const skillsRead = readResource('bitbadges://skills/all');
+    expect(skillsRead.isError).toBeFalsy();
+    expect(skillsRead.text.length).toBeGreaterThan(0);
+  });
+});
