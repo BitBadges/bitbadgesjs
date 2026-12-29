@@ -521,3 +521,10 @@ export class RefreshStatusSuccessResponse<T extends NumberType>
     );
   }
 }
+
+/**
+ * @category API Requests / Responses
+ */
+export interface iGetCollectionsPayload {
+  collectionsToFetch: GetCollectionRequestBody[];
+}

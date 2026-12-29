@@ -4,7 +4,8 @@ import { BitBadgesCollection, GetCollectionsSuccessResponse, iGetCollectionsPayl
 import type { CollectionId, iAmountTrackerIdDetails } from '@/interfaces/index.js';
 import type { BalanceDocWithDetails } from './docs-types/docs.js';
 import type { iEstimateSwapPayload, iEstimateSwapSuccessResponse } from '@/gamm/indexer.js';
-import typia from 'typia';
+import { assertApiString, assertValidApiPayload } from './validateApiPayload.js';
+import { assertValidModelPayload } from './validateModelPayload.js';
 import type { GetAccountSuccessResponse, GetAccountsSuccessResponse, iGetAccountPayload, iGetAccountsPayload } from './BitBadgesUserInfo.js';
 import { BitBadgesUserInfo } from './BitBadgesUserInfo.js';
 import type { iBitBadgesApi } from './base.js';
@@ -390,10 +391,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    * */
   public async getStatus(payload?: iGetStatusPayload): Promise<GetStatusSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetStatusPayload> = typia.validate<iGetStatusPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetStatusPayload', payload ?? {});
 
       const response = await this.axios.get<iGetStatusSuccessResponse<string>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetStatusRoute()}`, {
         params: payload
@@ -420,10 +418,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getSearchResults(searchValue: string, payload?: iGetSearchPayload<NumberType>): Promise<GetSearchSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetSearchPayload<NumberType>> = typia.validate<iGetSearchPayload<NumberType>>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetSearchPayload', payload ?? {});
 
       const response = await this.axios.post<iGetSearchSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.SearchRoute(searchValue)}`,
@@ -513,10 +508,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     options?: { time?: NumberType }
   ): Promise<GetBalanceByAddressSpecificTokenSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetBalanceByAddressPayload> = typia.validate<iGetBalanceByAddressPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidModelPayload('iGetBalanceByAddressPayload', payload ?? {});
 
       const baseUrl = `${this.BACKEND_URL}${BitBadgesApiRoutes.GetBalanceByAddressSpecificTokenRoute(collectionId, address, tokenId)}`;
       const url = options?.time !== undefined ? `${baseUrl}?time=${options.time.toString()}` : baseUrl;
@@ -587,10 +579,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async completeClaim(claimId: string, address: string, payload: iCompleteClaimPayload): Promise<CompleteClaimSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iCompleteClaimPayload> = typia.validate<iCompleteClaimPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iCompleteClaimPayload', payload ?? {});
 
       if (!claimId) {
         throw new Error('claimId is required');
@@ -623,10 +612,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async simulateClaim(claimId: string, address: string, payload: iSimulateClaimPayload): Promise<SimulateClaimSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iSimulateClaimPayload> = typia.validate<iSimulateClaimPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iSimulateClaimPayload', payload ?? {});
 
       if (!claimId) {
         throw new Error('claimId is required');
@@ -663,10 +649,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetReservedClaimCodesPayload
   ): Promise<GetReservedClaimCodesSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetReservedClaimCodesPayload> = typia.validate<iGetReservedClaimCodesPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetReservedClaimCodesPayload', payload ?? {});
 
       if (!claimId) {
         throw new Error('claimId is required');
@@ -698,7 +681,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getClaimAttemptStatus(claimAttemptId: string): Promise<GetClaimAttemptStatusSuccessResponse> {
     try {
-      typia.assert<string>(claimAttemptId);
+      await assertApiString(claimAttemptId);
       if (!claimAttemptId) {
         throw new Error('claimAttemptId is required');
       }
@@ -774,10 +757,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
   public async getUserBalances(address: NativeAddress, payload?: iGetUserBalancesPayload): Promise<GetUserBalancesSuccessResponse<T>> {
     try {
       const safePayload: iGetUserBalancesPayload = payload ?? {};
-      const validateRes: typia.IValidation<iGetUserBalancesPayload> = typia.validate<iGetUserBalancesPayload>(safePayload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetUserBalancesPayload', safePayload);
 
       const response = await this.axios.get<iGetUserBalancesSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetUserBalancesRoute(address)}`,
@@ -800,10 +780,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async checkIfSignedIn(payload?: iCheckSignInStatusPayload): Promise<CheckSignInStatusSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iCheckSignInStatusPayload> = typia.validate<iCheckSignInStatusPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iCheckSignInStatusPayload', payload ?? {});
 
       const response = await this.axios.post<iCheckSignInStatusSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.CheckIfSignedInRoute()}`,
@@ -877,12 +854,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload?: iExchangeSIWBBAuthorizationCodePayload
   ): Promise<ExchangeSIWBBAuthorizationCodeSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iExchangeSIWBBAuthorizationCodePayload> = typia.validate<iExchangeSIWBBAuthorizationCodePayload>(
-        payload ?? {}
-      );
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iExchangeSIWBBAuthorizationCodePayload', payload ?? {});
 
       const response = await this.axios.post<iExchangeSIWBBAuthorizationCodeSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.ExchangeSIWBBAuthorizationCodesRoute()}`,
@@ -906,12 +878,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetSIWBBRequestsForDeveloperAppPayload
   ): Promise<GetSIWBBRequestsForDeveloperAppSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetSIWBBRequestsForDeveloperAppPayload> = typia.validate<iGetSIWBBRequestsForDeveloperAppPayload>(
-        payload ?? {}
-      );
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetSIWBBRequestsForDeveloperAppPayload', payload ?? {});
 
       const response = await this.axios.get<iGetSIWBBRequestsForDeveloperAppSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetSIWBBRequestsForDeveloperAppRoute()}`,
@@ -933,10 +900,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async createSIWBBRequest(payload?: iCreateSIWBBRequestPayload): Promise<CreateSIWBBRequestSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iCreateSIWBBRequestPayload> = typia.validate<iCreateSIWBBRequestPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iCreateSIWBBRequestPayload', payload ?? {});
 
       const response = await this.axios.post<iCreateSIWBBRequestSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDSIWBBRequestRoute()}`,
@@ -958,10 +922,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async rotateSIWBBRequest(payload: iRotateSIWBBRequestPayload): Promise<RotateSIWBBRequestSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iRotateSIWBBRequestPayload> = typia.validate<iRotateSIWBBRequestPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iRotateSIWBBRequestPayload', payload ?? {});
 
       const response = await this.axios.post<iRotateSIWBBRequestSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.RotateSIWBBRequestRoute()}`,
@@ -984,10 +945,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async deleteSIWBBRequest(payload?: iDeleteSIWBBRequestPayload): Promise<DeleteSIWBBRequestSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iDeleteSIWBBRequestPayload> = typia.validate<iDeleteSIWBBRequestPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iDeleteSIWBBRequestPayload', payload ?? {});
 
       const response = await this.axios.delete<iDeleteSIWBBRequestSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDSIWBBRequestRoute()}`,
@@ -1040,10 +998,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getClaims(payload: iGetClaimsPayloadV1): Promise<GetClaimsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetClaimsPayloadV1> = typia.validate<iGetClaimsPayloadV1>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetClaimsPayloadV1', payload ?? {});
 
       const response = await this.axios.post<iGetClaimsSuccessResponse<T>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetClaimsRoute()}`, payload);
       return new GetClaimsSuccessResponse(response.data).convert(this.ConvertFunction);
@@ -1062,10 +1017,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async searchClaims(payload: iSearchClaimsPayload): Promise<SearchClaimsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iSearchClaimsPayload> = typia.validate<iSearchClaimsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iSearchClaimsPayload', payload ?? {});
 
       const response = await this.axios.get<SearchClaimsSuccessResponse<T>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.SearchClaimsRoute()}`, {
         params: payload
@@ -1087,10 +1039,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async createClaims(payload: iCreateClaimPayload): Promise<CreateClaimSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iCreateClaimPayload> = typia.validate<iCreateClaimPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iCreateClaimPayload', payload ?? {});
 
       const response = await this.axios.post<CreateClaimSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDClaimsRoute()}`, payload);
       return new CreateClaimSuccessResponse(response.data);
@@ -1110,10 +1059,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async deleteClaims(payload: iDeleteClaimPayload): Promise<DeleteClaimSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iDeleteClaimPayload> = typia.validate<iDeleteClaimPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iDeleteClaimPayload', payload ?? {});
 
       const response = await this.axios.delete<DeleteClaimSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDClaimsRoute()}`, {
         data: payload
@@ -1135,10 +1081,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async updateClaims(payload: iUpdateClaimPayload): Promise<UpdateClaimSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iUpdateClaimPayload> = typia.validate<iUpdateClaimPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iUpdateClaimPayload', payload ?? {});
 
       const response = await this.axios.put<UpdateClaimSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDClaimsRoute()}`, payload);
       return new UpdateClaimSuccessResponse(response.data);
@@ -1157,10 +1100,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async revokeOauthAuthorization(payload: iOauthRevokePayload): Promise<OauthRevokeSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iOauthRevokePayload> = typia.validate<iOauthRevokePayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iOauthRevokePayload', payload ?? {});
 
       const response = await this.axios.post<OauthRevokeSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.OauthRevokeRoute()}`, payload);
       return new OauthRevokeSuccessResponse(response.data);
@@ -1183,10 +1123,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload?: iGetGatedContentForClaimPayload
   ): Promise<GetGatedContentForClaimSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetGatedContentForClaimPayload> = typia.validate<iGetGatedContentForClaimPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetGatedContentForClaimPayload', payload ?? {});
 
       const response = await this.axios.get<GetGatedContentForClaimSuccessResponse<T>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetGatedContentForClaimRoute(claimId)}`,
@@ -1209,11 +1146,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async performStoreAction(payload: iPerformStoreActionSingleWithBodyAuthPayload): Promise<PerformStoreActionSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iPerformStoreActionSingleWithBodyAuthPayload> =
-        typia.validate<iPerformStoreActionSingleWithBodyAuthPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iPerformStoreActionSingleWithBodyAuthPayload', payload ?? {});
 
       const response = await this.axios.post<PerformStoreActionSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.PerformStoreActionSingleWithBodyAuthRoute()}`,
@@ -1236,12 +1169,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async performBatchStoreAction(payload: iPerformStoreActionBatchWithBodyAuthPayload): Promise<BatchStoreActionSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iPerformStoreActionBatchWithBodyAuthPayload> = typia.validate<iPerformStoreActionBatchWithBodyAuthPayload>(
-        payload ?? {}
-      );
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iPerformStoreActionBatchWithBodyAuthPayload', payload ?? {});
 
       const response = await this.axios.post<PerformStoreActionSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.PerformStoreActionBatchWithBodyAuthRoute()}`,
@@ -1287,10 +1215,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetDynamicDataStoresPayload
   ): Promise<GetDynamicDataStoresSuccessResponse<Q, T>> {
     try {
-      const validateRes: typia.IValidation<iGetDynamicDataStoresPayload> = typia.validate<iGetDynamicDataStoresPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetDynamicDataStoresPayload', payload ?? {});
 
       const response = await this.axios.post<iGetDynamicDataStoresSuccessResponse<Q, string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetDynamicDataStoresRoute()}`,
@@ -1314,10 +1239,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iSearchDynamicDataStoresPayload
   ): Promise<SearchDynamicDataStoresSuccessResponse<Q, T>> {
     try {
-      const validateRes: typia.IValidation<iSearchDynamicDataStoresPayload> = typia.validate<iSearchDynamicDataStoresPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iSearchDynamicDataStoresPayload', payload ?? {});
 
       const response = await this.axios.get<SearchDynamicDataStoresSuccessResponse<Q, NumberType>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.SearchDynamicDataStoresRoute()}`,
@@ -1438,10 +1360,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getClaimAttempts(claimId: string, payload: iGetClaimAttemptsPayload): Promise<GetClaimAttemptsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetClaimAttemptsPayload> = typia.validate<iGetClaimAttemptsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetClaimAttemptsPayload', payload ?? {});
 
       const response = await this.axios.get<GetClaimAttemptsSuccessResponse<T>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetClaimAttemptsRoute(claimId)}`,
@@ -1503,10 +1422,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetSiwbbRequestsForUserPayload
   ): Promise<GetSiwbbRequestsForUserSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetSiwbbRequestsForUserPayload> = typia.validate<iGetSiwbbRequestsForUserPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetSiwbbRequestsForUserPayload', payload);
 
       const response = await this.axios.get<iGetSiwbbRequestsForUserSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetSiwbbRequestsForUserRoute(address)}`,
@@ -1539,10 +1455,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetTransferActivityForUserPayload
   ): Promise<GetTransferActivityForUserSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetTransferActivityForUserPayload> = typia.validate<iGetTransferActivityForUserPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetTransferActivityForUserPayload', payload);
 
       const response = await this.axios.get<iGetTransferActivityForUserSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetTransferActivityForUserRoute(address)}`,
@@ -1588,10 +1501,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetTokensViewForUserPayload
   ): Promise<GetTokensViewForUserSuccessResponse<T, any>> {
     try {
-      const validateRes: typia.IValidation<iGetTokensViewForUserPayload> = typia.validate<iGetTokensViewForUserPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetTokensViewForUserPayload', payload);
 
       const response = await this.axios.get<iGetTokensViewForUserSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetTokensByTypeForUserRoute(address)}`,
@@ -1625,10 +1535,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetClaimActivityForUserPayload
   ): Promise<GetClaimActivityForUserSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetClaimActivityForUserPayload> = typia.validate<iGetClaimActivityForUserPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetClaimActivityForUserPayload', payload);
 
       const response = await this.axios.get<iGetClaimActivityForUserSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetClaimActivityByTypeForUserRoute(address)}`,
@@ -1661,10 +1568,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetPointsActivityForUserPayload
   ): Promise<GetPointsActivityForUserSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetPointsActivityForUserPayload> = typia.validate<iGetPointsActivityForUserPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetPointsActivityForUserPayload', payload);
 
       const response = await this.axios.get<iGetPointsActivityForUserSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetPointsActivityForUserRoute(address)}`,
@@ -1692,10 +1596,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    * */
   public async getCollectionOwners(collectionId: CollectionId, payload: iGetCollectionOwnersPayload): Promise<GetCollectionOwnersSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetCollectionOwnersPayload> = typia.validate<iGetCollectionOwnersPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetCollectionOwnersPayload', payload);
 
       const response = await this.axios.get<iGetCollectionOwnersSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetCollectionOwnersRoute(collectionId)}`,
@@ -1779,10 +1680,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetCollectionTransferActivityPayload
   ): Promise<GetCollectionTransferActivitySuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetCollectionTransferActivityPayload> = typia.validate<iGetCollectionTransferActivityPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetCollectionTransferActivityPayload', payload);
 
       const response = await this.axios.get<iGetCollectionTransferActivitySuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetCollectionTransferActivityRoute(collectionId)}`,
@@ -1815,10 +1713,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetCollectionChallengeTrackersPayload
   ): Promise<GetCollectionChallengeTrackersSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetCollectionChallengeTrackersPayload> = typia.validate<iGetCollectionChallengeTrackersPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetCollectionChallengeTrackersPayload', payload);
 
       const response = await this.axios.get<iGetCollectionChallengeTrackersSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetCollectionChallengeTrackersRoute(collectionId)}`,
@@ -1851,10 +1746,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetCollectionAmountTrackersPayload
   ): Promise<GetCollectionAmountTrackersSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetCollectionAmountTrackersPayload> = typia.validate<iGetCollectionAmountTrackersPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetCollectionAmountTrackersPayload', payload);
 
       const response = await this.axios.get<iGetCollectionAmountTrackersSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetCollectionAmountTrackersRoute(collectionId)}`,
@@ -1887,10 +1779,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iGetCollectionListingsPayload
   ): Promise<GetCollectionListingsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetCollectionListingsPayload> = typia.validate<iGetCollectionListingsPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetCollectionListingsPayload', payload);
 
       const response = await this.axios.get<iGetCollectionListingsSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetCollectionListingsRoute(collectionId)}`,
@@ -1947,10 +1836,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getClaim(claimId: string, payload?: iGetClaimPayload): Promise<GetClaimSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetClaimPayload> = typia.validate<iGetClaimPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetClaimPayload', payload ?? {});
 
       const response = await this.axios.get<GetClaimSuccessResponse<T>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetClaimRoute(claimId)}`, {
         params: payload
@@ -1982,10 +1868,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload?: iGetDynamicDataStorePayload
   ): Promise<GetDynamicDataStoreSuccessResponse<Q, T>> {
     try {
-      const validateRes: typia.IValidation<iGetDynamicDataStorePayload> = typia.validate<iGetDynamicDataStorePayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetDynamicDataStorePayload', payload ?? {});
 
       const response = await this.axios.get<GetDynamicDataStoreSuccessResponse<Q, T>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetDynamicDataStoreRoute(dynamicStoreId)}`,
@@ -2010,10 +1893,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload?: iGetDynamicDataStoreValuePayload
   ): Promise<GetDynamicDataStoreValueSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetDynamicDataStoreValuePayload> = typia.validate<iGetDynamicDataStoreValuePayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetDynamicDataStoreValuePayload', payload ?? {});
 
       const response = await this.axios.get<GetDynamicDataStoreValueSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetDynamicDataStoreValueRoute(dynamicStoreId)}`,
@@ -2038,12 +1918,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload?: iGetDynamicDataStoreValuesPaginatedPayload
   ): Promise<GetDynamicDataStoreValuesPaginatedSuccessResponse<Q, T>> {
     try {
-      const validateRes: typia.IValidation<iGetDynamicDataStoreValuesPaginatedPayload> = typia.validate<iGetDynamicDataStoreValuesPaginatedPayload>(
-        payload ?? {}
-      );
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetDynamicDataStoreValuesPaginatedPayload', payload ?? {});
 
       const response = await this.axios.get<GetDynamicDataStoreValuesPaginatedSuccessResponse<Q, T>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetDynamicDataStoreValuesPaginatedRoute(dynamicStoreId)}`,
@@ -2073,10 +1948,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getPlugin(pluginId: string, payload?: iGetPluginPayload): Promise<GetPluginSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetPluginPayload> = typia.validate<iGetPluginPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetPluginPayload', payload ?? {});
 
       const response = await this.axios.get<GetPluginSuccessResponse<T>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetPluginRoute(pluginId)}`, {
         params: payload
@@ -2099,10 +1971,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getUtilityPage(utilityPageId: string, payload?: iGetUtilityPagePayload): Promise<GetUtilityPageSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetUtilityPagePayload> = typia.validate<iGetUtilityPagePayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetUtilityPagePayload', payload ?? {});
 
       const response = await this.axios.get<GetUtilityPageSuccessResponse<T>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetUtilityPageRoute(utilityPageId)}`,
@@ -2132,10 +2001,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getDeveloperApp(developerAppId: string, payload?: iGetDeveloperAppPayload): Promise<GetDeveloperAppSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetDeveloperAppPayload> = typia.validate<iGetDeveloperAppPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetDeveloperAppPayload', payload ?? {});
 
       const response = await this.axios.get<GetDeveloperAppSuccessResponse<T>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetDeveloperAppRoute(developerAppId)}`,
@@ -2157,10 +2023,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getPlugins(payload: iGetPluginsPayload): Promise<GetPluginsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetPluginsPayload> = typia.validate<iGetPluginsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetPluginsPayload', payload ?? {});
 
       const response = await this.axios.post<GetPluginsSuccessResponse<T>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetPluginsRoute()}`, payload);
       return new GetPluginsSuccessResponse(response.data).convert(this.ConvertFunction);
@@ -2179,10 +2042,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async verifyOwnershipRequirements(payload: iGenericVerifyAssetsPayload): Promise<GenericVerifyAssetsSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGenericVerifyAssetsPayload> = typia.validate<iGenericVerifyAssetsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGenericVerifyAssetsPayload', payload ?? {});
 
       const response = await this.axios.post<iGenericVerifyAssetsSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GenericVerifyAssetsRoute()}`,
@@ -2205,10 +2065,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async createDeveloperApp(payload: iCreateDeveloperAppPayload): Promise<CreateDeveloperAppSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iCreateDeveloperAppPayload> = typia.validate<iCreateDeveloperAppPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iCreateDeveloperAppPayload', payload ?? {});
 
       const response = await this.axios.post<CreateDeveloperAppSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDDeveloperAppRoute()}`,
@@ -2231,10 +2088,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async deleteDeveloperApp(payload: iDeleteDeveloperAppPayload): Promise<DeleteDeveloperAppSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iDeleteDeveloperAppPayload> = typia.validate<iDeleteDeveloperAppPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iDeleteDeveloperAppPayload', payload ?? {});
 
       const response = await this.axios.delete<DeleteDeveloperAppSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDDeveloperAppRoute()}`,
@@ -2257,10 +2111,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async updateDeveloperApp(payload: iUpdateDeveloperAppPayload): Promise<UpdateDeveloperAppSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iUpdateDeveloperAppPayload> = typia.validate<iUpdateDeveloperAppPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iUpdateDeveloperAppPayload', payload ?? {});
 
       const response = await this.axios.put<UpdateDeveloperAppSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDDeveloperAppRoute()}`,
@@ -2284,10 +2135,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iCreateDynamicDataStorePayload
   ): Promise<CreateDynamicDataStoreSuccessResponse<Q, T>> {
     try {
-      const validateRes: typia.IValidation<iCreateDynamicDataStorePayload> = typia.validate<iCreateDynamicDataStorePayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iCreateDynamicDataStorePayload', payload ?? {});
 
       const response = await this.axios.post<iCreateDynamicDataStoreSuccessResponse<Q, string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDDynamicDataStoreRoute()}`,
@@ -2311,10 +2159,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iUpdateDynamicDataStorePayload
   ): Promise<UpdateDynamicDataStoreSuccessResponse<Q, T>> {
     try {
-      const validateRes: typia.IValidation<iUpdateDynamicDataStorePayload> = typia.validate<iUpdateDynamicDataStorePayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iUpdateDynamicDataStorePayload', payload ?? {});
 
       const response = await this.axios.put<iUpdateDynamicDataStoreSuccessResponse<Q, T>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDDynamicDataStoreRoute()}`,
@@ -2336,10 +2181,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async deleteDynamicDataStore(payload: iDeleteDynamicDataStorePayload): Promise<DeleteDynamicDataStoreSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iDeleteDynamicDataStorePayload> = typia.validate<iDeleteDynamicDataStorePayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iDeleteDynamicDataStorePayload', payload ?? {});
 
       const response = await this.axios.delete<DeleteDynamicDataStoreSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDDynamicDataStoreRoute()}`,
@@ -2361,10 +2203,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getDeveloperApps(payload: iGetDeveloperAppsPayload): Promise<GetDeveloperAppsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetDeveloperAppsPayload> = typia.validate<iGetDeveloperAppsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetDeveloperAppsPayload', payload ?? {});
 
       const response = await this.axios.post<GetDeveloperAppsSuccessResponse<T>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetDeveloperAppsRoute()}`,
@@ -2386,10 +2225,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async searchDeveloperApps(payload: iSearchDeveloperAppsPayload): Promise<SearchDeveloperAppsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iSearchDeveloperAppsPayload> = typia.validate<iSearchDeveloperAppsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iSearchDeveloperAppsPayload', payload ?? {});
 
       const response = await this.axios.get<SearchDeveloperAppsSuccessResponse<T>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.SearchDeveloperAppsRoute()}`,
@@ -2463,10 +2299,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getSwapActivities(payload?: iGetSwapActivitiesPayload): Promise<GetSwapActivitiesSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetSwapActivitiesPayload> = typia.validate<iGetSwapActivitiesPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetSwapActivitiesPayload', payload ?? {});
 
       const response = await this.axios.get<iGetSwapActivitiesSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetSwapActivitiesRoute()}`,
@@ -2490,10 +2323,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getSwapAssets(payload?: iGetSwapAssetsPayload): Promise<GetSwapAssetsSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetSwapAssetsPayload> = typia.validate<iGetSwapAssetsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetSwapAssetsPayload', payload ?? {});
 
       const response = await this.axios.get<iGetSwapAssetsSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetSwapAssetsRoute()}`,
@@ -2516,10 +2346,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getSwapChains(payload?: iGetSwapChainsPayload): Promise<GetSwapChainsSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetSwapChainsPayload> = typia.validate<iGetSwapChainsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetSwapChainsPayload', payload ?? {});
 
       const response = await this.axios.get<iGetSwapChainsSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetSwapChainsRoute()}`,
@@ -2542,10 +2369,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getSwapBalances(payload: iGetSwapBalancesPayload): Promise<GetSwapBalancesSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetSwapBalancesPayload> = typia.validate<iGetSwapBalancesPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetSwapBalancesPayload', payload);
 
       const response = await this.axios.post<iGetSwapBalancesSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetSwapBalancesRoute()}`,
@@ -2568,10 +2392,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async estimateSwap(payload: iEstimateSwapPayload): Promise<iEstimateSwapSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iEstimateSwapPayload> = typia.validate<iEstimateSwapPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iEstimateSwapPayload', payload);
 
       const response = await this.axios.post<iEstimateSwapSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.EstimateSwapRoute()}`,
@@ -2607,10 +2428,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async trackSwap(payload: iTrackSwapPayload): Promise<TrackSwapSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iTrackSwapPayload> = typia.validate<iTrackSwapPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iTrackSwapPayload', payload);
 
       const response = await this.axios.post<iTrackSwapSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.TrackSwapRoute()}`,
@@ -2633,10 +2451,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getSwapStatus(payload: iGetSwapStatusPayload): Promise<GetSwapStatusSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetSwapStatusPayload> = typia.validate<iGetSwapStatusPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetSwapStatusPayload', payload);
 
       const response = await this.axios.get<iGetSwapStatusSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetSwapStatusRoute()}`,
@@ -2747,10 +2562,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    */
   public async getIntents(address?: NativeAddress, payload?: iGetIntentsPayload): Promise<GetIntentsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetIntentsPayload> = typia.validate<iGetIntentsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetIntentsPayload', payload ?? {});
 
       const response = await this.axios.get<iGetIntentsSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetIntentsRoute(address)}`,
@@ -2777,10 +2589,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload: iFilterCollectionApprovalsPayload
   ): Promise<FilterCollectionApprovalsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iFilterCollectionApprovalsPayload> = typia.validate<iFilterCollectionApprovalsPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iFilterCollectionApprovalsPayload', payload);
 
       const response = await this.axios.post<iFilterCollectionApprovalsSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.FilterCollectionApprovalsRoute(collectionId)}`,
@@ -2889,11 +2698,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
     payload?: iGetOnChainDynamicStoreValuesPaginatedPayload
   ): Promise<GetOnChainDynamicStoreValuesPaginatedSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetOnChainDynamicStoreValuesPaginatedPayload> =
-        typia.validate<iGetOnChainDynamicStoreValuesPaginatedPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetOnChainDynamicStoreValuesPaginatedPayload', payload ?? {});
 
       const response = await this.axios.get<iGetOnChainDynamicStoreValuesPaginatedSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetOnChainDynamicStoreValuesPaginatedRoute(storeId)}`,
@@ -2935,10 +2740,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async getActiveAuthorizations(payload?: iGetActiveAuthorizationsPayload): Promise<GetActiveAuthorizationsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetActiveAuthorizationsPayload> = typia.validate<iGetActiveAuthorizationsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetActiveAuthorizationsPayload', payload ?? {});
 
       const response = await this.axios.get<GetActiveAuthorizationsSuccessResponse<T>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetActiveAuthorizationsRoute()}`,
@@ -2961,10 +2763,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async createPlugin(payload: iCreatePluginPayload): Promise<CreatePluginSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iCreatePluginPayload> = typia.validate<iCreatePluginPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iCreatePluginPayload', payload ?? {});
 
       const response = await this.axios.post<CreatePluginSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDPluginRoute()}`, payload);
       return new CreatePluginSuccessResponse(response.data);
@@ -2984,10 +2783,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async updatePlugin(payload: iUpdatePluginPayload): Promise<UpdatePluginSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iUpdatePluginPayload> = typia.validate<iUpdatePluginPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iUpdatePluginPayload', payload ?? {});
 
       const response = await this.axios.put<UpdatePluginSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDPluginRoute()}`, payload);
       return new UpdatePluginSuccessResponse(response.data);
@@ -3007,10 +2803,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async deletePlugin(payload: iDeletePluginPayload): Promise<DeletePluginSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iDeletePluginPayload> = typia.validate<iDeletePluginPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iDeletePluginPayload', payload ?? {});
 
       const response = await this.axios.delete<DeletePluginSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.CRUDPluginRoute()}`, {
         data: payload
@@ -3031,10 +2824,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async searchPlugins(payload: iSearchPluginsPayload): Promise<SearchPluginsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iSearchPluginsPayload> = typia.validate<iSearchPluginsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iSearchPluginsPayload', payload ?? {});
 
       const response = await this.axios.get<SearchPluginsSuccessResponse<T>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.SearchPluginsRoute()}`, {
         params: payload
@@ -3056,10 +2846,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async getCreatorPlugins(payload: iGetCreatorPluginsPayload): Promise<GetPluginsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetCreatorPluginsPayload> = typia.validate<iGetCreatorPluginsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetCreatorPluginsPayload', payload ?? {});
 
       const response = await this.axios.get<GetPluginsSuccessResponse<T>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetCreatorPluginsRoute()}`, {
         params: payload
@@ -3081,10 +2868,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async fetchMetadataDirectly(payload: iFetchMetadataDirectlyPayload): Promise<FetchMetadataDirectlySuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iFetchMetadataDirectlyPayload> = typia.validate<iFetchMetadataDirectlyPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iFetchMetadataDirectlyPayload', payload ?? {});
 
       const response = await this.axios.post<iFetchMetadataDirectlySuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.FetchMetadataDirectlyRoute()}`,
@@ -3107,10 +2891,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async getTokensFromFaucet(payload?: iGetTokensFromFaucetPayload): Promise<GetTokensFromFaucetSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetTokensFromFaucetPayload> = typia.validate<iGetTokensFromFaucetPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetTokensFromFaucetPayload', payload ?? {});
 
       const response = await this.axios.post<iGetTokensFromFaucetSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetTokensFromFaucetRoute()}`,
@@ -3139,10 +2920,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async addToIpfs(payload: iAddToIpfsPayload): Promise<AddToIpfsSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iAddToIpfsPayload> = typia.validate<iAddToIpfsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iAddToIpfsPayload', payload ?? {});
 
       const response = await this.axios.post<iAddToIpfsSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.AddToIpfsRoute()}`, payload);
       return new AddToIpfsSuccessResponse(response.data);
@@ -3170,12 +2948,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload: iAddApprovalDetailsToOffChainStoragePayload
   ): Promise<AddApprovalDetailsToOffChainStorageSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iAddApprovalDetailsToOffChainStoragePayload> = typia.validate<iAddApprovalDetailsToOffChainStoragePayload>(
-        payload ?? {}
-      );
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iAddApprovalDetailsToOffChainStoragePayload', payload ?? {});
 
       const response = await this.axios.post<iAddApprovalDetailsToOffChainStorageSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.AddApprovalDetailsToOffChainStorageRoute()}`,
@@ -3260,10 +3033,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
 
   public async getPluginErrors(payload: iGetPluginErrorsPayload): Promise<GetPluginErrorsSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetPluginErrorsPayload> = typia.validate<iGetPluginErrorsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetPluginErrorsPayload', payload ?? {});
 
       const response = await this.axios.get<GetPluginErrorsSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetPluginErrorsRoute()}`, {
         params: payload
@@ -3304,10 +3074,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async getSignInChallenge(payload: iGetSignInChallengePayload): Promise<GetSignInChallengeSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetSignInChallengePayload> = typia.validate<iGetSignInChallengePayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetSignInChallengePayload', payload ?? {});
 
       const response = await this.axios.post<iGetSignInChallengeSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetSignInChallengeRoute()}`,
@@ -3336,10 +3103,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async verifySignIn(payload: iVerifySignInPayload): Promise<VerifySignInSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iVerifySignInPayload> = typia.validate<iVerifySignInPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iVerifySignInPayload', payload ?? {});
 
       const response = await this.axios.post<iVerifySignInSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.VerifySignInRoute()}`, payload);
       return new VerifySignInSuccessResponse(response.data);
@@ -3359,10 +3123,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async signOut(payload?: iSignOutPayload): Promise<SignOutSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iSignOutPayload> = typia.validate<iSignOutPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iSignOutPayload', payload ?? {});
 
       const response = await this.axios.post<iSignOutSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.SignOutRoute()}`, payload);
       return new SignOutSuccessResponse(response.data);
@@ -3381,10 +3142,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async filterSuggestions(collectionId: CollectionId, payload?: iFilterSuggestionsPayload): Promise<FilterSuggestionsSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iFilterSuggestionsPayload> = typia.validate<iFilterSuggestionsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iFilterSuggestionsPayload', payload ?? {});
 
       const response = await this.axios.post<iFilterSuggestionsSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.FilterSuggestionsRoute(collectionId)}`,
@@ -3406,10 +3164,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async getBrowse(payload: iGetBrowsePayload): Promise<GetBrowseSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetBrowsePayload> = typia.validate<iGetBrowsePayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetBrowsePayload', payload ?? {});
 
       const response = await this.axios.post<iGetBrowseSuccessResponse<string>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetBrowseRoute()}`, payload);
       return new GetBrowseSuccessResponse(response.data).convert(this.ConvertFunction);
@@ -3435,10 +3190,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async updateAccountInfo(payload: iUpdateAccountInfoPayload): Promise<UpdateAccountInfoSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iUpdateAccountInfoPayload> = typia.validate<iUpdateAccountInfoPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iUpdateAccountInfoPayload', payload ?? {});
 
       const response = await this.axios.post<iUpdateAccountInfoSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.UpdateAccountInfoRoute()}`,
@@ -3460,10 +3212,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async verifySIWBBRequest(payload: iGenericBlockinVerifyPayload): Promise<GenericBlockinVerifySuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGenericBlockinVerifyPayload> = typia.validate<iGenericBlockinVerifyPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGenericBlockinVerifyPayload', payload ?? {});
 
       const response = await this.axios.post<iGenericBlockinVerifySuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GenericVerifyRoute()}`,
@@ -3489,10 +3238,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async getAllListings(collectionId: CollectionId, payload: iGetAllListingsPayload): Promise<GetAllListingsSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetAllListingsPayload> = typia.validate<iGetAllListingsPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetAllListingsPayload', payload);
 
       const response = await this.axios.get<iGetAllListingsSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetAllListingsRoute(collectionId)}`,
@@ -3517,10 +3263,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload: iGetCollectionOffersPayload
   ): Promise<GetCollectionOffersSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetCollectionOffersPayload> = typia.validate<iGetCollectionOffersPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetCollectionOffersPayload', payload);
 
       const response = await this.axios.get<iGetCollectionOffersSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetCollectionOffersRoute(collectionId)}`,
@@ -3546,10 +3289,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload: iGetListingsForTokenIdPayload
   ): Promise<GetListingsForTokenIdSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetListingsForTokenIdPayload> = typia.validate<iGetListingsForTokenIdPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetListingsForTokenIdPayload', payload);
 
       const response = await this.axios.get<iGetListingsForTokenIdSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetListingsForTokenIdRoute(collectionId, tokenId)}`,
@@ -3575,10 +3315,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload: iGetOffersForTokenIdPayload
   ): Promise<GetOffersForTokenIdSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetOffersForTokenIdPayload> = typia.validate<iGetOffersForTokenIdPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetOffersForTokenIdPayload', payload);
 
       const response = await this.axios.get<iGetOffersForTokenIdSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetOffersForTokenIdRoute(collectionId, tokenId)}`,
@@ -3605,10 +3342,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload: iGetOrderbookDepthPayload
   ): Promise<GetOrderbookDepthSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetOrderbookDepthPayload> = typia.validate<iGetOrderbookDepthPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetOrderbookDepthPayload', payload);
 
       const response = await this.axios.get<iGetOrderbookDepthSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetOrderbookDepthRoute(collectionId, tokenId)}`,
@@ -3635,10 +3369,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload: iGetCandlestickDataPayload
   ): Promise<GetCandlestickDataSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetCandlestickDataPayload> = typia.validate<iGetCandlestickDataPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetCandlestickDataPayload', payload);
 
       const response = await this.axios.post<iGetCandlestickDataSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetCandlestickDataRoute(collectionId, tokenId)}`,
@@ -3662,10 +3393,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload: iGetLiquidityPairPriceHistoryPayload
   ): Promise<GetLiquidityPairPriceHistorySuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetLiquidityPairPriceHistoryPayload> = typia.validate<iGetLiquidityPairPriceHistoryPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetLiquidityPairPriceHistoryPayload', payload);
 
       const response = await this.axios.get<iGetLiquidityPairPriceHistorySuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetLiquidityPairPriceHistoryRoute()}`,
@@ -3687,10 +3415,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async getPoolsBatch(payload: iGetPoolsBatchPayload): Promise<GetPoolsBatchSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetPoolsBatchPayload> = typia.validate<iGetPoolsBatchPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetPoolsBatchPayload', payload);
 
       const response = await this.axios.post<iGetPoolsBatchSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetPoolsBatchRoute()}`,
@@ -3720,10 +3445,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload?: iGetVoteByProposalIdPayload
   ): Promise<GetVoteByProposalIdSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetVoteByProposalIdPayload> = typia.validate<iGetVoteByProposalIdPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetVoteByProposalIdPayload', payload ?? {});
 
       const response = await this.axios.get<iGetVoteByProposalIdSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetVoteByProposalIdRoute(proposalId)}`
@@ -3747,10 +3469,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload?: iGetVotesByCollectionPayload
   ): Promise<GetVotesByCollectionSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetVotesByCollectionPayload> = typia.validate<iGetVotesByCollectionPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetVotesByCollectionPayload', payload ?? {});
 
       const response = await this.axios.get<iGetVotesByCollectionSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetVotesByCollectionRoute(collectionId)}`,
@@ -3775,10 +3494,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload?: iGetVotesByVoterPayload
   ): Promise<GetVotesByVoterSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetVotesByVoterPayload> = typia.validate<iGetVotesByVoterPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetVotesByVoterPayload', payload ?? {});
 
       const response = await this.axios.get<iGetVotesByVoterSuccessResponse<string>>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetVotesByVoterRoute(voter)}`,
@@ -3801,10 +3517,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async getPredictions(payload?: iGetPredictionsPayload): Promise<GetPredictionsSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetPredictionsPayload> = typia.validate<iGetPredictionsPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetPredictionsPayload', payload ?? {});
 
       const response = await this.axios.get<iGetPredictionsSuccessResponse>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetPredictionsRoute()}`);
       return new GetPredictionsSuccessResponse(response.data);
@@ -3826,10 +3539,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload?: iGetPredictionDetailPayload
   ): Promise<GetPredictionDetailSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetPredictionDetailPayload> = typia.validate<iGetPredictionDetailPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetPredictionDetailPayload', payload ?? {});
 
       const response = await this.axios.get<iGetPredictionDetailSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetPredictionDetailRoute(collectionId)}`
@@ -3853,10 +3563,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
     payload?: iGetPredictionPricesPayload
   ): Promise<GetPredictionPricesSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iGetPredictionPricesPayload> = typia.validate<iGetPredictionPricesPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iGetPredictionPricesPayload', payload ?? {});
 
       const response = await this.axios.get<iGetPredictionPricesSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.GetPredictionPricesRoute(collectionId)}`,
@@ -3917,10 +3624,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async broadcastTxEvm(payload: iBroadcastTxEvmPayload): Promise<BroadcastTxEvmSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iBroadcastTxEvmPayload> = typia.validate<iBroadcastTxEvmPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iBroadcastTxEvmPayload', payload);
 
       const response = await this.axios.post<iBroadcastTxEvmSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.BroadcastTxEvmRoute()}`,
@@ -3943,10 +3647,7 @@ export class BitBadgesAdminAPI<T extends NumberType = bigint> extends BitBadgesA
    */
   public async simulateTxEvm(payload: iSimulateTxEvmPayload): Promise<SimulateTxEvmSuccessResponse> {
     try {
-      const validateRes: typia.IValidation<iSimulateTxEvmPayload> = typia.validate<iSimulateTxEvmPayload>(payload);
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidApiPayload('iSimulateTxEvmPayload', payload);
 
       const response = await this.axios.post<iSimulateTxEvmSuccessResponse>(
         `${this.BACKEND_URL}${BitBadgesApiRoutes.SimulateTxEvmRoute()}`,

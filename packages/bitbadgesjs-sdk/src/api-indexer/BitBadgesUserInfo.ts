@@ -5,7 +5,9 @@ import { AddressList } from '@/core/addressLists.js';
 import type { BatchTokenDetails, iBatchTokenDetails } from '@/core/batch-utils.js';
 import { CosmosCoin } from '@/core/coin.js';
 import type { CollectionId, iAddressList } from '@/interfaces/types/core.js';
-import typia from 'typia';
+import { assertValidModelPayload } from './validateModelPayload.js';
+import type { AccountFetchDetails, AccountViewKey, iGetAccountPayload, iGetAccountsPayload } from './requests/accountPayloads.js';
+export type { AccountFetchDetails, AccountViewKey, iGetAccountPayload, iGetAccountsPayload };
 import { SupportedChain } from '../common/types.js';
 import { BitBadgesCollection } from './BitBadgesCollection.js';
 import type { BaseBitBadgesApi, PaginationInfo } from './base.js';
@@ -205,10 +207,7 @@ export class BitBadgesUserInfo<T extends NumberType> extends ProfileDoc<T> imple
    */
   static async GetAccounts<T extends NumberType>(api: BaseBitBadgesApi<T>, params: iGetAccountsPayload) {
     try {
-      const validateRes: typia.IValidation<iGetAccountsPayload> = typia.validate<iGetAccountsPayload>(params ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidModelPayload('iGetAccountsPayload', params ?? {});
 
       const response = await api.axios.post<iGetAccountsSuccessResponse<string>>(
         `${api.BACKEND_URL}${BitBadgesApiRoutes.GetAccountsRoute()}`,
@@ -226,10 +225,7 @@ export class BitBadgesUserInfo<T extends NumberType> extends ProfileDoc<T> imple
    */
   static async GetAccount<T extends NumberType>(api: BaseBitBadgesApi<T>, params: iGetAccountPayload) {
     try {
-      const validateRes: typia.IValidation<iGetAccountPayload> = typia.validate<iGetAccountPayload>(params ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidModelPayload('iGetAccountPayload', params ?? {});
 
       const response = await api.axios.get<iGetAccountSuccessResponse<string>>(`${api.BACKEND_URL}${BitBadgesApiRoutes.GetAccountRoute()}`, {
         params: new GetAccountPayload(params)
@@ -683,78 +679,6 @@ function updateAccountWithResponse<T extends NumberType>(
 }
 
 /**
- * The supported view keys for fetching account details.
- *
- * @category API Requests / Responses
- */
-export type AccountViewKey =
-  | 'siwbbRequests'
-  | 'transferActivity'
-  | 'tokensCollected'
-  | 'createdTokens'
-  | 'managingTokens'
-  | 'publicClaimActivity'
-  | 'allClaimActivity'
-  | 'pointsActivity';
-
-/**
- * This defines the options for fetching additional account details.
- *
- * A view is a way of fetching additional details about an account, and these will be queryable in the response via the `views` property.
- *
- * Each view has a bookmark that is used for pagination and must be supplied to get the next page.
- *
- * @typedef {Object} AccountFetchDetails
- *
- * @property {string} [address] - If present, the account corresponding to the specified address will be fetched. Please only specify one of `address` or `username`.
- * @property {string} [username] - If present, the account corresponding to the specified username will be fetched. Please only specify one of `address` or `username`.
- * @property {boolean} [fetchSequence] - If true, the sequence will be fetched from the blockchain.
- * @property {boolean} [fetchBalance] - If true, the $BADGE balance will be fetched from the blockchain.
- * @property {boolean} [noExternalCalls] - If true, only fetches local information stored in DB. Nothing external like resolved names, avatars, etc.
- * @property {Array<{ viewType: string, bookmark: string }>} [viewsToFetch] - An array of views to fetch with associated bookmarks.
- *
- * @category API Requests / Responses
- */
-export type AccountFetchDetails = {
-  /** The address of the user. This can be their native address. Only one of address or username should be specified. */
-  address?: NativeAddress;
-  /** The username of the user. Only one of address or username should be specified. */
-  username?: string;
-  /**
-   * If true, we will only fetch a partial set of the document for the user.
-   *
-   * Currently includes: username, profile pic, and latest signed in chain
-   *
-   * Pretty much, anything you need to display the address but not the full profile
-   */
-  partialProfile?: boolean;
-
-  /** An array of views to fetch */
-  viewsToFetch?: {
-    /** Unique view ID. Used for pagination. All fetches w/ same ID should be made with same criteria. */
-    viewId: string;
-    /** The base view type to fetch. */
-    viewType: AccountViewKey;
-    /** If defined, we will filter the view to only include the specified collections. */
-    specificCollections?: iBatchTokenDetails<NumberType>[];
-    /** Oldest first. By default, we fetch newest */
-    oldestFirst?: boolean;
-    /** A bookmark to pass in for pagination. "" for first request. */
-    bookmark: string;
-    /** The standard to filter by for the view. */
-    standard?: string;
-  }[];
-};
-
-/**
- * @category API Requests / Responses
- */
-export interface iGetAccountPayload {
-  address?: NativeAddress;
-  username?: string;
-}
-
-/**
  * @category API Requests / Responses
  */
 export class GetAccountPayload {
@@ -805,13 +729,6 @@ export class GetAccountSuccessResponse<T extends NumberType>
  */
 export interface iGetAccountSuccessResponse<T extends NumberType> {
   account: iBitBadgesUserInfo<T>;
-}
-
-/**
- * @category API Requests / Responses
- */
-export interface iGetAccountsPayload {
-  accountsToFetch: AccountFetchDetails[];
 }
 
 /**

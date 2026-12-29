@@ -88,7 +88,7 @@ describe('BitBadgesAPI & node-rest-api Mock-HTTP Contract Suite', () => {
         });
 
         const sendJson = (status: number, payload: unknown, extraHeaders: Record<string, string> = {}) => {
-          res.writeHead(status, { 'Content-Type': 'application/json', ...extraHeaders });
+          res.writeHead(status, { 'Content-Type': 'application/json', Connection: 'close', ...extraHeaders });
           res.end(JSON.stringify(payload));
         };
 
@@ -423,12 +423,19 @@ describe('BitBadgesAPI & node-rest-api Mock-HTTP Contract Suite', () => {
       });
     });
 
+    server.keepAliveTimeout = 60_000;
+    server.headersTimeout = 65_000;
+
+    // Warm lazy typia validator chunks before opening HTTP sockets so cold-cache
+    // on-demand ts-jest compilation cannot stall the event loop mid-request.
+    await Promise.all([import('@/api-indexer/apiPayloadValidators.js'), import('@/api-indexer/modelPayloadValidators.js')]);
+
     await new Promise<void>((resolve) => {
       server.listen(0, '127.0.0.1', () => resolve());
     });
     const addr = server.address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${addr.port}`;
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
