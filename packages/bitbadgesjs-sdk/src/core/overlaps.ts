@@ -2,6 +2,7 @@
 //			It is also not user-facing or dev-facing, so I am okay with how it is now
 import { BigIntify } from '../common/string-numbers.js';
 import { AddressList } from './addressLists.js';
+import { AppendOnlyIntervalIndex, OrderedIntervalList, StaticIntervalTree } from './interval-index.js';
 import { UintRange, UintRangeArray } from './uintRanges.js';
 
 const { getReservedTrackerList } = AddressList;
@@ -89,22 +90,146 @@ export function universalPermissionDetailsOverlap(a: UniversalPermissionDetails,
   return true;
 }
 
+type RangeDim = 'tokenId' | 'timelineTime' | 'transferTime' | 'ownershipTime';
+
+const RANGE_DIMS: readonly RangeDim[] = ['tokenId', 'timelineTime', 'transferTime', 'ownershipTime'];
+
+function getDimStart(d: UniversalPermissionDetails, dim: RangeDim): bigint {
+  return toBigIntFast(d[dim].start);
+}
+
+function getDimEnd(d: UniversalPermissionDetails, dim: RangeDim): bigint {
+  return toBigIntFast(d[dim].end);
+}
+
+/**
+ * Samples up to 64 evenly-spaced details to pick the range dimension with the
+ * highest interval cardinality for spatial indexing.
+ */
+function pickBestRangeDim(details: readonly UniversalPermissionDetails[]): RangeDim {
+  const len = details.length;
+  if (len <= 1) return 'tokenId';
+
+  const sampleCount = len < 64 ? len : 64;
+  const step = len / sampleCount;
+  let bestDim: RangeDim = 'tokenId';
+  let bestDistinct = -1;
+
+  for (let dIdx = 0; dIdx < RANGE_DIMS.length; dIdx++) {
+    const dim = RANGE_DIMS[dIdx];
+    const seen = new Set<string>();
+    // complexity-ok: bounded sample of at most 64 items across 4 fixed dimensions
+    for (let s = 0; s < sampleCount; s++) {
+      const r = details[Math.floor(s * step)][dim];
+      seen.add(`${r.start}:${r.end}`);
+    }
+    if (seen.size > bestDistinct) {
+      bestDistinct = seen.size;
+      bestDim = dim;
+    }
+  }
+  return bestDim;
+}
+
+function removeOverlapsFromDetailsIndexed(
+  baseDetails: UniversalPermissionDetails[],
+  overlaps: Overlap[]
+): UniversalPermissionDetails[] {
+  if (baseDetails.length === 0 || overlaps.length === 0) return baseDetails;
+  if (baseDetails.length <= 16 && overlaps.length <= 16) {
+    let remaining = baseDetails;
+    for (let i = 0; i < overlaps.length; i++) {
+      remaining = universalRemoveOverlapFromValuesRemainingOnly(overlaps[i].overlap, remaining);
+      if (remaining.length === 0) break;
+    }
+    return remaining;
+  }
+
+  const dim = pickBestRangeDim(baseDetails);
+  const getStart = (d: UniversalPermissionDetails) => getDimStart(d, dim);
+  const getEnd = (d: UniversalPermissionDetails) => getDimEnd(d, dim);
+
+  const list = new OrderedIntervalList<UniversalPermissionDetails>();
+  for (let i = 0; i < baseDetails.length; i++) {
+    const d = baseDetails[i];
+    list.append(getDimStart(d, dim), getDimEnd(d, dim), d);
+  }
+
+  for (let i = 0; i < overlaps.length; i++) {
+    if (list.size === 0) break;
+    const ov = overlaps[i].overlap;
+    const matches = list.queryOverlapsInOrder(getDimStart(ov, dim), getDimEnd(ov, dim));
+    // complexity-ok: visits only interval-tree-overlapping remaining details
+    for (let m = 0; m < matches.length; m++) {
+      const node = matches[m];
+      if (!universalPermissionDetailsOverlap(node.item, ov)) continue;
+      const [remaining] = universalRemoveOverlapsCore(ov, node.item, false);
+      list.replaceNode(node, remaining, getStart, getEnd);
+    }
+  }
+
+  return list.toArray();
+}
+
 export function getOverlapsAndNonOverlaps(
   firstDetails: UniversalPermissionDetails[],
   secondDetails: UniversalPermissionDetails[]
 ): [Overlap[], UniversalPermissionDetails[], UniversalPermissionDetails[]] {
-  // Deep copy
-  let inOldButNotNew = firstDetails;
-  let inNewButNotOld = secondDetails;
-
   const allOverlaps: Overlap[] = [];
+
+  if (firstDetails.length === 0 || secondDetails.length === 0) {
+    return [allOverlaps, firstDetails, secondDetails];
+  }
+
+  if (firstDetails.length <= 16 && secondDetails.length <= 16) {
+    let inOldButNotNew = firstDetails;
+    let inNewButNotOld = secondDetails;
+
+    for (let i = 0; i < firstDetails.length; i++) {
+      const oldPermission = firstDetails[i];
+      // complexity-ok: bounded small-input fast path (<= 16 x 16)
+      for (let j = 0; j < secondDetails.length; j++) {
+        const newPermission = secondDetails[j];
+        if (!universalPermissionDetailsOverlap(oldPermission, newPermission)) continue;
+        const [, overlaps] = universalRemoveOverlaps(newPermission, oldPermission);
+        // complexity-ok: bounded small-input fast path (<= 16 x 16)
+        for (let k = 0; k < overlaps.length; k++) {
+          allOverlaps.push({
+            overlap: overlaps[k],
+            firstDetails: oldPermission,
+            secondDetails: newPermission
+          });
+        }
+      }
+    }
+
+    for (let i = 0; i < allOverlaps.length; i++) {
+      const ov = allOverlaps[i].overlap;
+      inOldButNotNew = universalRemoveOverlapFromValuesRemainingOnly(ov, inOldButNotNew);
+      inNewButNotOld = universalRemoveOverlapFromValuesRemainingOnly(ov, inNewButNotOld);
+    }
+
+    return [allOverlaps, inOldButNotNew, inNewButNotOld];
+  }
+
+  // Index secondDetails on its highest-cardinality range dimension in O(M log M)
+  const secondDim = pickBestRangeDim(secondDetails);
+  const secondEntries = new Array<{ start: bigint; end: bigint; origIdx: number; item: UniversalPermissionDetails }>(secondDetails.length);
+  for (let j = 0; j < secondDetails.length; j++) {
+    const d = secondDetails[j];
+    secondEntries[j] = { start: getDimStart(d, secondDim), end: getDimEnd(d, secondDim), origIdx: j, item: d };
+  }
+  const secondTree = new StaticIntervalTree(secondEntries);
 
   for (let i = 0; i < firstDetails.length; i++) {
     const oldPermission = firstDetails[i];
-    for (let j = 0; j < secondDetails.length; j++) {
-      const newPermission = secondDetails[j];
+    const candidates = secondTree.queryOverlapsInOrder(getDimStart(oldPermission, secondDim), getDimEnd(oldPermission, secondDim));
+    // complexity-ok: visits only interval-tree-overlapping candidates from secondDetails
+    for (let c = 0; c < candidates.length; c++) {
+      const newPermission = candidates[c];
       if (!universalPermissionDetailsOverlap(oldPermission, newPermission)) continue;
       const [, overlaps] = universalRemoveOverlaps(newPermission, oldPermission);
+      // complexity-ok: emits overlapping segments for matched pair
       for (let k = 0; k < overlaps.length; k++) {
         allOverlaps.push({
           overlap: overlaps[k],
@@ -115,12 +240,12 @@ export function getOverlapsAndNonOverlaps(
     }
   }
 
-  for (let i = 0; i < allOverlaps.length; i++) {
-    const ov = allOverlaps[i].overlap;
-    inOldButNotNew = universalRemoveOverlapFromValuesRemainingOnly(ov, inOldButNotNew);
-    inNewButNotOld = universalRemoveOverlapFromValuesRemainingOnly(ov, inNewButNotOld);
+  if (allOverlaps.length === 0) {
+    return [allOverlaps, firstDetails, secondDetails];
   }
 
+  const inOldButNotNew = removeOverlapsFromDetailsIndexed(firstDetails, allOverlaps);
+  const inNewButNotOld = removeOverlapsFromDetailsIndexed(secondDetails, allOverlaps);
   return [allOverlaps, inOldButNotNew, inNewButNotOld];
 }
 
@@ -588,6 +713,29 @@ export function GetFirstMatchOnly(
     ];
   }
 
+  // Pick active range dimension for O(log H + k) spatial indexing once handled grows past 16
+  let indexDim: RangeDim = 'tokenId';
+  let foundActiveDim = false;
+  for (let i = 0; i < permissionsToProcess.length; i++) {
+    const p = permissionsToProcess[i];
+    if (p.usesTokenIds) {
+      indexDim = 'tokenId';
+      foundActiveDim = true;
+      break;
+    }
+    if (!foundActiveDim && p.usesTimelineTimes) {
+      indexDim = 'timelineTime';
+      foundActiveDim = true;
+    } else if (!foundActiveDim && p.usesTransferTimes) {
+      indexDim = 'transferTime';
+      foundActiveDim = true;
+    } else if (!foundActiveDim && p.usesOwnershipTimes) {
+      indexDim = 'ownershipTime';
+      foundActiveDim = true;
+    }
+  }
+  let handledIndex: AppendOnlyIntervalIndex<UniversalPermissionDetails> | null = null;
+
   for (const permission of permissionsToProcess) {
     const tokenIds = GetUintRangesWithOptions(permission.tokenIds, permission.usesTokenIds);
     const timelineTimes = GetUintRangesWithOptions(permission.timelineTimes, permission.usesTimelineTimes);
@@ -603,35 +751,58 @@ export function GetFirstMatchOnly(
     const approvalIdList = GetListWithOptions(permission.approvalIdList, permission.usesApprovalIdList);
 
     for (const tokenId of tokenIds) {
+      // complexity-ok: Cartesian expansion of permission dimensions; inner lookup is interval-indexed
       for (const timelineTime of timelineTimes) {
+        // complexity-ok: Cartesian expansion of permission dimensions; inner lookup is interval-indexed
         for (const transferTime of transferTimes) {
+          // complexity-ok: Cartesian expansion of permission dimensions; inner lookup is interval-indexed
           for (const ownershipTime of ownershipTimes) {
-            const brokenDown: UniversalPermissionDetails[] = [
-              {
-                tokenId: tokenId,
-                timelineTime: timelineTime,
-                transferTime: transferTime,
-                ownershipTime: ownershipTime,
-                toList: toList,
-                fromList: fromList,
-                initiatedByList: initiatedByList,
-                approvalIdList: approvalIdList,
+            const single: UniversalPermissionDetails = {
+              tokenId: tokenId,
+              timelineTime: timelineTime,
+              transferTime: transferTime,
+              ownershipTime: ownershipTime,
+              toList: toList,
+              fromList: fromList,
+              initiatedByList: initiatedByList,
+              approvalIdList: approvalIdList,
 
-                permanentlyPermittedTimes: permanentlyPermittedTimes,
-                permanentlyForbiddenTimes: permanentlyForbiddenTimes,
+              permanentlyPermittedTimes: permanentlyPermittedTimes,
+              permanentlyForbiddenTimes: permanentlyForbiddenTimes,
 
-                arbitraryValue
+              arbitraryValue
+            };
+
+            let remainingAfterHandledIsRemoved: UniversalPermissionDetails[] = [single];
+            if (handledIndex === null && handled.length >= 16) {
+              handledIndex = new AppendOnlyIntervalIndex<UniversalPermissionDetails>();
+              for (let hi = 0; hi < handled.length; hi++) {
+                const h = handled[hi];
+                handledIndex.append(getDimStart(h, indexDim), getDimEnd(h, indexDim), h);
               }
-            ];
-
-            let remainingAfterHandledIsRemoved = brokenDown;
-            for (let hi = 0; hi < handled.length; hi++) {
-              if (remainingAfterHandledIsRemoved.length === 0) break;
-              remainingAfterHandledIsRemoved = universalRemoveOverlapFromValuesRemainingOnly(handled[hi], remainingAfterHandledIsRemoved);
             }
+
+            if (handledIndex !== null) {
+              // Every remaining piece stays within `single[indexDim]`, so querying once returns
+              // the exact superset of overlapping handled entries in insertion order.
+              const candidates = handledIndex.queryOverlapsInOrder(getDimStart(single, indexDim), getDimEnd(single, indexDim));
+              // complexity-ok: visits only interval-tree-overlapping handled entries
+              for (let ci = 0; ci < candidates.length; ci++) {
+                if (remainingAfterHandledIsRemoved.length === 0) break;
+                remainingAfterHandledIsRemoved = universalRemoveOverlapFromValuesRemainingOnly(candidates[ci], remainingAfterHandledIsRemoved);
+              }
+            } else {
+              // complexity-ok: bounded small-input scan (handled.length < 16)
+              for (let hi = 0; hi < handled.length; hi++) {
+                if (remainingAfterHandledIsRemoved.length === 0) break;
+                remainingAfterHandledIsRemoved = universalRemoveOverlapFromValuesRemainingOnly(handled[hi], remainingAfterHandledIsRemoved);
+              }
+            }
+
+            // complexity-ok: appends surviving remainder pieces to handled and interval index
             for (let ri = 0; ri < remainingAfterHandledIsRemoved.length; ri++) {
               const remaining = remainingAfterHandledIsRemoved[ri];
-              handled.push({
+              const entry: UniversalPermissionDetails = {
                 timelineTime: remaining.timelineTime,
                 tokenId: remaining.tokenId,
                 transferTime: remaining.transferTime,
@@ -643,7 +814,11 @@ export function GetFirstMatchOnly(
                 permanentlyPermittedTimes: permanentlyPermittedTimes,
                 permanentlyForbiddenTimes: permanentlyForbiddenTimes,
                 arbitraryValue: arbitraryValue
-              });
+              };
+              handled.push(entry);
+              if (handledIndex !== null) {
+                handledIndex.append(getDimStart(entry, indexDim), getDimEnd(entry, indexDim), entry);
+              }
             }
           }
         }

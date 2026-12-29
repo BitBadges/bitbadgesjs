@@ -280,6 +280,7 @@ export const getAllTokenIdsToBeTransferred = <T extends NumberType>(transfers: i
       //If incrementIdsBy is not set, then we are not incrementing tokenIds and we can just push them once
       if (!incTokenIds && !transfer.incrementOwnershipTimesBy) {
         if (needsSortAndMerge) {
+          // complexity-ok: amortizes sortAndMerge only across transitions from incremented to non-incremented transfers
           allTokenIds.sortAndMerge();
           needsSortAndMerge = false;
         }

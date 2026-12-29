@@ -282,6 +282,7 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
     if (blAddrs.length === 0) return true;
     if (blAddrs.length <= 8) {
       for (let i = 0; i < wlAddrs.length; i++) {
+        // complexity-ok: bounded small blacklist fast path (blAddrs.length <= 8)
         if (!blAddrs.includes(wlAddrs[i])) return true;
       }
       return false;

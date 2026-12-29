@@ -106,10 +106,7 @@ export function requireBbDenom(input: string, ctx: string): string {
 
   // Anything else — unknown symbol, malformed denom, etc. — throw with
   // the registry-supported list. Mirrors resolveCoin's error shape.
-  const supported = Object.values(MAINNET_COINS_REGISTRY)
-    .map((c) => c.symbol)
-    .filter((s, i, a) => a.indexOf(s) === i)
-    .join(', ');
+  const supported = Array.from(new Set(Object.values(MAINNET_COINS_REGISTRY).map((c) => c.symbol))).join(', ');
   throw bbError(
     BBErrorCode.UNKNOWN_TOKEN,
     `Unknown denom "${trimmed}" for ${ctx}. Supported symbols: ${supported}. Or pass a canonical denom (ubadge, ibc/<SHA>).`

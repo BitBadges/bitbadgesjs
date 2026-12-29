@@ -8,7 +8,7 @@ import type {
   iUserIncomingApprovalWithDetails
 } from '@/interfaces/types/approvals.js';
 import type { iUintRange } from '@/interfaces/types/core.js';
-import { UintRangeArray } from './uintRanges.js';
+import { UintRange, UintRangeArray } from './uintRanges.js';
 import { AddressList } from './addressLists.js';
 import type { iCollectionApprovalWithDetails } from './approvals.js';
 
@@ -48,10 +48,63 @@ export function getSubscriptionRenewalConsentStatus(
   now = BigInt(Date.now())
 ) {
   if (!approval) return 'none' as const;
-  const hasFutureIntersection = approval.transferTimes.some(userWindow => faucet.transferTimes.some(faucetWindow =>
-    userWindow.end >= now && faucetWindow.end >= now && userWindow.start <= faucetWindow.end && faucetWindow.start <= userWindow.end
-  ));
-  return hasFutureIntersection ? 'recorded' as const : 'expired' as const;
+
+  const userFuture: Array<{ start: bigint; end: bigint }> = [];
+  for (let i = 0; i < approval.transferTimes.length; i++) {
+    const w = approval.transferTimes[i];
+    if (w.end >= now) {
+      userFuture.push({ start: w.start, end: w.end });
+    }
+  }
+  if (userFuture.length === 0) return 'expired' as const;
+
+  const faucetFuture: Array<{ start: bigint; end: bigint }> = [];
+  for (let i = 0; i < faucet.transferTimes.length; i++) {
+    const w = faucet.transferTimes[i];
+    if (w.end >= now) {
+      faucetFuture.push({ start: w.start, end: w.end });
+    }
+  }
+  if (faucetFuture.length === 0) return 'expired' as const;
+
+  // Bounded small-input fast path avoids sorting overhead for typical 1-4 window configs
+  if (userFuture.length * faucetFuture.length <= 64) {
+    for (let i = 0; i < userFuture.length; i++) {
+      const u = userFuture[i];
+      // complexity-ok: bounded small-input fast path (userFuture.length * faucetFuture.length <= 64)
+      for (let j = 0; j < faucetFuture.length; j++) {
+        const f = faucetFuture[j];
+        if (u.start <= f.end && f.start <= u.end) {
+          return 'recorded' as const;
+        }
+      }
+    }
+    return 'expired' as const;
+  }
+
+  // Monotone O((U + F) log(U + F)) sweep:
+  // exists (u, f) with f.start <= u.end && u.start <= f.end  <=>  exists u with max_{f: f.start <= u.end} f.end >= u.start
+  // Exact even if any input range is inverted (start > end).
+  userFuture.sort((a, b) => (a.end < b.end ? -1 : a.end > b.end ? 1 : 0));
+  faucetFuture.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+
+  let j = 0;
+  let maxFaucetEnd: bigint | null = null;
+  for (let i = 0; i < userFuture.length; i++) {
+    const u = userFuture[i];
+    // complexity-ok: monotone two-pointer advance, j increments at most faucetFuture.length times total
+    while (j < faucetFuture.length && faucetFuture[j].start <= u.end) {
+      const fEnd = faucetFuture[j].end;
+      if (maxFaucetEnd === null || fEnd > maxFaucetEnd) {
+        maxFaucetEnd = fEnd;
+      }
+      j++;
+    }
+    if (maxFaucetEnd !== null && u.start <= maxFaucetEnd) {
+      return 'recorded' as const;
+    }
+  }
+  return 'expired' as const;
 }
 
 export const getCurrentInterval = (resetTimeIntervals: iResetTimeIntervals<bigint> | undefined) => {
@@ -116,13 +169,23 @@ export const doesCollectionFollowSubscriptionProtocol = (collection?: Readonly<i
     return false;
   }
 
-  // Assert valid token IDs are only 1n-1n
-  const allSubscriptionTokenIds = [];
-  for (const approval of subscriptionApprovals) {
-    const tokenIds = UintRangeArray.From(approval.tokenIds).sortAndMerge().convert(BigInt);
-    allSubscriptionTokenIds.push(...tokenIds);
+  // Assert valid token IDs match merged union across all subscription approvals (single sortAndMerge)
+  const allSubscriptionTokenIdsSorted = new UintRangeArray<bigint>();
+  for (let i = 0; i < subscriptionApprovals.length; i++) {
+    const tokenIds = subscriptionApprovals[i].tokenIds;
+    if (Array.isArray(tokenIds)) {
+      for (let j = 0; j < tokenIds.length; j++) {
+        const r = tokenIds[j];
+        if (r !== null && r !== undefined && typeof r === 'object') {
+          Array.prototype.push.call(allSubscriptionTokenIdsSorted, new UintRange<bigint>({ start: BigInt(r.start), end: BigInt(r.end) }));
+        }
+      }
+    } else if (tokenIds !== null && tokenIds !== undefined && typeof tokenIds === 'object') {
+      const r = tokenIds as iUintRange<bigint>;
+      Array.prototype.push.call(allSubscriptionTokenIdsSorted, new UintRange<bigint>({ start: BigInt(r.start), end: BigInt(r.end) }));
+    }
   }
-  const allSubscriptionTokenIdsSorted = UintRangeArray.From(allSubscriptionTokenIds).sortAndMerge().convert(BigInt);
+  allSubscriptionTokenIdsSorted.sortAndMerge();
 
   if (allSubscriptionTokenIdsSorted.length !== 1) {
     return false;

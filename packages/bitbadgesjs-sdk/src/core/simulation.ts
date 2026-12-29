@@ -136,44 +136,57 @@ function splitAmountDenom(amountStr: string): { amount: bigint; denom: string } 
  *
  * @category Simulation
  */
+function encodeProtocolFeeKeyPart(v: string): string {
+  return `${v.length}:${v}`;
+}
+
 export function parseSimulationEvents(
   events: SimulationEvent[],
   txsInfo: TxMessageInfo[]
 ): ParsedSimulationEvents {
   const coinTransferEvents: CoinTransferEvent[] = [];
 
-  // Track protocol fee events from usedApprovalDetails for matching against transfer events
-  const protocolFeeEvents: Array<{
-    from: string;
-    to: string;
-    amount: bigint;
-    denom: string;
-    isProtocolFee: boolean;
-    fullAmountString: string;
-  }> = [];
+  // Pre-index protocol fee entries from usedApprovalDetails into O(1) lookup sets
+  // preserving exact matching semantics:
+  //   x.fullAmountString === rawAmount && x.isProtocolFee && x.from === sender && (x.to === recipient || x.to === 'community_pool')
+  const exactProtocolFeeKeys = new Set<string>();
+  const communityPoolProtocolFeeKeys = new Set<string>();
 
-  // First pass: extract protocol fee info from usedApprovalDetails
-  for (const event of events) {
-    if (event.type === 'usedApprovalDetails') {
-      const coinTransfersStr = event.attributes.find((attr) => attr.key === 'coinTransfers')?.value;
-      const coinTransfers = JSON.parse(coinTransfersStr && coinTransfersStr !== 'null' ? coinTransfersStr : '[]') as Array<{
-        From: string;
-        To: string;
-        Amount: string;
-        Denom: string;
-        IsProtocolFee: boolean;
-      }>;
+  for (let ei = 0; ei < events.length; ei++) {
+    const event = events[ei];
+    if (event.type !== 'usedApprovalDetails') continue;
 
-      protocolFeeEvents.push(
-        ...coinTransfers.map((x) => ({
-          from: x.From,
-          to: x.To,
-          amount: BigIntify(x.Amount),
-          denom: x.Denom,
-          isProtocolFee: x.IsProtocolFee,
-          fullAmountString: `${x.Amount.toString().trim()}${x.Denom}`
-        }))
-      );
+    let coinTransfersStr: string | undefined;
+    const attrs = event.attributes;
+    // complexity-ok: single pass over event attributes stopping at first match
+    for (let ai = 0; ai < attrs.length; ai++) {
+      if (attrs[ai].key === 'coinTransfers') {
+        coinTransfersStr = attrs[ai].value;
+        break;
+      }
+    }
+
+    const coinTransfers = JSON.parse(coinTransfersStr && coinTransfersStr !== 'null' ? coinTransfersStr : '[]') as Array<{
+      From: string;
+      To: string;
+      Amount: string;
+      Denom: string;
+      IsProtocolFee: boolean;
+    }>;
+
+    for (let ci = 0; ci < coinTransfers.length; ci++) {
+      const x = coinTransfers[ci];
+      // Preserve exact BigIntify validation side-effect (even on non-protocol-fee rows)
+      BigIntify(x.Amount);
+      if (!x.IsProtocolFee) continue;
+      const fullAmountString = `${x.Amount.toString().trim()}${x.Denom}`;
+      const fromEnc = encodeProtocolFeeKeyPart(x.From);
+      const amtEnc = encodeProtocolFeeKeyPart(fullAmountString);
+      if (x.To === 'community_pool') {
+        communityPoolProtocolFeeKeys.add(`${fromEnc}|${amtEnc}`);
+      } else {
+        exactProtocolFeeKeys.add(`${fromEnc}|${encodeProtocolFeeKeyPart(x.To)}|${amtEnc}`);
+      }
     }
   }
 
@@ -185,35 +198,60 @@ export function parseSimulationEvents(
   };
 
   // Process transfer / delegate / redelegate events
-  for (const event of events) {
+  for (let ei = 0; ei < events.length; ei++) {
+    const event = events[ei];
     const fields = typeToFields[event.type];
     if (!fields) continue;
 
-    const amounts = event.attributes.find((attr) => attr.key === 'amount')?.value;
-    const sender = event.attributes.find((attr) => attr.key === fields[0])?.value;
-    const recipient = event.attributes.find((attr) => attr.key === fields[1])?.value;
-
-    const allAmounts = amounts?.split(',');
-    for (const rawAmount of allAmounts ?? []) {
-      if (rawAmount && sender && recipient) {
-        const isProtocolFee = protocolFeeEvents.find(
-          (x) =>
-            x.fullAmountString === rawAmount &&
-            x.isProtocolFee &&
-            x.from === sender &&
-            (x.to === recipient || x.to === 'community_pool')
-        );
-
-        const { amount, denom } = splitAmountDenom(rawAmount);
-
-        coinTransferEvents.push({
-          from: sender,
-          to: recipient,
-          amount,
-          denom,
-          isProtocolFee: !!isProtocolFee
-        });
+    const senderKey = fields[0];
+    const recipientKey = fields[1];
+    let amounts: string | undefined;
+    let sender: string | undefined;
+    let recipient: string | undefined;
+    const attrs = event.attributes;
+    // complexity-ok: single pass over event attributes preserving first-match semantics
+    for (let ai = 0; ai < attrs.length; ai++) {
+      const attr = attrs[ai];
+      const key = attr.key;
+      if (amounts === undefined && key === 'amount') {
+        amounts = attr.value;
+      } else if (sender === undefined && key === senderKey) {
+        sender = attr.value;
+      } else if (recipient === undefined && key === recipientKey) {
+        recipient = attr.value;
       }
+    }
+
+    if (!amounts || !sender || !recipient) continue;
+    const hasFeeChecks = exactProtocolFeeKeys.size > 0 || communityPoolProtocolFeeKeys.size > 0;
+    const senderEnc = hasFeeChecks ? encodeProtocolFeeKeyPart(sender) : '';
+    const recipientEnc = exactProtocolFeeKeys.size > 0 ? encodeProtocolFeeKeyPart(recipient) : '';
+
+    const allAmounts = amounts.split(',');
+    for (let ri = 0; ri < allAmounts.length; ri++) {
+      const rawAmount = allAmounts[ri];
+      if (!rawAmount) continue;
+
+      let isProtocolFee = false;
+      if (hasFeeChecks) {
+        const amtEnc = encodeProtocolFeeKeyPart(rawAmount);
+        if (
+          (communityPoolProtocolFeeKeys.size > 0 && communityPoolProtocolFeeKeys.has(`${senderEnc}|${amtEnc}`)) ||
+          (exactProtocolFeeKeys.size > 0 && exactProtocolFeeKeys.has(`${senderEnc}|${recipientEnc}|${amtEnc}`))
+        ) {
+          isProtocolFee = true;
+        }
+      }
+
+      const { amount, denom } = splitAmountDenom(rawAmount);
+
+      coinTransferEvents.push({
+        from: sender,
+        to: recipient,
+        amount,
+        denom,
+        isProtocolFee
+      });
     }
   }
 
@@ -239,28 +277,72 @@ export function parseSimulationEvents(
 
   // Also detect IBC transfers from simulation events (covers composite msgs like SwapExactAmountInWithIBCTransfer)
   if (ibcTransferEvents.length === 0) {
-    const sendPacketEvents = events.filter((e) => e.type === 'send_packet');
-    for (const event of events) {
+    // Pre-index send_packet events by msg_index (first-match wins, including undefined msg_index) in O(S * K)
+    const packetByMsgIndex = new Map<string | undefined, { sourcePort: string; sourceChannel: string }>();
+    for (let ei = 0; ei < events.length; ei++) {
+      const event = events[ei];
+      if (event.type !== 'send_packet') continue;
+      let msgIndex: string | undefined;
+      let sourcePort: string | undefined;
+      let sourceChannel: string | undefined;
+      const attrs = event.attributes;
+      // complexity-ok: single pass over send_packet attributes preserving first-match semantics
+      for (let ai = 0; ai < attrs.length; ai++) {
+        const attr = attrs[ai];
+        const key = attr.key;
+        if (msgIndex === undefined && key === 'msg_index') {
+          msgIndex = attr.value;
+        } else if (sourcePort === undefined && key === 'packet_src_port') {
+          sourcePort = attr.value;
+        } else if (sourceChannel === undefined && key === 'packet_src_channel') {
+          sourceChannel = attr.value;
+        }
+      }
+      if (!packetByMsgIndex.has(msgIndex)) {
+        packetByMsgIndex.set(msgIndex, {
+          sourcePort: sourcePort ?? '',
+          sourceChannel: sourceChannel ?? ''
+        });
+      }
+    }
+
+    for (let ei = 0; ei < events.length; ei++) {
+      const event = events[ei];
       if (event.type !== 'ibc_transfer') continue;
 
-      const sender = event.attributes.find((attr) => attr.key === 'sender')?.value;
-      const receiver = event.attributes.find((attr) => attr.key === 'receiver')?.value;
-      const denom = event.attributes.find((attr) => attr.key === 'denom')?.value;
-      const amountStr = event.attributes.find((attr) => attr.key === 'amount')?.value;
+      let sender: string | undefined;
+      let receiver: string | undefined;
+      let denom: string | undefined;
+      let amountStr: string | undefined;
+      let msgIndex: string | undefined;
+      const attrs = event.attributes;
+      // complexity-ok: single pass over ibc_transfer attributes preserving first-match semantics
+      for (let ai = 0; ai < attrs.length; ai++) {
+        const attr = attrs[ai];
+        const key = attr.key;
+        if (sender === undefined && key === 'sender') {
+          sender = attr.value;
+        } else if (receiver === undefined && key === 'receiver') {
+          receiver = attr.value;
+        } else if (denom === undefined && key === 'denom') {
+          denom = attr.value;
+        } else if (amountStr === undefined && key === 'amount') {
+          amountStr = attr.value;
+        } else if (msgIndex === undefined && key === 'msg_index') {
+          msgIndex = attr.value;
+        }
+      }
 
       if (sender && receiver && denom && amountStr) {
-        const msgIndex = event.attributes.find((attr) => attr.key === 'msg_index')?.value;
-        const matchingPacket = sendPacketEvents.find(
-          (p) => p.attributes.find((a) => a.key === 'msg_index')?.value === msgIndex
-        );
+        const matchingPacket = packetByMsgIndex.get(msgIndex);
 
         ibcTransferEvents.push({
           from: sender,
           to: 'IBC Transfer',
           amount: BigIntify(amountStr),
           denom,
-          sourcePort: matchingPacket?.attributes.find((a) => a.key === 'packet_src_port')?.value ?? '',
-          sourceChannel: matchingPacket?.attributes.find((a) => a.key === 'packet_src_channel')?.value ?? '',
+          sourcePort: matchingPacket?.sourcePort ?? '',
+          sourceChannel: matchingPacket?.sourceChannel ?? '',
           receiver
         });
       }
@@ -277,52 +359,83 @@ export function parseSimulationEvents(
   }
 
   // Process burn / coinbase (mint) events, suppressing IBC voucher burns
-  for (const event of events) {
-    if (event.type === 'burn' || event.type === 'coinbase') {
-      const burner = event.attributes.find((attr) => attr.key === 'burner')?.value;
-      const minter = event.attributes.find((attr) => attr.key === 'minter')?.value;
-      const rawAmount = event.attributes.find((attr) => attr.key === 'amount')?.value;
+  for (let ei = 0; ei < events.length; ei++) {
+    const event = events[ei];
+    if (event.type !== 'burn' && event.type !== 'coinbase') continue;
 
-      const actor = burner || minter;
-      const destination = event.type === 'burn' ? 'Burn' : 'Mint';
-
-      if (actor && rawAmount) {
-        const { amount, denom } = splitAmountDenom(rawAmount);
-
-        // Skip burns that are IBC voucher burns (already captured as IBC transfers)
-        if (event.type === 'burn' && denom.startsWith('ibc/') && ibcBurnAmounts.has(amount.toString())) {
-          ibcBurnAmounts.delete(amount.toString());
-          continue;
-        }
-
-        coinTransferEvents.push({
-          from: event.type === 'burn' ? actor : destination,
-          to: event.type === 'burn' ? destination : actor,
-          amount,
-          denom,
-          isProtocolFee: false
-        });
+    let burner: string | undefined;
+    let minter: string | undefined;
+    let rawAmount: string | undefined;
+    const attrs = event.attributes;
+    // complexity-ok: single pass over burn/coinbase attributes preserving first-match semantics
+    for (let ai = 0; ai < attrs.length; ai++) {
+      const attr = attrs[ai];
+      const key = attr.key;
+      if (burner === undefined && key === 'burner') {
+        burner = attr.value;
+      } else if (minter === undefined && key === 'minter') {
+        minter = attr.value;
+      } else if (rawAmount === undefined && key === 'amount') {
+        rawAmount = attr.value;
       }
+    }
+
+    const actor = burner || minter;
+    const destination = event.type === 'burn' ? 'Burn' : 'Mint';
+
+    if (actor && rawAmount) {
+      const { amount, denom } = splitAmountDenom(rawAmount);
+
+      // Skip burns that are IBC voucher burns (already captured as IBC transfers)
+      if (event.type === 'burn' && denom.startsWith('ibc/') && ibcBurnAmounts.has(amount.toString())) {
+        ibcBurnAmounts.delete(amount.toString());
+        continue;
+      }
+
+      coinTransferEvents.push({
+        from: event.type === 'burn' ? actor : destination,
+        to: event.type === 'burn' ? destination : actor,
+        amount,
+        denom,
+        isProtocolFee: false
+      });
     }
   }
 
   // Process badge transfer events from usedApprovalDetails
   const badgeTransferEvents: BadgeTransferEvent[] = [];
-  for (const event of events) {
-    if (event.type === 'usedApprovalDetails') {
-      const from = event.attributes.find((attr) => attr.key === 'from')?.value;
-      const to = event.attributes.find((attr) => attr.key === 'to')?.value;
-      const collectionId = event.attributes.find((attr) => attr.key === 'collectionId')?.value;
-      const balancesStr = event.attributes.find((attr) => attr.key === 'balances')?.value;
-      const balancesObj = JSON.parse(balancesStr && balancesStr !== 'null' ? balancesStr : '[]') as iBalance<bigint>[];
+  for (let ei = 0; ei < events.length; ei++) {
+    const event = events[ei];
+    if (event.type !== 'usedApprovalDetails') continue;
 
-      badgeTransferEvents.push({
-        from: from ?? '',
-        to: to ?? '',
-        balances: BalanceArray.From(balancesObj).convert(BigIntify),
-        collectionId: collectionId ?? ''
-      });
+    let from: string | undefined;
+    let to: string | undefined;
+    let collectionId: string | undefined;
+    let balancesStr: string | undefined;
+    const attrs = event.attributes;
+    // complexity-ok: single pass over usedApprovalDetails attributes preserving first-match semantics
+    for (let ai = 0; ai < attrs.length; ai++) {
+      const attr = attrs[ai];
+      const key = attr.key;
+      if (from === undefined && key === 'from') {
+        from = attr.value;
+      } else if (to === undefined && key === 'to') {
+        to = attr.value;
+      } else if (collectionId === undefined && key === 'collectionId') {
+        collectionId = attr.value;
+      } else if (balancesStr === undefined && key === 'balances') {
+        balancesStr = attr.value;
+      }
     }
+
+    const balancesObj = JSON.parse(balancesStr && balancesStr !== 'null' ? balancesStr : '[]') as iBalance<bigint>[];
+
+    badgeTransferEvents.push({
+      from: from ?? '',
+      to: to ?? '',
+      balances: BalanceArray.From(balancesObj).convert(BigIntify),
+      collectionId: collectionId ?? ''
+    });
   }
 
   return { coinTransferEvents, badgeTransferEvents, ibcTransferEvents };

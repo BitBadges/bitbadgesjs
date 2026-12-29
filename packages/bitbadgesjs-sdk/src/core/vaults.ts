@@ -65,8 +65,20 @@ export function inspectVaultCollection(collection: Readonly<iCollectionDoc<bigin
     actions.withdraw = { approvalIds: [], requiresSelection: false };
   }
 
+  let approvalsById: Map<string, (typeof approvals)[number]> | null = null;
+  if (actions.withdraw.approvalIds.length > 4) {
+    approvalsById = new Map();
+    for (let i = 0; i < approvals.length; i++) {
+      const a = approvals[i];
+      if (!approvalsById.has(a.approvalId)) {
+        approvalsById.set(a.approvalId, a);
+      }
+    }
+  }
+
   const withdrawTiers: VaultWithdrawTier[] = actions.withdraw.approvalIds.map((approvalId) => {
-    const approval = approvals.find((a) => a.approvalId === approvalId);
+    // complexity-ok: Map lookup for > 4 withdraw tiers, bounded <= 4 linear scan otherwise
+    const approval = approvalsById ? approvalsById.get(approvalId) : approvals.find((a) => a.approvalId === approvalId);
     const amounts = approval?.approvalCriteria?.approvalAmounts;
     const perInitiated = amounts?.perInitiatedByAddressApprovalAmount;
     const dailyLimitBaseUnits = perInitiated !== undefined && BigInt(perInitiated) > 0n ? String(perInitiated) : null;

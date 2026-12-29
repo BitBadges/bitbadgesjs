@@ -91,8 +91,15 @@ export const paymentRequestV2TermsSchema = z
         fail('Reusable links must have unlimited fixed payments');
       if (o.distinctPayers && o.payer.kind === 'addresses' && BigInt(o.requiredPayments ?? '1') > BigInt(o.payer.addresses.length))
         fail('Required distinct payers exceed eligible roster');
-      if (new Set(o.payouts.map((p) => `${p.recipient}:${p.denom}`)).size !== o.payouts.length) fail('Duplicate payout recipient and denomination');
-      if (o.payer.kind === 'addresses' && o.payer.addresses.some((payer) => o.payouts.some((p) => p.recipient === payer)))
+      const payoutKeys = new Set<string>();
+      const payoutRecipients = new Set<string>();
+      for (let pi = 0; pi < o.payouts.length; pi++) {
+        const p = o.payouts[pi];
+        payoutKeys.add(`${p.recipient}:${p.denom}`);
+        payoutRecipients.add(p.recipient);
+      }
+      if (payoutKeys.size !== o.payouts.length) fail('Duplicate payout recipient and denomination');
+      if (o.payer.kind === 'addresses' && o.payer.addresses.some((payer) => payoutRecipients.has(payer)))
         fail('Eligible payers cannot also receive a payout');
       for (const p of o.payouts)
         if (BigInt(p.amount) * BigInt(o.partial?.targetUnits ?? o.requiredPayments ?? '1') >= COIN_AMOUNT_LIMIT)
@@ -124,8 +131,38 @@ export function getPaymentRequestV2Type({ kind, obligations: terms }: PaymentReq
     )
   )
     return 'custom';
-  const payoutShape = (term: PaymentObligation) => [...new Set(term.payouts.map((p) => `${p.recipient}:${p.denom}`))].sort().join('|');
-  if (!terms.every((term) => payoutShape(term) === payoutShape(terms[0]))) return 'custom';
+  const firstPayouts = terms[0].payouts;
+  const firstSet = new Set<string>();
+  let hasPipeChar = false;
+  for (let i = 0; i < firstPayouts.length; i++) {
+    const k = `${firstPayouts[i].recipient}:${firstPayouts[i].denom}`;
+    if (!hasPipeChar && k.includes('|')) hasPipeChar = true;
+    firstSet.add(k);
+  }
+  if (!hasPipeChar) {
+    for (let ti = 1; ti < terms.length; ti++) {
+      const payouts = terms[ti].payouts;
+      const seen = new Set<string>();
+      // complexity-ok: linear O(P) set equality check without per-term sorting
+      for (let pi = 0; pi < payouts.length; pi++) {
+        const k = `${payouts[pi].recipient}:${payouts[pi].denom}`;
+        if (k.includes('|')) {
+          hasPipeChar = true;
+          break;
+        }
+        if (!firstSet.has(k)) return 'custom';
+        seen.add(k);
+      }
+      if (hasPipeChar) break;
+      if (seen.size !== firstSet.size) return 'custom';
+    }
+  }
+  if (hasPipeChar) {
+    const payoutShape = (term: PaymentObligation) => [...new Set(term.payouts.map((p) => `${p.recipient}:${p.denom}`))].sort().join('|');
+    const firstShape = payoutShape(terms[0]);
+    // complexity-ok: fallback for synthetic pipe-containing strings only
+    if (!terms.every((term) => payoutShape(term) === firstShape)) return 'custom';
+  }
   const payers = new Set(terms.flatMap((term) => (term.payer.kind === 'addresses' ? term.payer.addresses : [])));
   return payers.size === 1 ? 'installments' : payers.size === terms.length ? 'all' : 'custom';
 }

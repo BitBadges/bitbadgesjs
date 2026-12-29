@@ -64,6 +64,7 @@ import {
 import type { CollectionApprovalPermissionWithDetails } from './permissions.js';
 import { CollectionApprovalPermission } from './permissions.js';
 import { UintRange, UintRangeArray } from './uintRanges.js';
+import { OrderedIntervalList } from './interval-index.js';
 import { AllDefaultValues, getPotentialUpdatesForTimelineValues, getUpdateCombinationsToCheck } from './validate-utils.js';
 
 const { getReservedAddressList, getReservedTrackerList } = AddressList;
@@ -2809,6 +2810,11 @@ interface ApprovalCriteriaWithIsApproved {
   approvalCriteria: (ApprovalCriteria<bigint> | null)[];
 }
 
+const getPermissionTokenIdStart = (d: UniversalPermissionDetails): bigint =>
+  typeof d.tokenId.start === 'bigint' ? d.tokenId.start : BigInt(d.tokenId.start);
+const getPermissionTokenIdEnd = (d: UniversalPermissionDetails): bigint =>
+  typeof d.tokenId.end === 'bigint' ? d.tokenId.end : BigInt(d.tokenId.end);
+
 /**
  * @category Approvals / Transferability
  *
@@ -2816,6 +2822,7 @@ interface ApprovalCriteriaWithIsApproved {
  */
 export function getFirstMatchOnlyWithApprovalCriteria(permissions: UniversalPermission[]): UniversalPermissionDetails[] {
   let handled: UniversalPermissionDetails[] = [];
+  let handledList: OrderedIntervalList<UniversalPermissionDetails> | null = null;
 
   for (const permission of permissions) {
     const tokenIds = GetUintRangesWithOptions(permission.tokenIds, permission.usesTokenIds);
@@ -2826,8 +2833,11 @@ export function getFirstMatchOnlyWithApprovalCriteria(permissions: UniversalPerm
     const permanentlyForbiddenTimes = GetUintRangesWithOptions(permission.permanentlyForbiddenTimes, true);
 
     for (const tokenId of tokenIds) {
+      // complexity-ok: Cartesian expansion of approval dimensions; inner handled lookup is interval-indexed
       for (const timelineTime of timelineTimes) {
+        // complexity-ok: Cartesian expansion of approval dimensions; inner handled lookup is interval-indexed
         for (const transferTime of transferTimes) {
+          // complexity-ok: Cartesian expansion of approval dimensions; inner handled lookup is interval-indexed
           for (const ownershipTime of ownershipTimes) {
             const approvalCriteria: ApprovalCriteria<bigint>[] = [permission.arbitraryValue.approvalCriteria ?? null];
 
@@ -2851,12 +2861,93 @@ export function getFirstMatchOnlyWithApprovalCriteria(permissions: UniversalPerm
               arbitraryValue: arbValue
             };
 
-            // `handled` elements are mutually disjoint, so a single O(H) pass splits
-            // each overlapping element in `handled` and subtracts overlaps from `single`.
+            if (handledList === null && handled.length >= 16) {
+              handledList = new OrderedIntervalList<UniversalPermissionDetails>();
+              for (let hi = 0; hi < handled.length; hi++) {
+                const h = handled[hi];
+                handledList.append(getPermissionTokenIdStart(h), getPermissionTokenIdEnd(h), h);
+              }
+              handled = [];
+            }
+
+            if (handledList !== null) {
+              const sStart = getPermissionTokenIdStart(single);
+              const sEnd = getPermissionTokenIdEnd(single);
+              const matches = handledList.queryOverlapsInOrder(sStart, sEnd);
+              if (matches.length === 0) {
+                handledList.append(sStart, sEnd, single);
+                continue;
+              }
+
+              const newOverlaps: UniversalPermissionDetails[] = [];
+              let inBrokenDownButNotHandled: UniversalPermissionDetails[] = [single];
+
+              // complexity-ok: visits only tokenId-overlapping handled entries from interval treap
+              for (let mi = 0; mi < matches.length; mi++) {
+                const node = matches[mi];
+                const h = node.item;
+                if (!universalPermissionDetailsOverlap(single, h)) {
+                  continue;
+                }
+
+                const [, ovs] = universalRemoveOverlaps(h, single);
+                if (ovs.length === 0) {
+                  continue;
+                }
+
+                let remH: UniversalPermissionDetails[] = [h];
+                const mergedApprovalCriteria: (ApprovalCriteria<bigint> | null)[] = h.arbitraryValue.approvalCriteria.concat(
+                  single.arbitraryValue.approvalCriteria
+                );
+                const mergedArbValue: ApprovalCriteriaWithIsApproved = {
+                  isApproved: single.arbitraryValue.isApproved && h.arbitraryValue.isApproved,
+                  approvalCriteria: mergedApprovalCriteria
+                };
+
+                // complexity-ok: bounded by overlap split count for matched pair
+                for (let oi = 0; oi < ovs.length; oi++) {
+                  const ov = ovs[oi];
+                  remH = universalRemoveOverlapFromValuesRemainingOnly(ov, remH);
+                  if (inBrokenDownButNotHandled.length > 0) {
+                    inBrokenDownButNotHandled = universalRemoveOverlapFromValuesRemainingOnly(ov, inBrokenDownButNotHandled);
+                  }
+                  newOverlaps.push({
+                    timelineTime: ov.timelineTime,
+                    tokenId: ov.tokenId,
+                    transferTime: ov.transferTime,
+                    ownershipTime: ov.ownershipTime,
+                    toList: ov.toList,
+                    fromList: ov.fromList,
+                    initiatedByList: ov.initiatedByList,
+                    approvalIdList: ov.approvalIdList,
+                    permanentlyPermittedTimes: permanentlyPermittedTimes,
+                    permanentlyForbiddenTimes: permanentlyForbiddenTimes,
+                    arbitraryValue: mergedArbValue
+                  });
+                }
+
+                handledList.replaceNode(node, remH, getPermissionTokenIdStart, getPermissionTokenIdEnd);
+              }
+
+              // complexity-ok: appends surviving remainder pieces to ordered interval treap
+              for (let bi = 0; bi < inBrokenDownButNotHandled.length; bi++) {
+                const b = inBrokenDownButNotHandled[bi];
+                handledList.append(getPermissionTokenIdStart(b), getPermissionTokenIdEnd(b), b);
+              }
+              // complexity-ok: appends newly merged overlap pieces to ordered interval treap
+              for (let oi = 0; oi < newOverlaps.length; oi++) {
+                const o = newOverlaps[oi];
+                handledList.append(getPermissionTokenIdStart(o), getPermissionTokenIdEnd(o), o);
+              }
+              continue;
+            }
+
+            // Bounded small-input fast path (handled.length < 16)
             const nextHandled: UniversalPermissionDetails[] = [];
             const newOverlaps: UniversalPermissionDetails[] = [];
             let inBrokenDownButNotHandled: UniversalPermissionDetails[] = [single];
 
+            // complexity-ok: bounded small-input scan (handled.length < 16)
             for (let hi = 0; hi < handled.length; hi++) {
               const h = handled[hi];
               if (!universalPermissionDetailsOverlap(single, h)) {
@@ -2879,6 +2970,7 @@ export function getFirstMatchOnlyWithApprovalCriteria(permissions: UniversalPerm
                 approvalCriteria: mergedApprovalCriteria
               };
 
+              // complexity-ok: bounded small-input scan (handled.length < 16)
               for (let oi = 0; oi < ovs.length; oi++) {
                 const ov = ovs[oi];
                 remH = universalRemoveOverlapFromValuesRemainingOnly(ov, remH);
@@ -2900,14 +2992,17 @@ export function getFirstMatchOnlyWithApprovalCriteria(permissions: UniversalPerm
                 });
               }
 
+              // complexity-ok: bounded small-input scan (handled.length < 16)
               for (let ri = 0; ri < remH.length; ri++) {
                 nextHandled.push(remH[ri]);
               }
             }
 
+            // complexity-ok: bounded small-input scan (handled.length < 16)
             for (let bi = 0; bi < inBrokenDownButNotHandled.length; bi++) {
               nextHandled.push(inBrokenDownButNotHandled[bi]);
             }
+            // complexity-ok: bounded small-input scan (handled.length < 16)
             for (let oi = 0; oi < newOverlaps.length; oi++) {
               nextHandled.push(newOverlaps[oi]);
             }
@@ -2916,6 +3011,10 @@ export function getFirstMatchOnlyWithApprovalCriteria(permissions: UniversalPerm
         }
       }
     }
+  }
+
+  if (handledList !== null) {
+    handled = handledList.toArray();
   }
 
   // Reversing before ES2019+ stable ascending sort preserves the exact tie-breaking order

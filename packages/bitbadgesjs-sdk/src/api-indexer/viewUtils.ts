@@ -10,6 +10,7 @@ export function resolveViewDocs<D extends { _docId: string }>(ids: string[] | un
   if (!ids || ids.length === 0) return [];
   if (!docs || docs.length === 0) return ids.map(() => undefined);
   if (ids.length <= 4 && docs.length <= 16) {
+    // complexity-ok: bounded small-input fast path (<= 4 ids x <= 16 docs)
     return ids.map((id) => docs.find((d) => d._docId === id));
   }
   const byId = new Map<string, D>();
