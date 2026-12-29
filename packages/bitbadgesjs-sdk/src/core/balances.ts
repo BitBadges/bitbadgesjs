@@ -379,10 +379,11 @@ export const applyIncrementsToBalances = <T extends NumberType>(
   return balancesToReturn;
 };
 
-function rangesContainBigInt<T extends NumberType>(ranges: iUintRange<T>[], target: bigint): boolean {
+function rangesContainBigInt<T extends NumberType>(ranges: iUintRange<T>[] | null | undefined, target: bigint): boolean {
+  if (!ranges) return false;
   for (let i = 0; i < ranges.length; i++) {
     const r = ranges[i];
-    if (BigInt(r.start) <= target && target <= BigInt(r.end)) {
+    if (r && typeof r === 'object' && BigInt(r.start) <= target && target <= BigInt(r.end)) {
       return true;
     }
   }
@@ -402,11 +403,13 @@ function rangesContainBigInt<T extends NumberType>(ranges: iUintRange<T>[], targ
  */
 export const getBalanceForIdAndTime = <T extends NumberType>(id: T, time: T, balances: iBalance<T>[]) => {
   const convertFunction = getConverterFunction(id);
+  if (!balances) return convertFunction(0n);
   const idBig = BigInt(id);
   const timeBig = BigInt(time);
   let amount = 0n;
   for (let i = 0; i < balances.length; i++) {
     const balance = balances[i];
+    if (!balance || typeof balance !== 'object') continue;
     if (rangesContainBigInt(balance.tokenIds, idBig) && rangesContainBigInt(balance.ownershipTimes, timeBig)) {
       amount += BigInt(balance.amount);
     }
@@ -437,10 +440,12 @@ export const getBalanceForIdNow = <T extends NumberType>(id: T, balances: iBalan
  */
 export function getBalancesForId<T extends NumberType>(tokenId: T, balances: iBalance<T>[]): BalanceArray<T> {
   const matchingBalances = new BalanceArray<T>();
+  if (!balances) return matchingBalances;
   const idBig = BigInt(tokenId);
 
   for (let i = 0; i < balances.length; i++) {
     const balance = balances[i];
+    if (!balance || typeof balance !== 'object') continue;
     if (rangesContainBigInt(balance.tokenIds, idBig)) {
       Array.prototype.push.call(
         matchingBalances,
@@ -465,10 +470,12 @@ export function getBalancesForId<T extends NumberType>(tokenId: T, balances: iBa
  */
 export function getBalancesForTime<T extends NumberType>(time: T, balances: iBalance<T>[]): BalanceArray<T> {
   const matchingBalances = new BalanceArray<T>();
+  if (!balances) return matchingBalances;
   const timeBig = BigInt(time);
 
   for (let i = 0; i < balances.length; i++) {
     const balance = balances[i];
+    if (!balance || typeof balance !== 'object') continue;
     if (rangesContainBigInt(balance.ownershipTimes, timeBig)) {
       Array.prototype.push.call(matchingBalances, new Balance(balance));
     }
@@ -487,10 +494,20 @@ export function getBalancesForTime<T extends NumberType>(time: T, balances: iBal
  */
 export function filterZeroBalances<T extends NumberType>(balances: iBalance<T>[]) {
   const newBalances = new BalanceArray<T>();
+  if (!balances) return newBalances;
   for (let i = 0; i < balances.length; i++) {
     const balance = balances[i];
-    if (balance && BigInt(balance.amount) > 0 && balance.tokenIds.length > 0 && balance.ownershipTimes.length > 0) {
-      Array.prototype.push.call(newBalances, new Balance(balance));
+    if (
+      balance &&
+      typeof balance === 'object' &&
+      BigInt(balance.amount) > 0 &&
+      (balance.tokenIds?.length ?? 0) > 0 &&
+      (balance.ownershipTimes?.length ?? 0) > 0
+    ) {
+      const built = new Balance(balance);
+      if (built.tokenIds.length > 0 && built.ownershipTimes.length > 0) {
+        Array.prototype.push.call(newBalances, built);
+      }
     }
   }
 

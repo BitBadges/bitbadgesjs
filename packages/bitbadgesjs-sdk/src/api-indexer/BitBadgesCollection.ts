@@ -95,6 +95,7 @@ import {
 } from './requests/collections.js';
 import { BitBadgesApiRoutes } from './requests/routes.js';
 import type { iStandardsInfo } from './standards-info.js';
+import { resolveViewDocs } from './viewUtils.js';
 
 const NEW_COLLECTION_ID = '0';
 
@@ -1284,20 +1285,6 @@ export function convertCollectionMap<T extends NumberType, U extends NumberType>
       return [key, value ? value.convert(convertFunction) : undefined];
     })
   );
-}
-
-function resolveViewDocs<D extends { _docId: string }>(ids: string[] | undefined, docs: D[] | undefined): (D | undefined)[] {
-  if (!ids || ids.length === 0) return [];
-  if (!docs || docs.length === 0) return ids.map(() => undefined);
-  if (ids.length <= 4 && docs.length <= 16) {
-    return ids.map((id) => docs.find((d) => d._docId === id));
-  }
-  const byId = new Map<string, D>();
-  for (let i = 0; i < docs.length; i++) {
-    const doc = docs[i];
-    if (!byId.has(doc._docId)) byId.set(doc._docId, doc);
-  }
-  return ids.map((id) => byId.get(id));
 }
 
 /**

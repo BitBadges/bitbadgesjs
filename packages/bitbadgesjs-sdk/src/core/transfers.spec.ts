@@ -1264,5 +1264,38 @@ describe('Transfers', () => {
       expect(restored.ethSignatureProofs).toBeDefined();
       expect(restored.ethSignatureProofs![0].nonce).toBe('nonce-123');
     });
+
+    it('does not underflow on string-typed TransferWithIncrements with incrementOwnershipTimesBy and zero durationFromTimestamp/blockTime', () => {
+      const startBalance = [
+        {
+          amount: '10',
+          tokenIds: [{ start: '1', end: '10' }],
+          ownershipTimes: [{ start: '1', end: '100' }]
+        }
+      ];
+      const stringTransfers: iTransferWithIncrements<string>[] = [
+        {
+          from: 'Mint',
+          toAddresses: [genTestAddress(), genTestAddress(), genTestAddress()],
+          incrementTokenIdsBy: '0',
+          incrementOwnershipTimesBy: '5',
+          durationFromTimestamp: '0',
+          balances: [
+            {
+              amount: '1',
+              tokenIds: [{ start: '1', end: '2' }],
+              ownershipTimes: [{ start: '1', end: '2' }] // size=2 != increment 5 => slow path
+            }
+          ]
+        }
+      ];
+
+      const remaining = getBalancesAfterTransfers(startBalance, stringTransfers, '0');
+      // Deducted 1 from tokenIds [1..2] at ownershipTimes [1..2], [6..7], [11..12]
+      expect(remaining.getBalanceForIdAndTime('1', '1')).toBe('9');
+      expect(remaining.getBalanceForIdAndTime('1', '6')).toBe('9');
+      expect(remaining.getBalanceForIdAndTime('1', '11')).toBe('9');
+      expect(remaining.getBalanceForIdAndTime('1', '3')).toBe('10');
+    });
   });
 });

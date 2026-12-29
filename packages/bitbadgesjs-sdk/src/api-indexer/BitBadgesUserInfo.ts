@@ -35,6 +35,7 @@ import type {
   iTransferActivityDoc
 } from './docs-types/interfaces.js';
 import { BitBadgesApiRoutes } from './requests/routes.js';
+import { dedupeByDocId, resolveViewDocs } from './viewUtils.js';
 
 /**
  * @category Interfaces
@@ -463,23 +464,23 @@ export class BitBadgesUserInfo<T extends NumberType> extends ProfileDoc<T> imple
   }
 
   getClaimActivityView(viewId: string) {
-    return resolveUserViewDocs(this.views[viewId]?.ids, this.claimActivity) as ClaimActivityDoc<T>[];
+    return resolveViewDocs(this.views[viewId]?.ids, this.claimActivity) as ClaimActivityDoc<T>[];
   }
 
   getPointsActivityView(viewId: string) {
-    return resolveUserViewDocs(this.views[viewId]?.ids, this.pointsActivity) as PointsActivityDoc<T>[];
+    return resolveViewDocs(this.views[viewId]?.ids, this.pointsActivity) as PointsActivityDoc<T>[];
   }
 
   getSIWBBRequestsView(viewId: string) {
-    return resolveUserViewDocs(this.views[viewId]?.ids, this.siwbbRequests) as SIWBBRequestDoc<T>[];
+    return resolveViewDocs(this.views[viewId]?.ids, this.siwbbRequests) as SIWBBRequestDoc<T>[];
   }
 
   getAccountActivityView(viewId: string) {
-    return resolveUserViewDocs(this.views[viewId]?.ids, this.activity) as TransferActivityDoc<T>[];
+    return resolveViewDocs(this.views[viewId]?.ids, this.activity) as TransferActivityDoc<T>[];
   }
 
   getAccountBalancesView(viewId: string) {
-    return resolveUserViewDocs(this.views[viewId]?.ids, this.collected) as BalanceDocWithDetails<T>[];
+    return resolveViewDocs(this.views[viewId]?.ids, this.collected) as BalanceDocWithDetails<T>[];
   }
 
   getCollectionIdsView(viewId: string): string[] {
@@ -585,32 +586,6 @@ export function convertAccountMap<T extends NumberType, U extends NumberType>(
       return [key, value ? value.convert(convertFunction) : undefined];
     })
   );
-}
-
-function resolveUserViewDocs<D extends { _docId: string }>(ids: string[] | undefined, docs: D[] | undefined): (D | undefined)[] {
-  if (!ids || ids.length === 0) return [];
-  if (!docs || docs.length === 0) return ids.map(() => undefined);
-  if (ids.length <= 4 && docs.length <= 16) {
-    return ids.map((id) => docs.find((d) => d._docId === id));
-  }
-  const byId = new Map<string, D>();
-  for (let i = 0; i < docs.length; i++) {
-    const doc = docs[i];
-    if (!byId.has(doc._docId)) byId.set(doc._docId, doc);
-  }
-  return ids.map((id) => byId.get(id));
-}
-
-function dedupeByDocId<D extends { _docId: string }>(items: D[]): D[] {
-  const seen = new Set<string>();
-  const result: D[] = [];
-  for (const item of items) {
-    if (!seen.has(item._docId)) {
-      seen.add(item._docId);
-      result.push(item);
-    }
-  }
-  return result;
 }
 
 function updateAccountWithResponse<T extends NumberType>(

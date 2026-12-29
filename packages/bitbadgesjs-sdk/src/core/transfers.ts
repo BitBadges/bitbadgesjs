@@ -516,10 +516,17 @@ export const getBalancesAfterTransfers = <T extends NumberType>(
           }
         } else {
           //If incrementIdsBy is set, then we need to increment the tokenIds after each transfer
-          const durationEnd = transfer.durationFromTimestamp
-            ? safeSubtractKeepLeft(safeAddKeepLeft(blockTime, transfer.durationFromTimestamp), 1n)
-            : undefined;
-          const durationOwnershipTimes = durationEnd !== undefined ? UintRangeArray.From([{ start: blockTime, end: durationEnd }]) : undefined;
+          const hasIncOwnership = Boolean(transfer.incrementOwnershipTimesBy && BigInt(transfer.incrementOwnershipTimesBy) !== 0n);
+          const hasDuration = Boolean(transfer.durationFromTimestamp && BigInt(transfer.durationFromTimestamp) > 0n);
+          const durationOwnershipTimes =
+            !hasIncOwnership && hasDuration && numRecipients > 1n
+              ? UintRangeArray.From([
+                  {
+                    start: blockTime,
+                    end: safeSubtractKeepLeft(safeAddKeepLeft(blockTime, transfer.durationFromTimestamp!), 1n)
+                  }
+                ])
+              : undefined;
 
           for (let i = 0n; i < numRecipients; i++) {
             for (const tokenId of tokenIds) {
@@ -540,10 +547,10 @@ export const getBalancesAfterTransfers = <T extends NumberType>(
                 }
               }
 
-              if (transfer.incrementOwnershipTimesBy) {
+              if (hasIncOwnership) {
                 for (const ownershipTime of ownershipTimes) {
-                  ownershipTime.start = safeAddKeepLeft(ownershipTime.start, transfer.incrementOwnershipTimesBy);
-                  ownershipTime.end = safeAddKeepLeft(ownershipTime.end, transfer.incrementOwnershipTimesBy);
+                  ownershipTime.start = safeAddKeepLeft(ownershipTime.start, transfer.incrementOwnershipTimesBy!);
+                  ownershipTime.end = safeAddKeepLeft(ownershipTime.end, transfer.incrementOwnershipTimesBy!);
                 }
               } else if (durationOwnershipTimes) {
                 ownershipTimes = durationOwnershipTimes;
