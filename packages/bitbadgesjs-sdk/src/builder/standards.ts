@@ -87,13 +87,15 @@ const lifecycle: Record<string, Lifecycle> = {
     unsupported: ['A dedicated one-shot collection builder in this catalog.']
   },
   subscription: {
-    summary: 'Time-bounded access with separately authorized renewal payments.',
+    summary:
+      'Time-bounded access with separately authorized renewal payments (v1 recurring approvals and v2 atomic upgrades, proration, per-seat scaling, isolated trials, add-ons, and zero-float CoinPullAllowance renewals).',
     actionGroup: 'subscriptions',
     constraints: [
-      'Paid access and renewal consent are independent. Future access is not current access.',
-      'Recorded consent does not guarantee balance, executor availability, or successful renewal.'
+      'Paid access and renewal consent are independent. Future access is not current access. Cancellation never revokes already-paid ownership times.',
+      'Recorded consent or CoinPullAllowance does not guarantee subscriber balance, executor availability, or successful renewal.',
+      'Subscriptions v2 atomic upgrades preserve periodEnd (and deterministic billingPeriodId) while burning remaining old-tier ownership inside the same AtomicContext.'
     ],
-    unsupported: ['Automatic plan switching, prorations, and refunds of paid access.']
+    unsupported: ['Automatic retroactive cash refunds of already-settled bank coin transfers without a merchant-funded escrow/credit pool.']
   },
   'spendable-credit': {
     inspectionFamily: 'spendable-credit',

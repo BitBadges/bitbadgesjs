@@ -1053,7 +1053,15 @@ add_preset_approval({
 - DON'T forget allowOverrideTimestamp: true — subscriptions need this so each mint gets its own start timestamp.
 - DON'T span multiple token IDs inside a single faucet approval: each faucet approval must target exactly one token ID (e.g. \`[{ "start": "1", "end": "1" }]\`). For multi-tier subscriptions, use a contiguous \`validTokenIds\` range \`[{ "start": "1", "end": "<N>" }]\` with one single-ID faucet approval per tier.
 - DON'T set coinTransfers override flags to true — for standard subscription payments, both overrideFromWithApproverAddress and overrideToWithInitiator must be false.
-- DON'T set noCustomOwnershipTimes: true in invariants — subscriptions require noCustomOwnershipTimes: false (or omit the invariant) because each subscription period mints a new ownershipTime window.`
+- DON'T set noCustomOwnershipTimes: true in invariants — subscriptions require noCustomOwnershipTimes: false (or omit the invariant) because each subscription period mints a new ownershipTime window.
+
+### Subscriptions v2 (Heterogeneous Tiers, Atomic Upgrades, Seats, Trials, Add-ons, Pull Allowances)
+
+- Pass \`version: "2"\` (or \`tierConfigs[]\`, \`upgradePolicy\`, \`trials[]\`, \`addOns[]\`, \`coupons[]\`, \`seatsEnabled\`) to \`buildSubscription\` / \`build_subscription\` to generate a Subscriptions v2 \`MsgUniversalUpdateCollection\`.
+- **Atomic Mid-Period Upgrades (P1)**: \`subscription-upgrade-<i>-to-<j>\` uses \`requiredTokenSurrenders\` (burns remaining \`[now, periodEnd]\` of tier \`i\` to \`bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7gvmv\` with \`mustExhaustFutureOwnership: true\`) + \`timeWindowBounds\` (\`allowPrecalcFromSurrender: true\`) + \`prorationMode\` (\`TIME_PRORATION_MODE_CEIL_PERIODS\` BB-146 metered default, or \`TIME_PRORATION_MODE_LINEAR_CEIL\`). Always pass \`expectedMaxEndTime\` in \`precalculationOptions\` as an on-chain CAS guard.
+- **Zero-Float Direct Renewals (P2)**: Use \`MsgGrantCoinPullAllowance\` / \`MsgRevokeCoinPullAllowance\` / \`MsgExecuteCoinPullAllowance\` (via \`bb subscriptions grant-pull\`, \`revoke-pull\`, \`subscribe --v2\`, \`downgrade\`) for 1x protocol fee, post-expiry \`graceWindowAfterMs\` dunning retries, immutable \`termsHash\`, and B2B sponsored seats (\`subscriber != beneficiary\`).
+- **Trial & Coupon Anti-Laundering**: Trials MUST mint isolated token IDs (\`1000 + tierIndex\`) and coupons mint \`3000 + idx\` — never paid tier IDs — so they cannot be burned for discounted upgrades.
+- **Granular Cancellation**: \`bb subscriptions cancel\` emits 1-tx \`MsgRevokeCoinPullAllowance\` (v2) or 1-tx \`MsgDeleteIncomingApproval\` (v1) without touching unrelated approvals or paid access.`
   },
   {
     id: 'immutability',

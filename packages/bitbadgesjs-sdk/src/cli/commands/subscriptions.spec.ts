@@ -10,13 +10,18 @@ describe('subscriptionsCommand shape', () => {
     const names = subscriptionsCommand.commands.map((c) => c.name()).sort();
     // Per-standard `build` removed in CLI v2 (#0399); use `bb build subscription`.
     expect(names).toEqual([
+      'add-seats',
       'cancel',
       'charge-due',
       'claim',
+      'downgrade',
       'enable-renewal',
+      'grant-pull',
       'list',
+      'revoke-pull',
       'status',
-      'subscribe'
+      'subscribe',
+      'upgrade'
     ]);
   });
 

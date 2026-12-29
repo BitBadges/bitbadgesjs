@@ -157,6 +157,97 @@ export interface iRecurringOwnershipTimes<T extends NumberType> {
 /**
  * @category Interfaces
  */
+/**
+ * Constrains variable ownership-time windows on IncrementedBalances and supplies
+ * the reference duration denominator for TimeProrationMode coin pricing.
+ *
+ * @category Interfaces
+ */
+export interface iTimeWindowBounds<T extends NumberType> {
+  /** Minimum total milliseconds across transfer ownershipTimes (must be > 0 when active). */
+  minDurationMs: T;
+  /** Maximum total milliseconds across transfer ownershipTimes ("0" = unbounded up to MaxUint64). */
+  maxDurationMs: T;
+  /** Reference billing/rental duration denominator for TimeProrationMode (required > 0 when proration is used). */
+  referenceDurationMs: T;
+  /** If true, every ownershipTime range in the transfer must have start >= blockTimeMs. */
+  requireStartAtOrAfterNow: boolean;
+  /** Maximum allowed |earliestStart - blockTimeMs| when > 0. */
+  maxStartDriftMs: T;
+  /** Allows PrecalculateBalancesFromApproval to compute exact [blockTimeMs, T_end] directly from requiredTokenSurrenders[0]. */
+  allowPrecalcFromSurrender: boolean;
+}
+
+/**
+ * Enforces an atomic token surrender (e.g. burning an old subscription tier)
+ * inside the same AtomicContext as the primary transfer and coinTransfers.
+ *
+ * @category Interfaces
+ */
+export interface iRequiredTokenSurrender<T extends NumberType> {
+  /** 0 resolves to the current collection (same convention as MustOwnTokens). */
+  collectionId: T;
+  /** Source token IDs that must be surrendered. */
+  tokenIds: iUintRange<T>[];
+  /** Base amount to surrender per ownership-time unit (multiplied by scalingMultiplier when allowAmountScaling is true). */
+  amount: T;
+  /** Party surrendering tokens: "initiator" (default / empty) or "recipient". */
+  fromParty?: string;
+  /** Destination bech32 address (e.g. canonical burn address or escrow; never Mint/Total/All). */
+  toAddress: string;
+  /** When true, surrendered ownershipTimes must exactly equal the primary transfer's ownershipTimes. */
+  matchTransferOwnershipTimes: boolean;
+  /** When true, after surrender executes, fromParty must hold 0 balance of tokenIds across [blockTimeMs, MaxUint64]. */
+  mustExhaustFutureOwnership: boolean;
+}
+
+/**
+ * Scoped, recurring direct-pull payment authorization inside x/tokenization.
+ *
+ * @category Interfaces
+ */
+export interface iCoinPullAllowance<T extends NumberType> {
+  allowanceId: string;
+  subscriber: string;
+  beneficiary: string;
+  collectionId: T;
+  approvalId: string;
+  approvalVersion: T;
+  /** Base64 or hex SHA-256 digest of canonical deterministic PullAllowanceTerms bytes. */
+  termsHash: string;
+  denom: string;
+  maxAmountPerPeriod: T;
+  quantity: T;
+  startTimeMs: T;
+  periodLengthMs: T;
+  chargeWindowBeforeMs: T;
+  graceWindowAfterMs: T;
+  validUntilMs: T;
+  maxExecutorFee: T;
+  revoked: boolean;
+  lastPulledPeriodIdx: T;
+  hasPulledOnce: boolean;
+  spentInLastPeriod: T;
+}
+
+/**
+ * Canonical payload hashed into CoinPullAllowance.termsHash.
+ *
+ * @category Interfaces
+ */
+export interface iPullAllowanceTerms<T extends NumberType> {
+  collectionId: T;
+  approvalId: string;
+  approvalVersion: T;
+  denom: string;
+  totalPricePerUnit: T;
+  payouts: iCoinTransfer<T>[];
+  periodLengthMs: T;
+}
+
+/**
+ * @category Interfaces
+ */
 export interface iIncrementedBalances<T extends NumberType> {
   /** The starting balances for each transfer. Order number corresponds to the number of times we increment. */
   startBalances: iBalance<T>[];
@@ -172,10 +263,12 @@ export interface iIncrementedBalances<T extends NumberType> {
   recurringOwnershipTimes: iRecurringOwnershipTimes<T>;
   /** Whether to allow the override with any valid ID. */
   allowOverrideWithAnyValidToken: boolean;
-  /** When true, transfers can be any evenly divisible integer multiple of startBalances. coinTransfers scale by the same multiplier. All other fields must be zero/false/nil. */
+  /** When true, transfers can be any evenly divisible integer multiple of startBalances. coinTransfers scale by the same multiplier. */
   allowAmountScaling: boolean;
   /** Maximum allowed scaling multiplier. Must be > 0 when allowAmountScaling is true. 0 means N/A (scaling disabled). */
   maxScalingMultiplier: T;
+  /** Optional variable time-window bounds (mutually exclusive with durationFromTimestamp, incrementOwnershipTimesBy, and recurringOwnershipTimes). */
+  timeWindowBounds?: iTimeWindowBounds<T>;
 }
 
 /**
@@ -404,6 +497,8 @@ export interface iApprovalCriteria<T extends NumberType> {
   allowBackedMinting?: boolean;
   /** If true, this collection approval allows special wrapping operations (CosmosCoinWrapperPath). When false, this approval cannot be used for transfers involving wrapping addresses. This prevents accidental allowances when toListIds is "All". */
   allowSpecialWrapping?: boolean;
+  /** Atomic token surrenders executed inside the same AtomicContext as coinTransfers (Subscriptions v2 upgrades, trade-ins, crafting). */
+  requiredTokenSurrenders?: iRequiredTokenSurrender<T>[];
 }
 
 /**

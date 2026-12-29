@@ -102,6 +102,7 @@ export const blankCriteria = (id: string): Required<iApprovalCriteriaWithDetails
     },
     mustPrioritize: false,
     allowBackedMinting: false,
-    allowSpecialWrapping: false
+    allowSpecialWrapping: false,
+    requiredTokenSurrenders: []
   };
 };

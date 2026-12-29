@@ -436,6 +436,19 @@ export interface iApprovalIdentifierDetails<T extends NumberType> {
 /**
  * @category Interfaces
  */
+export type TimeProrationMode =
+  | 'TIME_PRORATION_MODE_UNSPECIFIED'
+  | 'TIME_PRORATION_MODE_CEIL_PERIODS'
+  | 'TIME_PRORATION_MODE_LINEAR_CEIL';
+
+export type PullOutcome =
+  | 'PULL_OUTCOME_UNSPECIFIED'
+  | 'PULL_OUTCOME_EXECUTED'
+  | 'PULL_OUTCOME_INSUFFICIENT_BALANCE';
+
+/**
+ * @category Interfaces
+ */
 export interface iPrecalculationOptions<T extends NumberType> {
   /** The timestamp to use for the transfer. */
   overrideTimestamp?: T;
@@ -443,6 +456,10 @@ export interface iPrecalculationOptions<T extends NumberType> {
   tokenIdsOverride?: iUintRange<T>[];
   /** When > 0 and allowAmountScaling is true on the approval, all precalculated balance amounts are multiplied by this value. Must be <= maxScalingMultiplier. 0 or absent means no scaling (returns 1x base). */
   scalingMultiplier?: T;
+  /** Optional CAS / race guard for allowPrecalcFromSurrender: reverts if computed max ownershipTime.End exceeds this timestamp. */
+  expectedMaxEndTime?: T;
+  /** Optional slippage cap: maximum total coin amount initiator consents to pay (per denom) after proration/scaling. */
+  maxCoinPayment?: iCosmosCoin<T>[];
 }
 
 /**
@@ -495,6 +512,14 @@ export interface iCoinTransfer<T extends NumberType> {
    * Whether or not to override the to address with the initiator of the transaction.
    */
   overrideToWithInitiator: boolean;
+  /**
+   * Optional time-window proration mode (requires IncrementedBalances.timeWindowBounds with referenceDurationMs > 0).
+   */
+  prorationMode?: TimeProrationMode | 'CEIL_PERIODS' | 'LINEAR_CEIL' | number;
+  /**
+   * Optional minimum coin amount floor per coin entry when prorationMode is LINEAR_CEIL ("0" = none).
+   */
+  minCoinAmount?: T;
 }
 
 /** @category Interfaces */

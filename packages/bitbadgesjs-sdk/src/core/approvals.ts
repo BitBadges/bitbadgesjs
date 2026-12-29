@@ -35,7 +35,9 @@ import type {
   iPredeterminedBalances,
   iPredeterminedOrderCalculationMethod,
   iRecurringOwnershipTimes,
+  iRequiredTokenSurrender,
   iResetTimeIntervals,
+  iTimeWindowBounds,
   iUserIncomingApproval,
   iUserIncomingApprovalWithDetails,
   iUserOutgoingApproval,
@@ -662,6 +664,91 @@ export class RecurringOwnershipTimes<T extends NumberType>
  *
  * @category Approvals / Transferability
  */
+export class TimeWindowBounds<T extends NumberType> extends BaseNumberTypeClass<TimeWindowBounds<T>> implements iTimeWindowBounds<T> {
+  minDurationMs: T;
+  maxDurationMs: T;
+  referenceDurationMs: T;
+  requireStartAtOrAfterNow: boolean;
+  maxStartDriftMs: T;
+  allowPrecalcFromSurrender: boolean;
+
+  constructor(msg?: Partial<iTimeWindowBounds<T>> | null) {
+    super();
+    const sample = msg?.minDurationMs ?? msg?.maxDurationMs ?? msg?.referenceDurationMs ?? msg?.maxStartDriftMs;
+    const zero = (sample !== undefined ? getConverterFunction(sample)(0) : '0') as T;
+    this.minDurationMs = msg?.minDurationMs ?? zero;
+    this.maxDurationMs = msg?.maxDurationMs ?? zero;
+    this.referenceDurationMs = msg?.referenceDurationMs ?? zero;
+    this.requireStartAtOrAfterNow = msg?.requireStartAtOrAfterNow ?? false;
+    this.maxStartDriftMs = msg?.maxStartDriftMs ?? zero;
+    this.allowPrecalcFromSurrender = msg?.allowPrecalcFromSurrender ?? false;
+  }
+
+  getNumberFieldNames(): string[] {
+    return ['minDurationMs', 'maxDurationMs', 'referenceDurationMs', 'maxStartDriftMs'];
+  }
+
+  convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): TimeWindowBounds<U> {
+    return new TimeWindowBounds<U>({
+      minDurationMs: convertFunction(this.minDurationMs),
+      maxDurationMs: convertFunction(this.maxDurationMs),
+      referenceDurationMs: convertFunction(this.referenceDurationMs),
+      requireStartAtOrAfterNow: this.requireStartAtOrAfterNow,
+      maxStartDriftMs: convertFunction(this.maxStartDriftMs),
+      allowPrecalcFromSurrender: this.allowPrecalcFromSurrender
+    });
+  }
+}
+
+export class RequiredTokenSurrender<T extends NumberType>
+  extends BaseNumberTypeClass<RequiredTokenSurrender<T>>
+  implements iRequiredTokenSurrender<T>
+{
+  collectionId: T;
+  tokenIds: UintRangeArray<T>;
+  amount: T;
+  fromParty?: string;
+  toAddress: string;
+  matchTransferOwnershipTimes: boolean;
+  mustExhaustFutureOwnership: boolean;
+
+  constructor(msg: iRequiredTokenSurrender<T>) {
+    super();
+    this.collectionId = msg.collectionId;
+    this.tokenIds = UintRangeArray.From(msg.tokenIds ?? []);
+    this.amount = msg.amount;
+    if (msg.fromParty !== undefined) {
+      this.fromParty = msg.fromParty;
+    }
+    this.toAddress = msg.toAddress;
+    this.matchTransferOwnershipTimes = msg.matchTransferOwnershipTimes;
+    this.mustExhaustFutureOwnership = msg.mustExhaustFutureOwnership;
+  }
+
+  getNumberFieldNames(): string[] {
+    return ['collectionId', 'amount'];
+  }
+
+  convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): RequiredTokenSurrender<U> {
+    return new RequiredTokenSurrender<U>({
+      collectionId: convertFunction(this.collectionId),
+      tokenIds: this.tokenIds.convert(convertFunction),
+      amount: convertFunction(this.amount),
+      ...(this.fromParty !== undefined ? { fromParty: this.fromParty } : {}),
+      toAddress: this.toAddress,
+      matchTransferOwnershipTimes: this.matchTransferOwnershipTimes,
+      mustExhaustFutureOwnership: this.mustExhaustFutureOwnership
+    });
+  }
+
+  toBech32Addresses(prefix: string): RequiredTokenSurrender<T> {
+    return new RequiredTokenSurrender<T>({
+      ...this,
+      toAddress: convertListIdToBech32(this.toAddress, prefix)
+    });
+  }
+}
+
 export class IncrementedBalances<T extends NumberType> extends BaseNumberTypeClass<IncrementedBalances<T>> implements iIncrementedBalances<T> {
   startBalances: BalanceArray<T>;
   incrementTokenIdsBy: T;
@@ -672,6 +759,7 @@ export class IncrementedBalances<T extends NumberType> extends BaseNumberTypeCla
   allowOverrideWithAnyValidToken: boolean;
   allowAmountScaling: boolean;
   maxScalingMultiplier: T;
+  timeWindowBounds?: TimeWindowBounds<T>;
 
   constructor(
     msg?:
@@ -704,6 +792,9 @@ export class IncrementedBalances<T extends NumberType> extends BaseNumberTypeCla
     this.allowOverrideWithAnyValidToken = msg?.allowOverrideWithAnyValidToken ?? false;
     this.allowAmountScaling = msg?.allowAmountScaling ?? false;
     this.maxScalingMultiplier = msg?.maxScalingMultiplier ?? zero;
+    if (msg?.timeWindowBounds) {
+      this.timeWindowBounds = new TimeWindowBounds<T>(msg.timeWindowBounds);
+    }
   }
 
   getNumberFieldNames(): string[] {
@@ -721,7 +812,8 @@ export class IncrementedBalances<T extends NumberType> extends BaseNumberTypeCla
         recurringOwnershipTimes: this.recurringOwnershipTimes.convert(convertFunction),
         allowOverrideWithAnyValidToken: this.allowOverrideWithAnyValidToken,
         allowAmountScaling: this.allowAmountScaling,
-        maxScalingMultiplier: convertFunction(this.maxScalingMultiplier ?? ('0' as T))
+        maxScalingMultiplier: convertFunction(this.maxScalingMultiplier ?? ('0' as T)),
+        ...(this.timeWindowBounds ? { timeWindowBounds: this.timeWindowBounds.convert(convertFunction) } : {})
       })
     );
   }
@@ -1812,6 +1904,7 @@ export class ApprovalCriteria<T extends NumberType> extends BaseNumberTypeClass<
   evmQueryChallenges?: EVMQueryChallenge<T>[];
   allowBackedMinting?: boolean;
   allowSpecialWrapping?: boolean;
+  requiredTokenSurrenders?: RequiredTokenSurrender<T>[];
 
   constructor(msg: iApprovalCriteria<T>) {
     super();
@@ -1840,6 +1933,9 @@ export class ApprovalCriteria<T extends NumberType> extends BaseNumberTypeClass<
     this.evmQueryChallenges = msg.evmQueryChallenges?.map((x) => new EVMQueryChallenge(x));
     this.allowBackedMinting = msg.allowBackedMinting;
     this.allowSpecialWrapping = msg.allowSpecialWrapping;
+    if (msg.requiredTokenSurrenders !== undefined) {
+      this.requiredTokenSurrenders = msg.requiredTokenSurrenders.map((x) => new RequiredTokenSurrender(x));
+    }
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ApprovalCriteria<U> {
@@ -1908,7 +2004,10 @@ export class ApprovalCriteria<T extends NumberType> extends BaseNumberTypeClass<
   toBech32Addresses(prefix: string): ApprovalCriteria<T> {
     return new ApprovalCriteria({
       ...this,
-      coinTransfers: this.coinTransfers?.map((x) => x.toBech32Addresses(prefix))
+      coinTransfers: this.coinTransfers?.map((x) => x.toBech32Addresses(prefix)),
+      ...(this.requiredTokenSurrenders !== undefined
+        ? { requiredTokenSurrenders: this.requiredTokenSurrenders.map((x) => x.toBech32Addresses(prefix)) }
+        : {})
     });
   }
 }

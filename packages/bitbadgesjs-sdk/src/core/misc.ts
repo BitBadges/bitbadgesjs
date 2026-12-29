@@ -188,6 +188,8 @@ export class CoinTransfer<T extends NumberType> extends BaseNumberTypeClass<Coin
   coins: CosmosCoin<T>[];
   overrideFromWithApproverAddress: boolean;
   overrideToWithInitiator: boolean;
+  prorationMode?: iCoinTransfer<T>['prorationMode'];
+  minCoinAmount?: T;
 
   constructor(coinTransfer: iCoinTransfer<T>) {
     super();
@@ -195,10 +197,16 @@ export class CoinTransfer<T extends NumberType> extends BaseNumberTypeClass<Coin
     this.coins = coinTransfer.coins.map((b) => new CosmosCoin(b));
     this.overrideFromWithApproverAddress = coinTransfer.overrideFromWithApproverAddress;
     this.overrideToWithInitiator = coinTransfer.overrideToWithInitiator;
+    if (coinTransfer.prorationMode !== undefined) {
+      this.prorationMode = coinTransfer.prorationMode;
+    }
+    if (coinTransfer.minCoinAmount !== undefined) {
+      this.minCoinAmount = coinTransfer.minCoinAmount;
+    }
   }
 
   getNumberFieldNames(): string[] {
-    return [];
+    return this.minCoinAmount !== undefined ? ['minCoinAmount'] : [];
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CoinTransfer<U> {
@@ -206,20 +214,27 @@ export class CoinTransfer<T extends NumberType> extends BaseNumberTypeClass<Coin
       to: this.to,
       coins: this.coins.map((b) => b.convert(convertFunction)),
       overrideFromWithApproverAddress: this.overrideFromWithApproverAddress,
-      overrideToWithInitiator: this.overrideToWithInitiator
+      overrideToWithInitiator: this.overrideToWithInitiator,
+      ...(this.prorationMode !== undefined ? { prorationMode: this.prorationMode } : {}),
+      ...(this.minCoinAmount !== undefined ? { minCoinAmount: convertFunction(this.minCoinAmount) } : {})
     });
   }
 
   toProto(): prototokenization.CoinTransfer {
-    return new prototokenization.CoinTransfer(this.convert(Stringify));
+    return new prototokenization.CoinTransfer(this.convert(Stringify) as any);
   }
 
   static fromProto<U extends NumberType>(item: prototokenization.CoinTransfer, convertFunction: (item: NumberType) => U): CoinTransfer<U> {
+    const raw = item as any;
     return new CoinTransfer<U>({
       to: item.to,
       coins: item.coins.map((b) => CosmosCoin.fromProto(b, convertFunction)),
       overrideFromWithApproverAddress: item.overrideFromWithApproverAddress,
-      overrideToWithInitiator: item.overrideToWithInitiator
+      overrideToWithInitiator: item.overrideToWithInitiator,
+      ...(raw.prorationMode !== undefined && raw.prorationMode !== 0 ? { prorationMode: raw.prorationMode } : {}),
+      ...(raw.minCoinAmount !== undefined && raw.minCoinAmount !== '' && raw.minCoinAmount !== '0'
+        ? { minCoinAmount: convertFunction(raw.minCoinAmount) }
+        : {})
     });
   }
 
@@ -398,16 +413,26 @@ export class PrecalculationOptions<T extends NumberType> extends BaseNumberTypeC
   overrideTimestamp?: T;
   tokenIdsOverride?: UintRangeArray<T>;
   scalingMultiplier?: T;
+  expectedMaxEndTime?: T;
+  maxCoinPayment?: CosmosCoin<T>[];
 
   constructor(data: iPrecalculationOptions<T>) {
     super();
     this.overrideTimestamp = data.overrideTimestamp;
     this.tokenIdsOverride = data.tokenIdsOverride ? UintRangeArray.From(data.tokenIdsOverride) : undefined;
     this.scalingMultiplier = data.scalingMultiplier;
+    if (data.expectedMaxEndTime !== undefined) {
+      this.expectedMaxEndTime = data.expectedMaxEndTime;
+    }
+    if (data.maxCoinPayment !== undefined) {
+      this.maxCoinPayment = data.maxCoinPayment.map((c) => new CosmosCoin(c));
+    }
   }
 
   getNumberFieldNames(): string[] {
-    return ['overrideTimestamp', 'scalingMultiplier'];
+    return this.expectedMaxEndTime !== undefined
+      ? ['overrideTimestamp', 'scalingMultiplier', 'expectedMaxEndTime']
+      : ['overrideTimestamp', 'scalingMultiplier'];
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): PrecalculationOptions<U> {
@@ -418,10 +443,17 @@ export class PrecalculationOptions<T extends NumberType> extends BaseNumberTypeC
     proto: prototokenization.PrecalculationOptions,
     convertFunction: (item: NumberType) => U
   ): PrecalculationOptions<U> {
+    const raw = proto as any;
     return new PrecalculationOptions({
       overrideTimestamp: convertFunction(proto.overrideTimestamp),
       tokenIdsOverride: proto.tokenIdsOverride ? UintRangeArray.From(proto.tokenIdsOverride).convert(convertFunction) : undefined,
-      scalingMultiplier: convertFunction(proto.scalingMultiplier ?? '0')
+      scalingMultiplier: convertFunction(proto.scalingMultiplier ?? '0'),
+      ...(raw.expectedMaxEndTime !== undefined && raw.expectedMaxEndTime !== '' && raw.expectedMaxEndTime !== '0'
+        ? { expectedMaxEndTime: convertFunction(raw.expectedMaxEndTime) }
+        : {}),
+      ...(Array.isArray(raw.maxCoinPayment) && raw.maxCoinPayment.length > 0
+        ? { maxCoinPayment: raw.maxCoinPayment.map((c: any) => CosmosCoin.fromProto(c, convertFunction)) }
+        : {})
     });
   }
 }

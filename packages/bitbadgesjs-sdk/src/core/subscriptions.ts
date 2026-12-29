@@ -11,6 +11,15 @@ import type { iUintRange } from '@/interfaces/types/core.js';
 import { UintRangeArray } from './uintRanges.js';
 import { AddressList } from './addressLists.js';
 import type { iCollectionApprovalWithDetails } from './approvals.js';
+import {
+  detectSubscriptionVersion,
+  isSubscriptionV2FaucetApproval,
+  isSubscriptionV2TrialApproval,
+  isSubscriptionV2AddOnApproval,
+  isSubscriptionV2CouponApproval
+} from './subscriptions-v2.js';
+
+export * from './subscriptions-v2.js';
 
 type SubscriptionAccessBalance = {
   amount: bigint | string | number;
@@ -104,11 +113,6 @@ export const doesCollectionFollowSubscriptionProtocol = (collection?: Readonly<i
     return false;
   }
 
-  const subscriptionApprovals = collection.collectionApprovals.filter((approval) => isSubscriptionFaucetApproval(approval));
-  if (subscriptionApprovals.length < 1) {
-    return false;
-  }
-
   // Since we removed timelineTimes, we just check if the standard exists
   const found = collection.standards.includes('Subscriptions');
 
@@ -116,7 +120,43 @@ export const doesCollectionFollowSubscriptionProtocol = (collection?: Readonly<i
     return false;
   }
 
-  // Assert valid token IDs are only 1n-1n
+  const v1Faucets = collection.collectionApprovals.filter((approval) => isSubscriptionFaucetApproval(approval));
+  const v2Version = detectSubscriptionVersion(collection);
+
+  if (v2Version === '2') {
+    const v2MintApprovals = collection.collectionApprovals.filter(
+      (approval) =>
+        isSubscriptionV2FaucetApproval(approval) ||
+        isSubscriptionV2TrialApproval(approval) ||
+        isSubscriptionV2AddOnApproval(approval) ||
+        isSubscriptionV2CouponApproval(approval)
+    );
+    if (v2MintApprovals.length < 1) {
+      return false;
+    }
+    const covered = UintRangeArray.From(
+      v2MintApprovals.flatMap((approval) => UintRangeArray.From(approval.tokenIds).sortAndMerge().convert(BigInt))
+    )
+      .sortAndMerge()
+      .convert(BigInt);
+    const valid = UintRangeArray.From(collection.validTokenIds).sortAndMerge().convert(BigInt);
+    if (valid.length !== covered.length) {
+      return false;
+    }
+    for (let i = 0; i < valid.length; i++) {
+      if (valid[i].start !== covered[i].start || valid[i].end !== covered[i].end) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  const subscriptionApprovals = v1Faucets;
+  if (subscriptionApprovals.length < 1) {
+    return false;
+  }
+
+  // Assert valid token IDs are only contiguous 1..N matching the faucet approvals
   const allSubscriptionTokenIds = [];
   for (const approval of subscriptionApprovals) {
     const tokenIds = UintRangeArray.From(approval.tokenIds).sortAndMerge().convert(BigInt);

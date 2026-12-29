@@ -827,6 +827,239 @@
         "tiers": {
           "type": "number"
         },
+        "version": {
+          "type": "string",
+          "enum": [
+            "1",
+            "2"
+          ],
+          "description": "Protocol version: '1' (default when no v2 features specified) or '2' (atomic upgrades, seats, trials, add-ons)."
+        },
+        "tierConfigs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Human-readable tier name (e.g. \"Basic\", \"Pro\", \"Enterprise\")."
+              },
+              "description": {
+                "type": "string",
+                "description": "Optional tier description."
+              },
+              "price": {
+                "type": "number",
+                "description": "Tier price in display units (use with top-level or tier-level denom & recipient, OR specify payouts[])."
+              },
+              "denom": {
+                "type": "string",
+                "description": "Optional tier-specific coin symbol or denom (defaults to top-level denom)."
+              },
+              "recipient": {
+                "type": "string",
+                "description": "Optional tier-specific payout address (defaults to top-level recipient)."
+              },
+              "payouts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "recipient": {
+                      "type": "string"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "denom": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "recipient",
+                    "amount",
+                    "denom"
+                  ]
+                },
+                "description": "Optional multi-recipient revenue split payouts for this tier."
+              },
+              "interval": {
+                "type": "string",
+                "description": "Optional tier-specific billing interval (defaults to top-level interval)."
+              },
+              "seatsEnabled": {
+                "type": "boolean",
+                "description": "Enable B2B per-seat quantity scaling (allowAmountScaling + mid-cycle seat top-up approval)."
+              },
+              "maxSeats": {
+                "type": "number",
+                "description": "Maximum seats per transfer when seatsEnabled is true (default 100)."
+              },
+              "seatTopUpMinAmount": {
+                "type": "number",
+                "description": "Optional minimum coin floor (display units) for mid-cycle LINEAR_CEIL seat top-ups."
+              },
+              "uri": {
+                "type": "string",
+                "description": "Optional per-tier token metadata URI."
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "description": "Subscriptions v2: heterogeneous tier definitions (one Token ID 1..N per entry)."
+        },
+        "upgradePolicy": {
+          "type": "string",
+          "enum": [
+            "full-period-diff",
+            "time-prorated",
+            "none"
+          ],
+          "description": "Subscriptions v2: atomic mid-period upgrade proration policy ('full-period-diff' = BB-146 CEIL_PERIODS default, 'time-prorated' = LINEAR_CEIL, 'none')."
+        },
+        "minUpgradeCoinAmount": {
+          "type": "number",
+          "description": "Optional minimum coin floor in display units for 'time-prorated' upgrades."
+        },
+        "trials": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "tierIndex": {
+                "type": "number",
+                "description": "1-based tier index this trial previews (mints isolated Trial Token ID 1000 + tierIndex)."
+              },
+              "duration": {
+                "type": "string",
+                "description": "Trial duration shorthand (e.g. \"7d\", \"14d\")."
+              },
+              "price": {
+                "type": "number",
+                "description": "Optional intro trial price in display units (default 0 = free trial)."
+              },
+              "denom": {
+                "type": "string",
+                "description": "Optional coin symbol/denom for paid intro trials (defaults to tier denom)."
+              },
+              "recipient": {
+                "type": "string",
+                "description": "Optional payout recipient for paid intro trials (defaults to tier recipient)."
+              },
+              "name": {
+                "type": "string",
+                "description": "Optional trial display name."
+              },
+              "uri": {
+                "type": "string",
+                "description": "Optional trial token metadata URI."
+              }
+            },
+            "required": [
+              "tierIndex",
+              "duration"
+            ]
+          },
+          "description": "Subscriptions v2: isolated free or intro-priced trials (Token ID 1000 + tierIndex; never upgradeable into paid credit)."
+        },
+        "addOns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Human-readable add-on name (e.g. \"+100GB Storage\", \"Dedicated Support\")."
+              },
+              "price": {
+                "type": "number",
+                "description": "Add-on price per billing cycle in display units."
+              },
+              "denom": {
+                "type": "string",
+                "description": "Coin symbol or denom (defaults to top-level denom)."
+              },
+              "recipient": {
+                "type": "string",
+                "description": "Payout recipient address (defaults to top-level recipient)."
+              },
+              "interval": {
+                "type": "string",
+                "description": "Billing interval for the add-on (defaults to top-level interval)."
+              },
+              "coTermed": {
+                "type": "boolean",
+                "description": "If true, add-on uses TimeWindowBounds + LINEAR_CEIL proration to co-term with active base plan."
+              },
+              "minCoinAmount": {
+                "type": "number",
+                "description": "Optional minimum coin floor (display units) when coTermed is true."
+              },
+              "uri": {
+                "type": "string",
+                "description": "Optional add-on token metadata URI."
+              }
+            },
+            "required": [
+              "name",
+              "price"
+            ]
+          },
+          "description": "Subscriptions v2: gated add-ons requiring an active base tier (Token ID 2000 + k)."
+        },
+        "coupons": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "tierIndex": {
+                "type": "number",
+                "description": "1-based tier index this promo coupon applies to (mints isolated Promo Token ID 3000 + idx)."
+              },
+              "discountPrice": {
+                "type": "number",
+                "description": "Promotional first-cycle price in display units."
+              },
+              "merkleRoot": {
+                "type": "string",
+                "description": "64-character SHA-256 hex merkle root of hashed coupon codes / allowlist."
+              },
+              "maxRedemptions": {
+                "type": "number",
+                "description": "Optional overall redemption cap across all users (0 = unlimited)."
+              },
+              "name": {
+                "type": "string",
+                "description": "Optional promo description/name."
+              },
+              "uri": {
+                "type": "string",
+                "description": "Optional promo token metadata URI."
+              }
+            },
+            "required": [
+              "tierIndex",
+              "discountPrice",
+              "merkleRoot"
+            ]
+          },
+          "description": "Subscriptions v2: merkle-gated promotional discount coupons (isolated Token ID 3000 + k)."
+        },
+        "seatsEnabled": {
+          "type": "boolean",
+          "description": "Subscriptions v2: enable B2B per-seat scaling (allowAmountScaling + seat top-up approvals) across tiers."
+        },
+        "maxSeats": {
+          "type": "number",
+          "description": "Subscriptions v2: default max seats per transfer when seatsEnabled is true (default 100)."
+        },
         "transferable": {
           "type": "boolean"
         },
