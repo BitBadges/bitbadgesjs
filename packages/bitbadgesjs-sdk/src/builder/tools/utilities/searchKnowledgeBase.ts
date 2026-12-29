@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { getConceptsDocsContent } from '../../resources/conceptsDocs.js';
 import { getExamplesDocsContent } from '../../resources/examplesDocs.js';
 import { getMasterPromptContent } from '../../resources/masterPrompt.js';
-import { getRecipesContent, RECIPES } from '../../resources/recipes.js';
+import { getRecipesContent } from '../../resources/recipes.js';
 import { getLearningsContent } from '../../resources/learnings.js';
 import { getErrorPatternsContent } from '../../resources/errorPatterns.js';
 import { getFrontendDocsContent } from '../../resources/frontendDocs.js';
@@ -140,10 +140,14 @@ function scoreRelevance(section: KnowledgeSection, queryTerms: string[]): number
   return keywordScore + bonus;
 }
 
+let cachedKnowledgeIndex: KnowledgeSection[] | null = null;
+
 /**
- * Build the full knowledge index
+ * Build (and cache) the full knowledge index lazily on first search call.
  */
 function buildKnowledgeIndex(): KnowledgeSection[] {
+  if (cachedKnowledgeIndex) return cachedKnowledgeIndex;
+
   const sections: KnowledgeSection[] = [];
 
   // Docs
@@ -168,6 +172,7 @@ function buildKnowledgeIndex(): KnowledgeSection[] {
   // Workflows
   sections.push(...splitBySections(getWorkflowsContent(), 'workflows', 'docs'));
 
+  cachedKnowledgeIndex = sections;
   return sections;
 }
 

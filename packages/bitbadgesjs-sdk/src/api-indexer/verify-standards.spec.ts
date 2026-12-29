@@ -1,0 +1,505 @@
+import { verifyStandardsCompliance } from './verify-standards.js';
+import { generateAliasAddressForIBCBackedDenom } from '../core/aliases.js';
+
+const MAX_UINT64 = '18446744073709551615';
+const FOREVER = [{ start: '1', end: MAX_UINT64 }];
+const TOKEN_ONE = [{ start: '1', end: '1' }];
+const VALID_CREATOR = 'bb10r39fueph9fq7a6lgswu4zdsg8t3gxlqvvvyvn';
+const USDC_IBC = 'ibc/F082B65C88E4B6D5EF1DB243CDA1D331D002759E938A0F5CD3FFDC5D53B3E349';
+
+function completeTracking(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    overallApprovalAmount: '0',
+    perToAddressApprovalAmount: '0',
+    perFromAddressApprovalAmount: '0',
+    perInitiatedByAddressApprovalAmount: '0',
+    amountTrackerId: id,
+    resetTimeIntervals: { startTime: '0', intervalLength: '0' },
+    ...overrides
+  };
+}
+
+function completeMaxNumTransfers(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    overallMaxNumTransfers: '0',
+    perToAddressMaxNumTransfers: '0',
+    perFromAddressMaxNumTransfers: '0',
+    perInitiatedByAddressMaxNumTransfers: '0',
+    amountTrackerId: id,
+    resetTimeIntervals: { startTime: '0', intervalLength: '0' },
+    ...overrides
+  };
+}
+
+function frozenApprovalPermissions() {
+  return {
+    canUpdateCollectionApprovals: [
+      {
+        fromListId: 'All',
+        toListId: 'All',
+        initiatedByListId: 'All',
+        transferTimes: FOREVER,
+        tokenIds: FOREVER,
+        ownershipTimes: FOREVER,
+        approvalId: 'All',
+        permanentlyPermittedTimes: [],
+        permanentlyForbiddenTimes: FOREVER
+      }
+    ]
+  };
+}
+
+function baseTx(valueOverrides: Record<string, unknown>) {
+  return {
+    messages: [
+      {
+        typeUrl: '/tokenization.MsgUniversalUpdateCollection',
+        value: {
+          creator: VALID_CREATOR,
+          collectionId: '0',
+          standards: ['Agent Wallet'],
+          validTokenIds: TOKEN_ONE,
+          defaultBalances: {
+            balances: [],
+            outgoingApprovals: [],
+            incomingApprovals: [],
+            autoApproveAllIncomingTransfers: true,
+            autoApproveSelfInitiatedOutgoingTransfers: true,
+            autoApproveSelfInitiatedIncomingTransfers: true,
+            userPermissions: {
+              canUpdateOutgoingApprovals: [],
+              canUpdateIncomingApprovals: [],
+              canUpdateAutoApproveSelfInitiatedOutgoingTransfers: [],
+              canUpdateAutoApproveSelfInitiatedIncomingTransfers: [],
+              canUpdateAutoApproveAllIncomingTransfers: []
+            }
+          },
+          collectionMetadata: { uri: 'https://example.com/agent-wallet.json', customData: '' },
+          tokenMetadata: [],
+          collectionApprovals: [],
+          invariants: {
+            noForcefulPostMintTransfers: true
+          },
+          collectionPermissions: {},
+          ...valueOverrides
+        }
+      }
+    ]
+  };
+}
+
+describe('verifyStandardsCompliance — Agent Wallet parity with bitbadgeschain verify_standards.go', () => {
+  it('passes valid escrow-funded Agent Wallet with maxNumTransfers cap and noForcefulPostMintTransfers', () => {
+    const tx = baseTx({
+      collectionApprovals: [
+        {
+          approvalId: 'agent-escrow-spend',
+          fromListId: 'Mint',
+          toListId: 'AllWithoutMint',
+          initiatedByListId: VALID_CREATOR,
+          transferTimes: FOREVER,
+          tokenIds: TOKEN_ONE,
+          ownershipTimes: FOREVER,
+          approvalCriteria: {
+            overridesFromOutgoingApprovals: true,
+            coinTransfers: [
+              {
+                to: VALID_CREATOR,
+                coins: [{ denom: 'ubadge', amount: '500' }],
+                overrideFromWithApproverAddress: true,
+                overrideToWithInitiator: false
+              }
+            ],
+            maxNumTransfers: completeMaxNumTransfers('agent-escrow-spend', {
+              overallMaxNumTransfers: '10'
+            })
+          }
+        }
+      ]
+    });
+
+    const result = verifyStandardsCompliance(tx);
+    expect(result.standardsChecked).toContain('Agent Wallet');
+    expect(result.violations).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it('passes valid backed-path Agent Wallet with finite transferTimes and frozen canUpdateCollectionApprovals', () => {
+    const backingAddr = generateAliasAddressForIBCBackedDenom(USDC_IBC);
+    const tx = baseTx({
+      invariants: {
+        noForcefulPostMintTransfers: false,
+        cosmosCoinBackedPath: {
+          address: backingAddr,
+          conversion: {
+            sideA: { denom: USDC_IBC, amount: '1' },
+            sideB: [{ amount: '1', tokenIds: TOKEN_ONE, ownershipTimes: FOREVER }]
+          }
+        }
+      },
+      collectionPermissions: frozenApprovalPermissions(),
+      collectionApprovals: [
+        {
+          approvalId: 'agent-backed-withdraw',
+          fromListId: 'AllWithoutMint',
+          toListId: backingAddr,
+          initiatedByListId: VALID_CREATOR,
+          transferTimes: [{ start: '1000', end: '2000' }],
+          tokenIds: TOKEN_ONE,
+          ownershipTimes: FOREVER,
+          approvalCriteria: {
+            allowBackedMinting: true,
+            mustPrioritize: true
+          }
+        }
+      ]
+    });
+
+    const result = verifyStandardsCompliance(tx);
+    expect(result.standardsChecked).toContain('Agent Wallet');
+    expect(result.violations).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it('passes pre-create backed-path Agent Wallet (omitted address derived from sideA.denom) with approvalAmounts cap', () => {
+    const backingAddr = generateAliasAddressForIBCBackedDenom(USDC_IBC);
+    const tx = baseTx({
+      standards: ['AgentWallet'],
+      invariants: {
+        noForcefulPostMintTransfers: true,
+        cosmosCoinBackedPath: {
+          conversion: {
+            sideA: { denom: USDC_IBC, amount: '1' },
+            sideB: [{ amount: '1', tokenIds: TOKEN_ONE, ownershipTimes: FOREVER }]
+          }
+        }
+      },
+      collectionApprovals: [
+        {
+          approvalId: 'agent-daily-withdraw',
+          fromListId: 'AllWithoutMint',
+          toListId: backingAddr,
+          initiatedByListId: VALID_CREATOR,
+          transferTimes: FOREVER,
+          tokenIds: TOKEN_ONE,
+          ownershipTimes: FOREVER,
+          approvalCriteria: {
+            allowBackedMinting: true,
+            mustPrioritize: true,
+            approvalAmounts: completeTracking('agent-daily-withdraw', {
+              overallApprovalAmount: '1000000'
+            })
+          }
+        }
+      ]
+    });
+
+    const result = verifyStandardsCompliance(tx);
+    expect(result.standardsChecked).toContain('Agent Wallet');
+    expect(result.violations).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it('passes backed-path Agent Wallet bounded via autoDeletionOptions.afterOneUse', () => {
+    const backingAddr = generateAliasAddressForIBCBackedDenom(USDC_IBC);
+    const tx = baseTx({
+      invariants: {
+        noForcefulPostMintTransfers: true,
+        cosmosCoinBackedPath: {
+          address: backingAddr,
+          conversion: {
+            sideA: { denom: USDC_IBC, amount: '1' },
+            sideB: [{ amount: '1', tokenIds: TOKEN_ONE, ownershipTimes: FOREVER }]
+          }
+        }
+      },
+      collectionApprovals: [
+        {
+          approvalId: 'agent-one-shot-withdraw',
+          fromListId: 'AllWithoutMint',
+          toListId: backingAddr,
+          initiatedByListId: VALID_CREATOR,
+          transferTimes: FOREVER,
+          tokenIds: TOKEN_ONE,
+          ownershipTimes: FOREVER,
+          approvalCriteria: {
+            allowBackedMinting: true,
+            mustPrioritize: true,
+            autoDeletionOptions: { afterOneUse: true }
+          }
+        }
+      ]
+    });
+
+    const result = verifyStandardsCompliance(tx);
+    expect(result.violations).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it('rejects unbounded escrow spending approval (forever + no cap)', () => {
+    const tx = baseTx({
+      collectionApprovals: [
+        {
+          approvalId: 'agent-unbounded',
+          fromListId: 'Mint',
+          toListId: 'AllWithoutMint',
+          initiatedByListId: VALID_CREATOR,
+          transferTimes: FOREVER,
+          tokenIds: TOKEN_ONE,
+          ownershipTimes: FOREVER,
+          approvalCriteria: {
+            overridesFromOutgoingApprovals: true,
+            coinTransfers: [
+              {
+                to: VALID_CREATOR,
+                coins: [{ denom: 'ubadge', amount: '500' }],
+                overrideFromWithApproverAddress: true,
+                overrideToWithInitiator: false
+              }
+            ]
+          }
+        }
+      ]
+    });
+
+    const result = verifyStandardsCompliance(tx);
+    expect(result.valid).toBe(false);
+    expect(result.violations.some((v) => v.standard === 'Agent Wallet' && /bounded cap/i.test(v.message))).toBe(true);
+  });
+
+  it('rejects unbounded Vault-like backed approvals as Agent Wallet', () => {
+    const backingAddr = generateAliasAddressForIBCBackedDenom(USDC_IBC);
+    const tx = baseTx({
+      invariants: {
+        noForcefulPostMintTransfers: true,
+        cosmosCoinBackedPath: {
+          address: backingAddr,
+          conversion: {
+            sideA: { denom: USDC_IBC, amount: '1' },
+            sideB: [{ amount: '1', tokenIds: TOKEN_ONE, ownershipTimes: FOREVER }]
+          }
+        }
+      },
+      collectionApprovals: [
+        {
+          approvalId: 'vault-deposit',
+          fromListId: backingAddr,
+          toListId: `!${backingAddr}`,
+          initiatedByListId: 'All',
+          transferTimes: FOREVER,
+          tokenIds: TOKEN_ONE,
+          ownershipTimes: FOREVER,
+          approvalCriteria: { allowBackedMinting: true, mustPrioritize: true }
+        }
+      ]
+    });
+
+    const result = verifyStandardsCompliance(tx);
+    expect(result.valid).toBe(false);
+    expect(result.violations.some((v) => v.standard === 'Agent Wallet' && /bounded cap/i.test(v.message))).toBe(true);
+  });
+
+  it('rejects missing funding source, missing spending approval, and unprotected terms', () => {
+    const tx = baseTx({
+      invariants: {
+        noForcefulPostMintTransfers: false
+      },
+      collectionPermissions: {},
+      collectionApprovals: [
+        {
+          approvalId: 'plain-mint',
+          fromListId: 'Mint',
+          toListId: 'AllWithoutMint',
+          initiatedByListId: 'AllWithoutMint',
+          transferTimes: FOREVER,
+          tokenIds: TOKEN_ONE,
+          ownershipTimes: FOREVER,
+          approvalCriteria: { overridesFromOutgoingApprovals: true }
+        }
+      ]
+    });
+
+    const result = verifyStandardsCompliance(tx);
+    expect(result.valid).toBe(false);
+    const awViolations = result.violations.filter((v) => v.standard === 'Agent Wallet');
+    expect(awViolations.some((v) => /cosmosCoinBackedPath|escrow-funded/i.test(v.message))).toBe(true);
+    expect(awViolations.some((v) => /at least one active spending or backed approval/i.test(v.message))).toBe(true);
+    expect(awViolations.some((v) => /noForcefulPostMintTransfers|permanently freeze/i.test(v.message))).toBe(true);
+  });
+
+  it('enforces first-match permission freeze semantics when noForcefulPostMintTransfers is false', () => {
+    const backingAddr = generateAliasAddressForIBCBackedDenom(USDC_IBC);
+    const tx = baseTx({
+      invariants: {
+        noForcefulPostMintTransfers: false,
+        cosmosCoinBackedPath: {
+          address: backingAddr,
+          conversion: {
+            sideA: { denom: USDC_IBC, amount: '1' },
+            sideB: [{ amount: '1', tokenIds: TOKEN_ONE, ownershipTimes: FOREVER }]
+          }
+        }
+      },
+      collectionPermissions: {
+        canUpdateCollectionApprovals: [
+          {
+            // Earlier permissive rule punches a hole before the blanket forbid
+            fromListId: 'Mint',
+            toListId: 'All',
+            initiatedByListId: 'All',
+            transferTimes: FOREVER,
+            tokenIds: FOREVER,
+            ownershipTimes: FOREVER,
+            approvalId: 'All',
+            permanentlyPermittedTimes: [{ start: '1', end: '100' }],
+            permanentlyForbiddenTimes: []
+          },
+          ...frozenApprovalPermissions().canUpdateCollectionApprovals
+        ]
+      },
+      collectionApprovals: [
+        {
+          approvalId: 'agent-backed-withdraw',
+          fromListId: 'AllWithoutMint',
+          toListId: backingAddr,
+          initiatedByListId: VALID_CREATOR,
+          transferTimes: [{ start: '1000', end: '2000' }],
+          tokenIds: TOKEN_ONE,
+          ownershipTimes: FOREVER,
+          approvalCriteria: { allowBackedMinting: true, mustPrioritize: true }
+        }
+      ]
+    });
+
+    const result = verifyStandardsCompliance(tx);
+    expect(result.valid).toBe(false);
+    expect(
+      result.violations.some(
+        (v) => v.standard === 'Agent Wallet' && /noForcefulPostMintTransfers|permanently freeze/i.test(v.message)
+      )
+    ).toBe(true);
+  });
+
+  it('ignores inactive approvals (fromListId: None) when checking spending approvals', () => {
+    const tx = baseTx({
+      collectionApprovals: [
+        {
+          approvalId: 'inactive-spend',
+          fromListId: 'None',
+          toListId: 'AllWithoutMint',
+          initiatedByListId: VALID_CREATOR,
+          transferTimes: FOREVER,
+          tokenIds: TOKEN_ONE,
+          ownershipTimes: FOREVER,
+          approvalCriteria: {
+            coinTransfers: [
+              {
+                to: VALID_CREATOR,
+                coins: [{ denom: 'ubadge', amount: '500' }],
+                overrideFromWithApproverAddress: true,
+                overrideToWithInitiator: false
+              }
+            ],
+            maxNumTransfers: completeMaxNumTransfers('inactive-spend', {
+              overallMaxNumTransfers: '5'
+            })
+          }
+        }
+      ]
+    });
+
+    const result = verifyStandardsCompliance(tx);
+    expect(result.valid).toBe(false);
+    const awViolations = result.violations.filter((v) => v.standard === 'Agent Wallet');
+    expect(awViolations.some((v) => /cosmosCoinBackedPath|escrow-funded/i.test(v.message))).toBe(true);
+    expect(awViolations.some((v) => /at least one active spending or backed approval/i.test(v.message))).toBe(true);
+  });
+
+  it('treats 0x... and bbvaloper1... fromListId in earlier permission rules as unresolved custom list IDs (chain ValidateAddress parity)', () => {
+    const backingAddr = generateAliasAddressForIBCBackedDenom(USDC_IBC);
+    // Mint is frozen first, then an earlier rule with a non-bb1 fromListId (`0x...` or `bbvaloper1...`)
+    // permits updates before the post-mint blanket forbid. On chain (`ValidateAddress(part, true)`),
+    // non-bb1 IDs are unresolved custom lists that may include Mint/post-mint, so they punch a hole
+    // even if Mint was already frozen or post-mint isn't covered yet.
+    const nonBb1Ids = [
+      '0x1111111111111111111111111111111111111111',
+      'bbvaloper1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5z5tpwx'
+    ];
+    for (const customLikeId of nonBb1Ids) {
+      const tx = baseTx({
+        invariants: {
+          noForcefulPostMintTransfers: false,
+          cosmosCoinBackedPath: {
+            address: backingAddr,
+            conversion: {
+              sideA: { denom: USDC_IBC, amount: '1' },
+              sideB: [{ amount: '1', tokenIds: TOKEN_ONE, ownershipTimes: FOREVER }]
+            }
+          }
+        },
+        collectionPermissions: {
+          canUpdateCollectionApprovals: [
+            {
+              // First freeze post-mint approvals, leaving Mint still uncovered.
+              fromListId: '!Mint',
+              toListId: 'All',
+              initiatedByListId: 'All',
+              transferTimes: FOREVER,
+              tokenIds: FOREVER,
+              ownershipTimes: FOREVER,
+              approvalId: 'All',
+              permanentlyPermittedTimes: [],
+              permanentlyForbiddenTimes: FOREVER
+            },
+            {
+              // If `0x...` or `bbvaloper1...` were wrongly treated as a static post-mint address
+              // (excluding Mint), this permissive rule would be skipped because postMintCovered
+              // is already true. Matching on-chain ValidateAddress(part, true), it is unresolved
+              // (may include Mint) and MUST punch a hole in the freeze!
+              fromListId: customLikeId,
+              toListId: 'All',
+              initiatedByListId: 'All',
+              transferTimes: FOREVER,
+              tokenIds: FOREVER,
+              ownershipTimes: FOREVER,
+              approvalId: 'All',
+              permanentlyPermittedTimes: [{ start: '1', end: '100' }],
+              permanentlyForbiddenTimes: []
+            },
+            {
+              fromListId: 'Mint',
+              toListId: 'All',
+              initiatedByListId: 'All',
+              transferTimes: FOREVER,
+              tokenIds: FOREVER,
+              ownershipTimes: FOREVER,
+              approvalId: 'All',
+              permanentlyPermittedTimes: [],
+              permanentlyForbiddenTimes: FOREVER
+            }
+          ]
+        },
+        collectionApprovals: [
+          {
+            approvalId: 'agent-backed-withdraw',
+            fromListId: 'AllWithoutMint',
+            toListId: backingAddr,
+            initiatedByListId: VALID_CREATOR,
+            transferTimes: [{ start: '1000', end: '2000' }],
+            tokenIds: TOKEN_ONE,
+            ownershipTimes: FOREVER,
+            approvalCriteria: { allowBackedMinting: true, mustPrioritize: true }
+          }
+        ]
+      });
+
+      const result = verifyStandardsCompliance(tx);
+      expect(result.valid).toBe(false);
+      expect(
+        result.violations.some(
+          (v) => v.standard === 'Agent Wallet' && /noForcefulPostMintTransfers|permanently freeze/i.test(v.message)
+        )
+      ).toBe(true);
+    }
+  });
+});

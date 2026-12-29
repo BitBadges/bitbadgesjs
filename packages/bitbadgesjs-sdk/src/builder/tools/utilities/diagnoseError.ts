@@ -4,7 +4,7 @@
  */
 
 import { z } from 'zod';
-import { ERROR_PATTERNS, ErrorPattern } from '../../resources/errorPatterns.js';
+import { ERROR_PATTERNS, type ErrorPattern } from '../../resources/errorPatterns.js';
 
 export const diagnoseErrorSchema = z.object({
   error: z.string().describe('The error message or description'),

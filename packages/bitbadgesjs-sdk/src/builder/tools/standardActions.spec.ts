@@ -1,4 +1,25 @@
-import { createStandardActionTools } from './standardActions.js';
+import {
+  createStandardActionTools,
+  getStandardActionSurfaceForTool,
+  isStandardActionSurfaceLoaded,
+  preloadStandardActionSurfaces
+} from './standardActions.js';
+
+test('preloadStandardActionSurfaces populates commandCache via static-literal async loaders', async () => {
+  expect(getStandardActionSurfaceForTool('standard_vault_deposit')).toBe('vault');
+  expect(getStandardActionSurfaceForTool('not_a_standard_tool')).toBeUndefined();
+
+  await preloadStandardActionSurfaces(['vault']);
+  expect(isStandardActionSurfaceLoaded('vault')).toBe(true);
+
+  const tools = createStandardActionTools(jest.fn(), () => 'catalog');
+  expect(tools.standard_vault_deposit.tool.name).toBe('standard_vault_deposit');
+  expect(tools.standard_vault_deposit.tool.inputSchema.properties).toHaveProperty('amount');
+
+  await preloadStandardActionSurfaces();
+  expect(isStandardActionSurfaceLoaded('prediction-markets')).toBe(true);
+  expect(isStandardActionSurfaceLoaded('issuer-controlled')).toBe(true);
+});
 
 test('standard actions expose business inputs but no signing, shell, credential or file controls', async () => {
   const execute = jest.fn();

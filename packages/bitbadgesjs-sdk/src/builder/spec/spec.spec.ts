@@ -18,7 +18,11 @@ const ALICE_ETH = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045';
 const BOB_ETH = '0x1111111111111111111111111111111111111111';
 const USDC_IBC = 'ibc/F082B65C88E4B6D5EF1DB243CDA1D331D002759E938A0F5CD3FFDC5D53B3E349';
 
-function assertChainValidAndCompliant(spec: BitBadgesSpec, label: string) {
+function assertChainValidAndCompliant(
+  spec: BitBadgesSpec,
+  label: string,
+  options: { expectedAgentWalletViolations?: RegExp[] } = {}
+) {
   const res = compileSpec(spec);
   if (!res.ok) {
     throw new Error(`${label} failed to compile: ${JSON.stringify(res.diagnostics)}`);
@@ -30,10 +34,21 @@ function assertChainValidAndCompliant(spec: BitBadgesSpec, label: string) {
   expect({ label, valErrors }).toEqual({ label, valErrors: [] });
   expect(valRes.valid).toBe(true);
 
-  // 2. Canonical verifyStandardsCompliance MUST report ZERO violations
+  // 2. Canonical verifyStandardsCompliance MUST report ZERO unexpected violations
   const compRes = verifyStandardsCompliance(res.compiled.transaction);
-  expect({ label, violations: compRes.violations }).toEqual({ label, violations: [] });
-  expect(compRes.valid).toBe(true);
+  if (options.expectedAgentWalletViolations) {
+    expect(compRes.standardsChecked).toContain('Agent Wallet');
+    const nonAgentWallet = compRes.violations.filter((v) => v.standard !== 'Agent Wallet');
+    expect({ label, nonAgentWallet }).toEqual({ label, nonAgentWallet: [] });
+    const awMessages = compRes.violations.filter((v) => v.standard === 'Agent Wallet').map((v) => v.message);
+    expect(awMessages).toHaveLength(options.expectedAgentWalletViolations.length);
+    for (const pattern of options.expectedAgentWalletViolations) {
+      expect(awMessages.some((m) => pattern.test(m))).toBe(true);
+    }
+  } else {
+    expect({ label, violations: compRes.violations }).toEqual({ label, violations: [] });
+    expect(compRes.valid).toBe(true);
+  }
 
   return res.compiled;
 }
@@ -176,6 +191,8 @@ describe('BitBadgesSpec v1 — Canonical Cosmos Wire Format, Validation & Parity
     expect((addrList.collection.invariants as any).noForcefulPostMintTransfers).toBe(false);
 
     // 6. Agent Wallet (unbacked with allowlist + dailyCap + votingVeto)
+    // Chain-valid tx; per on-chain verify_standards.go, unbacked Agent Wallet without
+    // cosmosCoinBackedPath or escrow-funded coinTransfer flags funding/spending checks.
     const agentWallet = assertChainValidAndCompliant(
       {
         kind: 'agent_wallet',
@@ -195,7 +212,13 @@ describe('BitBadgesSpec v1 — Canonical Cosmos Wire Format, Validation & Parity
         },
         mutability: 'frozen'
       },
-      'agent_wallet'
+      'agent_wallet',
+      {
+        expectedAgentWalletViolations: [
+          /cosmosCoinBackedPath|escrow-funded/i,
+          /at least one active spending or backed approval/i
+        ]
+      }
     );
     const guardrail = (agentWallet.collection.collectionApprovals as any[]).find(
       (a) => a.approvalId === 'agent-guardrail-transfer'
@@ -206,6 +229,8 @@ describe('BitBadgesSpec v1 — Canonical Cosmos Wire Format, Validation & Parity
     ]);
 
     // 7. Agent Wallet (IBC-backed Vault)
+    // Passes Vault + Common checks; smart-token-deposit is an unbounded backed approval,
+    // which on-chain verify_standards.go flags under Agent Wallet bounded-cap parity.
     assertChainValidAndCompliant(
       {
         kind: 'agent_wallet',
@@ -215,7 +240,8 @@ describe('BitBadgesSpec v1 — Canonical Cosmos Wire Format, Validation & Parity
         transferPolicy: { mode: 'allowlist_only', recipients: [BOB_ETH], perTxCap: '250000' },
         mutability: 'frozen'
       },
-      'agent_wallet_backed'
+      'agent_wallet_backed',
+      { expectedAgentWalletViolations: [/bounded cap/i] }
     );
   });
 
@@ -329,7 +355,8 @@ describe('BitBadgesSpec v1 — Canonical Cosmos Wire Format, Validation & Parity
         customData: 'treasury-v1',
         mutability: 'frozen'
       },
-      'roundtrip_agent_wallet'
+      'roundtrip_agent_wallet',
+      { expectedAgentWalletViolations: [/bounded cap/i] }
     );
 
     const dec = decompileCollection(compiled.collection);

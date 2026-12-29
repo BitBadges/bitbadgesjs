@@ -2,20 +2,13 @@ import { Command } from 'commander';
 import { readJsonInput, addNetworkOptions } from '../utils/io.js';
 import { emit as emitEnvelope, isQuiet, bbError, BBErrorCode, type EnvelopeWarning } from '../utils/envelope.js';
 import { tagHelpGroups } from '../utils/help-groups.js';
-import {
-  renderReview,
-  renderValidate,
-  renderResolvedMetadata,
-  renderSimulate,
-  collectResolvedEntries,
-  type ResolvedEntry
-} from '../utils/terminal.js';
+import type { ResolvedEntry } from '../utils/terminal.js';
 import { isCollectionMsg, normalizeToCreateOrUpdate } from '../utils/normalizeMsg.js';
 import { addDeployOptions, isDeployRequested, executeDeploy } from '../utils/deploy-options.js';
 import { buildNextStepHint } from '../utils/next-step.js';
 import { requireBbDenom, DEFAULT_FEE_DENOM } from '../utils/denom.js';
 import { requireBb1AddressStrict, tryBb1Address } from '../utils/address.js';
-import { PAYMENT_REQUEST_EXAMPLES, paymentRequestExample, withPaymentMetadata } from '../utils/payment-request-examples.js';
+import { PAYMENT_REQUEST_EXAMPLES } from '../utils/payment-request-example-list.js';
 import { allowJsonInsteadOfRequiredOptions } from '../utils/json-options.js';
 
 export const buildCommand = new Command('build').description(
@@ -280,6 +273,7 @@ async function emit(
         });
       }
       if (!suppressCommentary) {
+        const { renderValidate } = await import('../utils/terminal.js');
         process.stderr.write('\n' + renderValidate(vResult, { stream: process.stderr, title: 'Auto-Validate' }) + '\n');
       }
     } catch (err) {
@@ -306,6 +300,7 @@ async function emit(
         });
       }
       if (!suppressCommentary) {
+        const { renderReview } = await import('../utils/terminal.js');
         process.stderr.write('\n' + renderReview(result, { stream: process.stderr, title: 'Auto-Review' }) + '\n');
       }
     } catch (err) {
@@ -322,6 +317,7 @@ async function emit(
     // website-only, so an agent can't IPFS-upload directly; the list
     // tells them exactly which URIs to feed through the upload UI.
     try {
+      const { collectResolvedEntries, renderResolvedMetadata } = await import('../utils/terminal.js');
       const entries: ResolvedEntry[] = collectResolvedEntries(data);
       meta.resolvedMetadata = entries;
       meta.metadataToUpload = entries.filter((e) => e.uri.length > 0).map((e) => ({ kind: e.kind, location: e.location, uri: e.uri }));
@@ -362,6 +358,7 @@ async function emit(
           message: skipResult.error
         });
         if (!suppressCommentary) {
+          const { renderSimulate } = await import('../utils/terminal.js');
           process.stderr.write('\n' + renderSimulate(skipResult, { stream: process.stderr, title: 'Auto-Simulate' }) + '\n');
         }
       } else {
@@ -378,6 +375,7 @@ async function emit(
         });
         meta.simulate = result;
         if (!suppressCommentary) {
+          const { renderSimulate } = await import('../utils/terminal.js');
           const collectionCache = await prefetchSimulateCollections(result, {
             apiKey,
             apiUrl: getApiUrl(opts)
@@ -778,11 +776,17 @@ Units count payout quanta, not display coins. Subscriptions retain their own sta
           opts
         );
       } else if (opts.listExamples) emitEnvelope({ examples: PAYMENT_REQUEST_EXAMPLES }, opts);
-      else emitEnvelope(paymentRequestExample(opts.example), opts);
+      else {
+        const { paymentRequestExample } = await import('../utils/payment-request-examples.js');
+        emitEnvelope(paymentRequestExample(opts.example), opts);
+      }
       return;
     }
     if (!opts.json) throw new Error('payment-request-v2 requires --json <file|->; use --list-examples or --schema to get started');
-    const { buildPaymentRequestV2 } = await import('../../core/payment-requests-v2.js');
+    const [{ buildPaymentRequestV2 }, { withPaymentMetadata }] = await Promise.all([
+      import('../../core/payment-requests-v2.js'),
+      import('../utils/payment-request-examples.js')
+    ]);
     await emit(buildPaymentRequestV2(withPaymentMetadata(readJsonInput(opts.json), opts)), opts);
   });
 

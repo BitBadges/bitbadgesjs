@@ -21,8 +21,16 @@ import {
   GetPromptRequestSchema
 } from '@modelcontextprotocol/sdk/types.js';
 
-import { toolRegistry, listTools, callTool, isToolRemoteSafe } from './tools/registry.js';
-import { listResources, readResource } from './resources/registry.js';
+import {
+  toolRegistry,
+  listTools,
+  callTool,
+  isToolRemoteSafe,
+  parseToolsetsEnv,
+  getToolToolsets
+} from './tools/registry.js';
+import { preloadStandardActionSurfaces } from './tools/standardActions.js';
+import { listResources, readResourceAsync } from './resources/registry.js';
 
 /**
  * Tools that rely on local CLI/filesystem/keyring/lifecycle binaries, local browser-review daemons,
@@ -30,9 +38,7 @@ import { listResources, readResource } from './resources/registry.js';
  * Derived directly from `toolRegistry` (`entry.remoteSafe !== true`) as a single source of truth.
  */
 export const LOCAL_ONLY_MCP_TOOLS: ReadonlySet<string> = new Set<string>(
-  Object.entries(toolRegistry)
-    .filter(([, entry]) => entry.remoteSafe !== true)
-    .map(([name]) => name)
+  Object.keys(toolRegistry).filter((name) => !isToolRemoteSafe(name))
 );
 
 export function inferToolAnnotations(toolName: string): {
@@ -166,10 +172,13 @@ export function getServerInstructions(
   mode: 'local' | 'remote' = 'local',
   toolsets?: string | readonly string[]
 ): string {
+  const activeFilter = parseToolsetsEnv(toolsets !== undefined ? toolsets : process.env.BITBADGES_MCP_TOOLSETS);
   const activeTools = new Set<string>(
-    listTools(toolsets)
-      .filter((t) => mode === 'local' || isToolRemoteSafe(t.name))
-      .map((t) => t.name)
+    Object.keys(toolRegistry).filter((name) => {
+      if (mode === 'remote' && !isToolRemoteSafe(name)) return false;
+      if (!activeFilter) return true;
+      return getToolToolsets(name).some((t) => activeFilter.has(t));
+    })
   );
   const has = (name: string): boolean => activeTools.has(name);
 
@@ -324,12 +333,16 @@ export function createServer(options: CreateServerOptions = {}): Server {
 
   // ListTools — dump registered tools in registry order (honoring BITBADGES_MCP_TOOLSETS + remoteSafe + MCP annotations).
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    const tools = listTools(options.toolsets)
-      .filter((t) => mode === 'local' || isToolRemoteSafe(t.name))
-      .map((t) => ({
-        ...t,
-        annotations: inferToolAnnotations(t.name)
-      }));
+    if (mode === 'local') {
+      const active = parseToolsetsEnv(options.toolsets !== undefined ? options.toolsets : process.env.BITBADGES_MCP_TOOLSETS);
+      if (!active || active.has('standards')) {
+        await preloadStandardActionSurfaces();
+      }
+    }
+    const tools = listTools(options.toolsets, { remoteOnly: mode === 'remote' }).map((t) => ({
+      ...t,
+      annotations: inferToolAnnotations(t.name)
+    }));
     return { tools };
   });
 
@@ -403,10 +416,10 @@ export function createServer(options: CreateServerOptions = {}): Server {
     resources: listResources()
   }));
 
-  // Register resource read handler — delegates to the resource registry.
+  // Register resource read handler — delegates to the bundler-safe async resource loader.
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const { uri } = request.params;
-    const result = readResource(uri);
+    const result = await readResourceAsync(uri);
     if (result.isError) {
       throw new Error(result.text);
     }

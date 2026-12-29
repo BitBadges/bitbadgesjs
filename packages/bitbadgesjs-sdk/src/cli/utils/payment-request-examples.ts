@@ -1,17 +1,8 @@
 import { convertToBitBadgesAddress } from '../../address-converter/converter.js';
 import { paymentRequestV2TermsSchema, type PaymentObligation, type PaymentRequestV2Params } from '../../core/payment-requests-v2.js';
+import { PAYMENT_REQUEST_EXAMPLES } from './payment-request-example-list.js';
 
-export const PAYMENT_REQUEST_EXAMPLES = [
-  { id: 'specific', description: 'One named payer pays once.' },
-  { id: 'anyone', description: 'First eligible public payer pays once; recipients are excluded.' },
-  { id: 'one', description: 'One of two eligible payers settles a shared obligation.' },
-  { id: 'all', description: 'Each named payer owes an independent share.' },
-  { id: 'threshold', description: 'Two distinct payers from a three-person roster.' },
-  { id: 'installments', description: 'One payer owes two independently timed payments.' },
-  { id: 'partial', description: 'One payer settles a target in integer payout quanta.' },
-  { id: 'target', description: 'Public contributors share an integer-quantum target.' },
-  { id: 'link', description: 'Reusable fixed payments with no finite completion target.' }
-] as const;
+export { PAYMENT_REQUEST_EXAMPLES };
 
 export function paymentRequestExample(name: string, now = Date.now()): PaymentRequestV2Params {
   if (!PAYMENT_REQUEST_EXAMPLES.some((example) => example.id === name))

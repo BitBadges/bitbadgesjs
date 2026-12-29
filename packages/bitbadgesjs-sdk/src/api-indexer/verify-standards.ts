@@ -18,6 +18,8 @@ import { doesCollectionFollowSubscriptionProtocol } from '../core/subscriptions.
 import { validatePaymentRequestV2Collection } from '../core/payment-requests-v2.js';
 import { inspectSpendableCredit } from '../core/spendable-credits.js';
 import { normalizeForReview } from '../core/review-normalize.js';
+import { generateAliasAddressForIBCBackedDenom } from '../core/aliases.js';
+import { isAddressValid } from '../address-converter/converter.js';
 import { parseInlineCustomData } from './metadata/inlineCustomData.js';
 
 /**
@@ -949,11 +951,405 @@ function verifyVault(value: any): StandardViolation[] {
 }
 
 // ============================================================
+// Agent Wallet Validator (parity with bitbadgeschain verify_standards.go)
+// ============================================================
+
+function isTruthyBool(val: unknown): boolean {
+  return val === true || val === 'true';
+}
+
+function toBigIntOrNull(val: unknown): bigint | null {
+  if (typeof val === 'bigint') return val >= 0n ? val : null;
+  if (typeof val === 'number') {
+    if (!Number.isInteger(val) || val < 0) return null;
+    return BigInt(val);
+  }
+  if (typeof val === 'string' && /^\d+$/.test(val)) {
+    try {
+      return BigInt(val);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function rangeIsValid(r: any): boolean {
+  if (!r || typeof r !== 'object') return false;
+  const start = toBigIntOrNull(r.start);
+  const end = toBigIntOrNull(r.end);
+  return start !== null && end !== null && end >= start;
+}
+
+function hasNonEmptyValidRanges(ranges: any): boolean {
+  if (!Array.isArray(ranges)) return false;
+  for (const r of ranges) {
+    if (!rangeIsValid(r)) continue;
+    const end = toBigIntOrNull(r.end);
+    if (end !== null && end > 0n) return true;
+  }
+  return false;
+}
+
+function hasFiniteTransferTimes(ranges: any): boolean {
+  if (!hasNonEmptyValidRanges(ranges)) return false;
+  for (const r of ranges) {
+    if (!rangeIsValid(r)) return false;
+    const end = toBigIntOrNull(r.end);
+    if (end === null || end >= MAX_UINT64) return false;
+  }
+  return true;
+}
+
+function rangesCoverFullTime(ranges: any): boolean {
+  if (!Array.isArray(ranges) || ranges.length === 0) return false;
+
+  const valid: Array<{ start: bigint; end: bigint }> = [];
+  for (const r of ranges) {
+    if (!rangeIsValid(r)) continue;
+    const rawStart = toBigIntOrNull(r.start)!;
+    const rawEnd = toBigIntOrNull(r.end)!;
+    if (rawStart <= 1n && rawEnd >= MAX_UINT64) return true;
+    if (rawEnd < 1n) continue;
+    valid.push({
+      start: rawStart < 1n ? 1n : rawStart,
+      end: rawEnd > MAX_UINT64 ? MAX_UINT64 : rawEnd
+    });
+  }
+  if (valid.length === 0) return false;
+
+  valid.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.end < b.end ? -1 : a.end > b.end ? 1 : 0));
+  if (valid[0].start > 1n) return false;
+
+  let covered = valid[0].end;
+  if (covered >= MAX_UINT64) return true;
+
+  for (let i = 1; i < valid.length; i++) {
+    if (valid[i].start > covered + 1n) return false;
+    if (valid[i].end > covered) {
+      covered = valid[i].end;
+      if (covered >= MAX_UINT64) return true;
+    }
+  }
+  return covered >= MAX_UINT64;
+}
+
+function listIdIsEmptyOrNone(id: unknown): boolean {
+  if (typeof id !== 'string') return true;
+  return id === '' || id === 'None' || id === '!All' || id === '!(All)' || id === '!AllWithMint' || id === '!(AllWithMint)';
+}
+
+function listIdMatchesAll(id: unknown): boolean {
+  if (typeof id !== 'string') return false;
+  return id === 'All' || id === 'AllWithMint' || id === '!None' || id === '!(None)';
+}
+
+function listIdMatchesAllPostMint(id: unknown): boolean {
+  if (listIdMatchesAll(id)) return true;
+  return id === 'AllWithoutMint' || id === '!Mint' || id === '!(Mint)';
+}
+
+function parseListIdInversion(id: string): { inverted: boolean; inner: string } {
+  if (id.length > 1 && id.startsWith('!') && !id.endsWith(')')) {
+    return { inverted: true, inner: id.slice(1) };
+  }
+  if (id.startsWith('!(') && id.endsWith(')')) {
+    return { inverted: true, inner: id.slice(2, -1) };
+  }
+  return { inverted: false, inner: id };
+}
+
+function isValidReservedOrChainAddress(part: string): boolean {
+  // Match on-chain `ValidateAddress(part, true)` in bitbadgeschain/x/tokenization/types:
+  // only `"Mint"` and canonical `bb1...` account addresses resolve statically; `0x...`
+  // and `bbvaloper1...` are treated as unresolved custom list IDs.
+  return part === 'Mint' || (part.startsWith('bb1') && isAddressValid(part));
+}
+
+function resolveStaticAddressList(id: string): { whitelist: boolean; addresses: string[]; known: boolean } {
+  if (!id) return { whitelist: false, addresses: [], known: false };
+  const { inverted, inner } = parseListIdInversion(id);
+  if (!inner) return { whitelist: false, addresses: [], known: false };
+
+  let whitelist = false;
+  let addresses: string[] = [];
+
+  if (inner === 'Mint') {
+    whitelist = true;
+    addresses = ['Mint'];
+  } else if (inner.startsWith('AllWithout')) {
+    const rest = inner.slice('AllWithout'.length);
+    if (!rest) return { whitelist: false, addresses: [], known: false };
+    const parts = rest.split(':');
+    if (parts.some((p) => !isValidReservedOrChainAddress(p))) {
+      return { whitelist: false, addresses: [], known: false };
+    }
+    whitelist = false;
+    addresses = parts;
+  } else if (inner === 'All' || inner === 'AllWithMint') {
+    whitelist = false;
+    addresses = [];
+  } else if (inner === 'None') {
+    whitelist = true;
+    addresses = [];
+  } else {
+    const parts = inner.split(':');
+    if (parts.some((p) => !isValidReservedOrChainAddress(p))) {
+      return { whitelist: false, addresses: [], known: false };
+    }
+    whitelist = true;
+    addresses = parts;
+  }
+
+  if (inverted) whitelist = !whitelist;
+  return { whitelist, addresses, known: true };
+}
+
+function listIdIsExactMint(id: unknown): boolean {
+  if (typeof id !== 'string') return false;
+  const resolved = resolveStaticAddressList(id);
+  return resolved.known && resolved.whitelist && resolved.addresses.length === 1 && resolved.addresses[0] === 'Mint';
+}
+
+function listIdMayIncludeMint(id: unknown): boolean {
+  if (typeof id !== 'string' || listIdIsEmptyOrNone(id)) return false;
+  const resolved = resolveStaticAddressList(id);
+  if (!resolved.known) return true;
+  const hasMint = resolved.addresses.includes('Mint');
+  return resolved.whitelist ? hasMint : !hasMint;
+}
+
+function isApprovalActive(a: any): boolean {
+  if (!a || typeof a !== 'object') return false;
+  if (listIdIsEmptyOrNone(a.fromListId) || listIdIsEmptyOrNone(a.toListId) || listIdIsEmptyOrNone(a.initiatedByListId)) {
+    return false;
+  }
+  return (
+    hasNonEmptyValidRanges(a.transferTimes) &&
+    hasNonEmptyValidRanges(a.tokenIds) &&
+    hasNonEmptyValidRanges(a.ownershipTimes)
+  );
+}
+
+function hasPositiveCoins(coins: any): boolean {
+  if (!Array.isArray(coins)) return false;
+  for (const coin of coins) {
+    if (!coin || typeof coin !== 'object') continue;
+    const denom = typeof coin.denom === 'string' ? coin.denom : '';
+    const amount = toBigIntOrNull(coin.amount);
+    if (denom.length > 0 && amount !== null && amount > 0n) return true;
+  }
+  return false;
+}
+
+function hasEscrowFundedCoinTransfer(criteria: any): boolean {
+  if (!criteria || !Array.isArray(criteria.coinTransfers)) return false;
+  for (const ct of criteria.coinTransfers) {
+    if (ct && isTruthyBool(ct.overrideFromWithApproverAddress) && hasPositiveCoins(ct.coins)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasBoundedMaxNumTransfers(criteria: any): boolean {
+  const m = criteria?.maxNumTransfers;
+  if (!m || typeof m !== 'object') return false;
+  return (
+    (toBigIntOrNull(m.overallMaxNumTransfers) ?? 0n) > 0n ||
+    (toBigIntOrNull(m.perToAddressMaxNumTransfers) ?? 0n) > 0n ||
+    (toBigIntOrNull(m.perFromAddressMaxNumTransfers) ?? 0n) > 0n ||
+    (toBigIntOrNull(m.perInitiatedByAddressMaxNumTransfers) ?? 0n) > 0n
+  );
+}
+
+function hasBoundedApprovalAmounts(criteria: any): boolean {
+  const aa = criteria?.approvalAmounts;
+  if (!aa || typeof aa !== 'object') return false;
+  return (
+    (toBigIntOrNull(aa.overallApprovalAmount) ?? 0n) > 0n ||
+    (toBigIntOrNull(aa.perToAddressApprovalAmount) ?? 0n) > 0n ||
+    (toBigIntOrNull(aa.perFromAddressApprovalAmount) ?? 0n) > 0n ||
+    (toBigIntOrNull(aa.perInitiatedByAddressApprovalAmount) ?? 0n) > 0n
+  );
+}
+
+function isApprovalBounded(a: any): boolean {
+  if (!a || typeof a !== 'object') return false;
+  if (hasFiniteTransferTimes(a.transferTimes)) return true;
+  const criteria = a.approvalCriteria;
+  if (!criteria || typeof criteria !== 'object') return false;
+  if (isTruthyBool(criteria.autoDeletionOptions?.afterOneUse)) return true;
+  return hasBoundedMaxNumTransfers(criteria) || hasBoundedApprovalAmounts(criteria);
+}
+
+function resolveValidBackedPathAddress(value: any): string | null {
+  const p = getInvariants(value)?.cosmosCoinBackedPath;
+  if (!p || typeof p !== 'object' || !p.conversion) return null;
+  const sideA = p.conversion.sideA;
+  const sideB = p.conversion.sideB;
+  if (!sideA || typeof sideA.denom !== 'string' || sideA.denom.length === 0) return null;
+  if ((toBigIntOrNull(sideA.amount) ?? 0n) <= 0n) return null;
+  if (!Array.isArray(sideB)) return null;
+
+  const hasValidSideB = sideB.some(
+    (b: any) =>
+      b &&
+      (toBigIntOrNull(b.amount) ?? 0n) > 0n &&
+      hasNonEmptyValidRanges(b.tokenIds) &&
+      hasNonEmptyValidRanges(b.ownershipTimes)
+  );
+  if (!hasValidSideB) return null;
+
+  if (typeof p.address === 'string' && p.address.length > 0) {
+    return p.address;
+  }
+  // Pre-create messages omit `cosmosCoinBackedPath.address`; the chain derives
+  // the canonical backing address deterministically from `sideA.denom`.
+  return generateAliasAddressForIBCBackedDenom(sideA.denom);
+}
+
+function isPermissionFullBlanketRanges(p: any): boolean {
+  if (!p || typeof p !== 'object') return false;
+  if (p.approvalId !== 'All') return false;
+  if (hasNonEmptyValidRanges(p.permanentlyPermittedTimes)) return false;
+  return (
+    rangesCoverFullTime(p.transferTimes) &&
+    rangesCoverFullTime(p.tokenIds) &&
+    rangesCoverFullTime(p.ownershipTimes) &&
+    rangesCoverFullTime(p.permanentlyForbiddenTimes)
+  );
+}
+
+function isCollectionApprovalsFullyFrozen(value: any): boolean {
+  const perms = value?.collectionPermissions?.canUpdateCollectionApprovals;
+  if (!Array.isArray(perms) || perms.length === 0) return false;
+
+  let mintCovered = false;
+  let postMintCovered = false;
+
+  for (const p of perms) {
+    if (!p || typeof p !== 'object') continue;
+
+    // First-match semantics: any rule before full coverage that permits updates
+    // or leaves any time gap in permanentlyForbiddenTimes punches a hole.
+    if (hasNonEmptyValidRanges(p.permanentlyPermittedTimes) || !rangesCoverFullTime(p.permanentlyForbiddenTimes)) {
+      if (listIdIsExactMint(p.fromListId)) {
+        if (!mintCovered) return false;
+        continue;
+      }
+      if (!listIdMayIncludeMint(p.fromListId)) {
+        if (!postMintCovered) return false;
+        continue;
+      }
+      return false;
+    }
+
+    if (!isPermissionFullBlanketRanges(p)) continue;
+    if (!listIdMatchesAllPostMint(p.toListId) || !listIdMatchesAllPostMint(p.initiatedByListId)) continue;
+
+    if (listIdMatchesAll(p.fromListId)) {
+      mintCovered = true;
+      postMintCovered = true;
+    } else if (listIdIsExactMint(p.fromListId)) {
+      mintCovered = true;
+    } else if (listIdMatchesAllPostMint(p.fromListId)) {
+      postMintCovered = true;
+    }
+
+    if (mintCovered && postMintCovered) return true;
+  }
+  return mintCovered && postMintCovered;
+}
+
+/**
+ * Verify the `Agent Wallet` standard matching on-chain `verify_standards.go`:
+ *   1. Valid `cosmosCoinBackedPath` OR active escrow-funded `coinTransfer`
+ *      (`overrideFromWithApproverAddress: true` with positive coins).
+ *   2. At least one active spending or backed approval.
+ *   3. Every active spending or backed approval has a bounded cap
+ *      (`maxNumTransfers`, `approvalAmounts`, `afterOneUse`, or finite `transferTimes`).
+ *   4. Protected terms: `invariants.noForcefulPostMintTransfers: true` OR
+ *      permanently frozen `canUpdateCollectionApprovals`.
+ */
+function verifyAgentWallet(value: any): StandardViolation[] {
+  const violations: StandardViolation[] = [];
+  const std = 'Agent Wallet';
+
+  const backingAddr = resolveValidBackedPathAddress(value);
+  const backedPathValid = backingAddr !== null;
+
+  let hasEscrowFunding = false;
+  let hasSpendingOrBackedApproval = false;
+  let hasUnboundedSpending = false;
+
+  for (const a of getApprovals(value)) {
+    if (!isApprovalActive(a)) continue;
+
+    const isEscrowSpend = hasEscrowFundedCoinTransfer(a.approvalCriteria);
+    if (isEscrowSpend) {
+      hasEscrowFunding = true;
+    }
+
+    const isBackedApproval =
+      isTruthyBool(a.approvalCriteria?.allowBackedMinting) ||
+      (backingAddr !== null && (a.fromListId === backingAddr || a.toListId === backingAddr));
+
+    if (isEscrowSpend || isBackedApproval) {
+      hasSpendingOrBackedApproval = true;
+      if (!isApprovalBounded(a)) {
+        hasUnboundedSpending = true;
+      }
+    }
+  }
+
+  if (!backedPathValid && !hasEscrowFunding) {
+    violations.push({
+      standard: std,
+      field: 'invariants.cosmosCoinBackedPath',
+      message:
+        'Agent Wallet MUST define a valid cosmosCoinBackedPath or an escrow-funded coinTransfer (overrideFromWithApproverAddress: true with positive coins).',
+      fix: 'Configure invariants.cosmosCoinBackedPath or add an active approval with an escrow-funded coinTransfer (overrideFromWithApproverAddress: true).'
+    });
+  }
+
+  if (!hasSpendingOrBackedApproval) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Agent Wallet MUST define at least one active spending or backed approval.'
+    });
+  } else if (hasUnboundedSpending) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message:
+        'Every Agent Wallet spending or backed approval MUST have a bounded cap (maxNumTransfers, approvalAmounts, autoDeletionOptions.afterOneUse, or finite transferTimes).',
+      fix: 'Add maxNumTransfers, approvalAmounts, autoDeletionOptions.afterOneUse: true, or finite transferTimes to every spending/backed approval.'
+    });
+  }
+
+  const noForceful = isTruthyBool(getInvariants(value)?.noForcefulPostMintTransfers);
+  if (!noForceful && !isCollectionApprovalsFullyFrozen(value)) {
+    violations.push({
+      standard: std,
+      field: 'invariants.noForcefulPostMintTransfers',
+      message:
+        'Agent Wallet MUST set invariants.noForcefulPostMintTransfers: true or permanently freeze canUpdateCollectionApprovals.',
+      fix: 'Set invariants.noForcefulPostMintTransfers: true or permanently forbid updates in collectionPermissions.canUpdateCollectionApprovals.'
+    });
+  }
+
+  return violations;
+}
+
+// ============================================================
 // Standard → Validator Map
 // ============================================================
 
 const STANDARD_VALIDATORS: Record<string, (value: any) => StandardViolation[]> = {
   'Smart Token': verifySmartToken,
+  'Agent Wallet': verifyAgentWallet,
   Subscriptions: verifySubscription,
   'Fungible Tokens': verifyFungibleToken,
   NFTs: verifyNFTCollection,
@@ -983,6 +1379,8 @@ const STANDARD_VALIDATORS: Record<string, (value: any) => StandardViolation[]> =
 const STANDARD_ALIASES: Record<string, string> = {
   'Smart Token': 'Smart Token',
   'IBC Token Factory': 'Smart Token',
+  'Agent Wallet': 'Agent Wallet',
+  AgentWallet: 'Agent Wallet',
   Subscription: 'Subscriptions',
   Subscriptions: 'Subscriptions',
   'Fungible Token': 'Fungible Tokens',

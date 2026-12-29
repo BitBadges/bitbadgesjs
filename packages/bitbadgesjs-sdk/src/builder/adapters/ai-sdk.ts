@@ -325,9 +325,7 @@ export function createBitBadgesAiSdkTools(
   const mode: AdapterMode = options.mode ?? 'remote';
   const tools: Record<string, BitBadgesAiSdkTool> = {};
 
-  const registryTools = listTools(options.toolsets).filter(
-    (t) => mode === 'local' || isToolRemoteSafe(t.name)
-  );
+  const registryTools = listTools(options.toolsets, { remoteOnly: mode === 'remote' });
 
   for (const schema of registryTools) {
     const zodSchema = toolInputSchemaToZod(schema.inputSchema);
@@ -406,7 +404,9 @@ export function createBitBadgesAiSdkTools(
         const effectiveArgs =
           schema.name === 'compile_spec' || schema.name === 'diff_compile_spec'
             ? { ...parsed.data, experimentalSolana: effectiveExperimentalSolana }
-            : parsed.data;
+            : schema.name === 'search_api'
+              ? { ...parsed.data, remoteOnly: mode === 'remote' }
+              : parsed.data;
 
         const outcome = await callTool(schema.name, effectiveArgs);
         if (outcome.isError) {
