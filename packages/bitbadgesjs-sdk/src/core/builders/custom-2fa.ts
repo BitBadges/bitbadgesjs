@@ -219,7 +219,7 @@ export function mintCustom2FA(params: MintCustom2FAParams): { typeUrl: string; v
     );
   }
   const recipients = (params.recipients ?? []).filter(Boolean);
-  const toAddresses = recipients.filter((a, i) => recipients.indexOf(a) === i);
+  const toAddresses = Array.from(new Set(recipients));
   if (toAddresses.length === 0) {
     throw new Error('mintCustom2FA requires at least one recipient (--to <bb1...>).');
   }

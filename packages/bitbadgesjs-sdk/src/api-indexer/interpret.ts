@@ -150,8 +150,9 @@ function buildHowTokensAreCreated<T extends NumberType>(col: BitBadgesCollection
     md += buildApprovalParagraph(approval as any, true);
   }
 
+  const mintApprovalIds = new Set(mintApprovals.map((m) => m.approvalId));
   for (const approval of backingApprovals) {
-    if (mintApprovals.some((m) => m.approvalId === approval.approvalId)) continue;
+    if (mintApprovalIds.has(approval.approvalId)) continue;
     const backing = col.invariants?.cosmosCoinBackedPath;
     const rawDenom = backing?.conversion?.sideA?.denom || 'the IBC asset';
     const symbol = denomToHuman(rawDenom);

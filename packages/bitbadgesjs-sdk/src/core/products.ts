@@ -16,6 +16,32 @@ export interface ProductValidationResult {
   };
 }
 
+function targetsExactlyOneToken(tokenIds: readonly { start: bigint | number | string; end: bigint | number | string }[] | null | undefined): boolean {
+  if (!tokenIds || !Array.isArray(tokenIds)) {
+    const merged = UintRangeArray.From(tokenIds as any).sortAndMerge().convert(BigInt);
+    return merged.length === 1 && merged.size() === 1n;
+  }
+  let targetId: bigint | null = null;
+  for (let i = 0; i < tokenIds.length; i++) {
+    const r = tokenIds[i];
+    if (r === null || r === undefined || typeof r !== 'object') continue;
+    const s = BigInt(r.start);
+    const e = BigInt(r.end);
+    if (s > e) {
+      // complexity-ok: immediate-return fallback for malformed inverted range (start > end) only
+      const merged = UintRangeArray.From(tokenIds as any).sortAndMerge().convert(BigInt);
+      return merged.length === 1 && merged.size() === 1n;
+    }
+    if (s !== e) return false;
+    if (targetId === null) {
+      targetId = s;
+    } else if (targetId !== s) {
+      return false;
+    }
+  }
+  return targetId !== null;
+}
+
 export const validateProductCatalogCollection = (collection: Readonly<iCollectionDoc<bigint>>): ProductValidationResult => {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -73,8 +99,7 @@ export const validateProductCatalogCollection = (collection: Readonly<iCollectio
     }
 
     // tokenIds targets exactly 1 token (start=end)
-    const aTokenIds = UintRangeArray.From(a.tokenIds).sortAndMerge().convert(BigInt);
-    if (aTokenIds.length !== 1 || aTokenIds.size() !== 1n) {
+    if (!targetsExactlyOneToken(a.tokenIds)) {
       errors.push(`${prefix}: tokenIds must target exactly 1 token (start=end)`);
     }
 

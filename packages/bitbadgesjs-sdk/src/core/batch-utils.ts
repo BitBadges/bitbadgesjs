@@ -177,6 +177,7 @@ export class BatchTokenDetailsArray<T extends NumberType> extends BaseTypedArray
     }
 
     for (const idx of dirtyIndices) {
+      // complexity-ok: single sortAndMerge per dirty collectionId after accumulating all ranges
       arr[idx].tokenIds.sortAndMerge();
     }
 
@@ -325,15 +326,15 @@ export class BatchTokenDetailsArray<T extends NumberType> extends BaseTypedArray
           }
 
           //Iterate through the range and add tokenIds to the array, until we have added enough
-          const tokenIdsToDisplayIds = UintRangeArray.From<bigint>([]);
+          const tokenIdsToAdd = UintRangeArray.From<bigint>([]);
+          let numBadgesAdded = 0n;
           if (numEntriesLeftToHandle > 0) {
             const endTokenId = bigIntMin(currTokenId + numEntriesLeftToHandle - 1n, range.end);
             if (currTokenId <= endTokenId) {
-              tokenIdsToDisplayIds.push(new UintRange({ start: currTokenId, end: endTokenId }));
+              tokenIdsToAdd.push(new UintRange({ start: currTokenId, end: endTokenId }));
+              numBadgesAdded = endTokenId - currTokenId + 1n;
             }
           }
-
-          const tokenIdsToAdd = tokenIdsToDisplayIds.clone().sortAndMerge();
 
           tokenIdsToDisplay.push(
             new BatchTokenDetails({
@@ -341,8 +342,6 @@ export class BatchTokenDetailsArray<T extends NumberType> extends BaseTypedArray
               tokenIds: tokenIdsToAdd
             })
           );
-
-          const numBadgesAdded = tokenIdsToAdd.reduce((acc, curr) => acc + (curr.end - curr.start + 1n), 0n);
 
           numEntriesLeftToHandle -= numBadgesAdded;
 

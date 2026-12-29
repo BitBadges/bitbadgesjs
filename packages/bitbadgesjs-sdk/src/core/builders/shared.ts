@@ -79,10 +79,7 @@ export function resolveCoin(symbolOrDenom: string): ResolvedCoin {
     }
   }
 
-  const supported = Object.values(registry)
-    .map((c) => c.symbol)
-    .filter((s, i, a) => a.indexOf(s) === i)
-    .join(', ');
+  const supported = Array.from(new Set(Object.values(registry).map((c) => c.symbol))).join(', ');
   throw new Error(`Unknown coin "${symbolOrDenom}". Supported: ${supported}`);
 }
 

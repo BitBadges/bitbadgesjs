@@ -261,6 +261,7 @@ export function getUrisForMetadataIds<T extends NumberType>(metadataIds: T[], _c
         // Lower bound: first index with entries[idx].id >= start
         let lo = 0;
         let hi = entries.length;
+        // complexity-ok: O(log M) binary search over sorted template IDs
         while (lo < hi) {
           const mid = (lo + hi) >>> 1;
           if (entries[mid].id < start) {
@@ -272,6 +273,7 @@ export function getUrisForMetadataIds<T extends NumberType>(metadataIds: T[], _c
         // Upper bound: first index with entries[idx].id > end
         let up = lo;
         hi = entries.length;
+        // complexity-ok: O(log M) binary search over sorted template IDs
         while (up < hi) {
           const mid = (up + hi) >>> 1;
           if (entries[mid].id <= end) {
@@ -287,6 +289,7 @@ export function getUrisForMetadataIds<T extends NumberType>(metadataIds: T[], _c
         } else if (count > 1) {
           // Preserve exact original input ordering and duplicates of metadataIds
           let inOrigOrder = true;
+          // complexity-ok: scans disjoint matched partition [lo, up); total sum across all ranges <= M
           for (let k = lo + 1; k < up; k++) {
             if (entries[k].origIdx < entries[k - 1].origIdx) {
               inOrigOrder = false;
@@ -294,12 +297,15 @@ export function getUrisForMetadataIds<T extends NumberType>(metadataIds: T[], _c
             }
           }
           if (inOrigOrder) {
+            // complexity-ok: emits disjoint matched partition [lo, up); total sum across all ranges <= M
             for (let k = lo; k < up; k++) {
               uris.push(uri.replace('{id}', (entries[k].id - start + rangeStart).toString()));
             }
           } else {
             const matched = entries.slice(lo, up);
+            // complexity-ok: sorts disjoint matched partition [lo, up); sum(k log k) <= M log M total
             matched.sort((a, b) => a.origIdx - b.origIdx);
+            // complexity-ok: emits disjoint matched partition [lo, up); total sum across all ranges <= M
             for (let k = 0; k < matched.length; k++) {
               uris.push(uri.replace('{id}', (matched[k].id - start + rangeStart).toString()));
             }

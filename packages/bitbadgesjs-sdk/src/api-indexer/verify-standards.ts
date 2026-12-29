@@ -1930,12 +1930,15 @@ export function verifyStandardsCompliance(
     'Common (approval tracking)'
   );
 
+  const standardsCheckedSet = new Set<string>(standardsChecked);
+
   // Run per-standard validators
   for (const std of standards) {
     const canonical = STANDARD_ALIASES[std];
     if (canonical && STANDARD_VALIDATORS[canonical]) {
       violations.push(...STANDARD_VALIDATORS[canonical](value));
-      if (!standardsChecked.includes(canonical)) {
+      if (!standardsCheckedSet.has(canonical)) {
+        standardsCheckedSet.add(canonical);
         standardsChecked.push(canonical);
       }
     }

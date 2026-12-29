@@ -7,6 +7,7 @@ import type { NumberType } from '../common/string-numbers.js';
 import { BigIntify, Stringify } from '../common/string-numbers.js';
 import { UintRange, UintRangeArray } from './uintRanges.js';
 import { BaseTypedArray } from '@/common/typed-arrays.js';
+import { OrderedIntervalList, StaticIntervalTree } from './interval-index.js';
 
 interface Rect2D {
   tStart: bigint;
@@ -1376,6 +1377,9 @@ function setBalance<T extends NumberType>(newBalance: iBalance<T>, balances: iBa
   return newBalances;
 }
 
+const getRectTStart = (r: Rect2D): bigint => r.tStart;
+const getRectTEnd = (r: Rect2D): bigint => r.tEnd;
+
 /**
  * Gets the balances for specified ID ranges.
  *
@@ -1395,14 +1399,88 @@ export function getBalancesForIds<T extends NumberType>(idRanges: iUintRange<T>[
   }
   const convertFunction = getConverterFunction(idRanges[0].start);
 
-  let remainingToFetch: Rect2D[] = [];
+  const fetched = new BalanceArray<T>();
+  const initialCount = idRanges.length * times.length;
+  if (initialCount === 0) {
+    return fetched;
+  }
+
+  // Bounded small-input fast path avoids treap setup overhead for tiny queries/balances
+  if (initialCount <= 16 && balances.length <= 16) {
+    let remainingToFetch: Rect2D[] = [];
+    for (let i = 0; i < idRanges.length; i++) {
+      const tr = idRanges[i];
+      const tStart = BigInt(tr.start);
+      const tEnd = BigInt(tr.end);
+      // complexity-ok: bounded small-input fast path (idRanges.length * times.length <= 16)
+      for (let j = 0; j < times.length; j++) {
+        const or = times[j];
+        remainingToFetch.push({
+          tStart,
+          tEnd,
+          oStart: BigInt(or.start),
+          oEnd: BigInt(or.end),
+          amount: 0n
+        });
+      }
+    }
+
+    const overlaps: Rect2D[] = [];
+    for (let bIdx = 0; bIdx < balances.length; bIdx++) {
+      const balanceObj = balances[bIdx];
+      const amt = BigInt(balanceObj.amount);
+      const bTokenIds = balanceObj.tokenIds;
+      const bTimes = balanceObj.ownershipTimes;
+      for (let i = 0; i < bTokenIds.length; i++) {
+        const tr = bTokenIds[i];
+        const tStart = BigInt(tr.start);
+        const tEnd = BigInt(tr.end);
+        // complexity-ok: bounded small-input fast path (balances.length <= 16, initialCount <= 16)
+        for (let j = 0; j < bTimes.length; j++) {
+          const or = bTimes[j];
+          const currRect: Rect2D = {
+            tStart,
+            tEnd,
+            oStart: BigInt(or.start),
+            oEnd: BigInt(or.end),
+            amount: amt
+          };
+          const nextRemaining: Rect2D[] = [];
+          // complexity-ok: bounded small-input fast path (balances.length <= 16, initialCount <= 16)
+          for (let k = 0; k < remainingToFetch.length; k++) {
+            const ov = subtractRect2D(remainingToFetch[k], currRect, nextRemaining);
+            if (ov !== null) {
+              ov.amount = amt;
+              overlaps.push(ov);
+            }
+          }
+          remainingToFetch = nextRemaining;
+          if (remainingToFetch.length === 0) break;
+        }
+        if (remainingToFetch.length === 0) break;
+      }
+      if (remainingToFetch.length === 0) break;
+    }
+
+    for (let i = 0; i < overlaps.length; i++) {
+      Array.prototype.push.call(fetched, rectToBalance(overlaps[i], convertFunction));
+    }
+    for (let i = 0; i < remainingToFetch.length; i++) {
+      Array.prototype.push.call(fetched, rectToBalance(remainingToFetch[i], convertFunction));
+    }
+
+    return fetched;
+  }
+
+  // Indexed O((Q + B + K) log(Q + B)) path preserving exact rectangle splits and output order
+  const remainingList = new OrderedIntervalList<Rect2D>();
   for (let i = 0; i < idRanges.length; i++) {
     const tr = idRanges[i];
     const tStart = BigInt(tr.start);
     const tEnd = BigInt(tr.end);
     for (let j = 0; j < times.length; j++) {
       const or = times[j];
-      remainingToFetch.push({
+      remainingList.append(tStart, tEnd, {
         tStart,
         tEnd,
         oStart: BigInt(or.start),
@@ -1410,11 +1488,6 @@ export function getBalancesForIds<T extends NumberType>(idRanges: iUintRange<T>[
         amount: 0n
       });
     }
-  }
-
-  const fetched = new BalanceArray<T>();
-  if (remainingToFetch.length === 0) {
-    return fetched;
   }
 
   const overlaps: Rect2D[] = [];
@@ -1427,36 +1500,41 @@ export function getBalancesForIds<T extends NumberType>(idRanges: iUintRange<T>[
       const tr = bTokenIds[i];
       const tStart = BigInt(tr.start);
       const tEnd = BigInt(tr.end);
+      // complexity-ok: indexed O(log R + k) interval-tree overlap query per balance rect
       for (let j = 0; j < bTimes.length; j++) {
         const or = bTimes[j];
-        const currRect: Rect2D = {
-          tStart,
-          tEnd,
-          oStart: BigInt(or.start),
-          oEnd: BigInt(or.end),
-          amount: amt
-        };
-        const nextRemaining: Rect2D[] = [];
-        for (let k = 0; k < remainingToFetch.length; k++) {
-          const ov = subtractRect2D(remainingToFetch[k], currRect, nextRemaining);
+        const oStart = BigInt(or.start);
+        const oEnd = BigInt(or.end);
+        const matches = remainingList.queryOverlapsInOrder(tStart, tEnd);
+        if (matches.length === 0) continue;
+
+        const currRect: Rect2D = { tStart, tEnd, oStart, oEnd, amount: amt };
+        // complexity-ok: visits only overlapping remaining rects returned by interval tree
+        for (let k = 0; k < matches.length; k++) {
+          const node = matches[k];
+          const r = node.item;
+          if (r.oEnd < oStart || oEnd < r.oStart) continue;
+          const splitRemaining: Rect2D[] = [];
+          const ov = subtractRect2D(r, currRect, splitRemaining);
           if (ov !== null) {
             ov.amount = amt;
             overlaps.push(ov);
+            remainingList.replaceNode(node, splitRemaining, getRectTStart, getRectTEnd);
           }
         }
-        remainingToFetch = nextRemaining;
-        if (remainingToFetch.length === 0) break;
+        if (remainingList.size === 0) break;
       }
-      if (remainingToFetch.length === 0) break;
+      if (remainingList.size === 0) break;
     }
-    if (remainingToFetch.length === 0) break;
+    if (remainingList.size === 0) break;
   }
 
   for (let i = 0; i < overlaps.length; i++) {
     Array.prototype.push.call(fetched, rectToBalance(overlaps[i], convertFunction));
   }
-  for (let i = 0; i < remainingToFetch.length; i++) {
-    Array.prototype.push.call(fetched, rectToBalance(remainingToFetch[i], convertFunction));
+  const leftover = remainingList.toArray();
+  for (let i = 0; i < leftover.length; i++) {
+    Array.prototype.push.call(fetched, rectToBalance(leftover[i], convertFunction));
   }
 
   return fetched;
@@ -1500,37 +1578,148 @@ function deleteBalances<T extends NumberType>(
   }
 
   const out = new BalanceArray<T>();
+  if (deleteRects.length === 0) {
+    for (let bIdx = 0; bIdx < balances.length; bIdx++) {
+      const balanceObj = balances[bIdx];
+      const amt = BigInt(balanceObj.amount);
+      for (let i = 0; i < balanceObj.tokenIds.length; i++) {
+        const tr = balanceObj.tokenIds[i];
+        const tStart = BigInt(tr.start);
+        const tEnd = BigInt(tr.end);
+        // complexity-ok: direct emission of existing balance rectangles when delete set is empty
+        for (let j = 0; j < balanceObj.ownershipTimes.length; j++) {
+          const or = balanceObj.ownershipTimes[j];
+          Array.prototype.push.call(
+            out,
+            rectToBalance({ tStart, tEnd, oStart: BigInt(or.start), oEnd: BigInt(or.end), amount: amt }, convertFunction)
+          );
+        }
+      }
+    }
+    return out;
+  }
+
+  // Bounded small delete-set fast path
+  if (deleteRects.length <= 16) {
+    for (let bIdx = 0; bIdx < balances.length; bIdx++) {
+      const balanceObj = balances[bIdx];
+      const amt = BigInt(balanceObj.amount);
+      let remaining: Rect2D[] = [];
+      for (let i = 0; i < balanceObj.tokenIds.length; i++) {
+        const tr = balanceObj.tokenIds[i];
+        const tStart = BigInt(tr.start);
+        const tEnd = BigInt(tr.end);
+        // complexity-ok: bounded small delete-set fast path (deleteRects.length <= 16)
+        for (let j = 0; j < balanceObj.ownershipTimes.length; j++) {
+          const or = balanceObj.ownershipTimes[j];
+          remaining.push({
+            tStart,
+            tEnd,
+            oStart: BigInt(or.start),
+            oEnd: BigInt(or.end),
+            amount: amt
+          });
+        }
+      }
+
+      // complexity-ok: bounded small delete-set fast path (deleteRects.length <= 16)
+      for (let dIdx = 0; dIdx < deleteRects.length && remaining.length > 0; dIdx++) {
+        const del = deleteRects[dIdx];
+        const nextRemaining: Rect2D[] = [];
+        // complexity-ok: bounded small delete-set fast path (deleteRects.length <= 16)
+        for (let rIdx = 0; rIdx < remaining.length; rIdx++) {
+          subtractRect2D(remaining[rIdx], del, nextRemaining);
+        }
+        remaining = nextRemaining;
+      }
+
+      for (let rIdx = 0; rIdx < remaining.length; rIdx++) {
+        Array.prototype.push.call(out, rectToBalance(remaining[rIdx], convertFunction));
+      }
+    }
+    return out;
+  }
+
+  // Build static interval tree over deleteRects once in O(D log D)
+  const deleteEntries = new Array<{ start: bigint; end: bigint; origIdx: number; item: Rect2D }>(deleteRects.length);
+  for (let i = 0; i < deleteRects.length; i++) {
+    const del = deleteRects[i];
+    deleteEntries[i] = { start: del.tStart, end: del.tEnd, origIdx: i, item: del };
+  }
+  const deleteTree = new StaticIntervalTree(deleteEntries);
+
   for (let bIdx = 0; bIdx < balances.length; bIdx++) {
     const balanceObj = balances[bIdx];
     const amt = BigInt(balanceObj.amount);
-    let remaining: Rect2D[] = [];
     for (let i = 0; i < balanceObj.tokenIds.length; i++) {
       const tr = balanceObj.tokenIds[i];
       const tStart = BigInt(tr.start);
       const tEnd = BigInt(tr.end);
+      // complexity-ok: each balance rect queries deleteTree in O(log D + k)
       for (let j = 0; j < balanceObj.ownershipTimes.length; j++) {
         const or = balanceObj.ownershipTimes[j];
-        remaining.push({
-          tStart,
-          tEnd,
-          oStart: BigInt(or.start),
-          oEnd: BigInt(or.end),
-          amount: amt
-        });
-      }
-    }
+        const oStart = BigInt(or.start);
+        const oEnd = BigInt(or.end);
+        const initRect: Rect2D = { tStart, tEnd, oStart, oEnd, amount: amt };
 
-    for (let dIdx = 0; dIdx < deleteRects.length && remaining.length > 0; dIdx++) {
-      const del = deleteRects[dIdx];
-      const nextRemaining: Rect2D[] = [];
-      for (let rIdx = 0; rIdx < remaining.length; rIdx++) {
-        subtractRect2D(remaining[rIdx], del, nextRemaining);
-      }
-      remaining = nextRemaining;
-    }
+        const xCandidates = deleteTree.queryOverlapsInOrder(tStart, tEnd);
+        if (xCandidates.length === 0) {
+          Array.prototype.push.call(out, rectToBalance(initRect, convertFunction));
+          continue;
+        }
 
-    for (let rIdx = 0; rIdx < remaining.length; rIdx++) {
-      Array.prototype.push.call(out, rectToBalance(remaining[rIdx], convertFunction));
+        const matchingDels: Rect2D[] = [];
+        // complexity-ok: filters only x-overlapping delete candidates from interval tree
+        for (let c = 0; c < xCandidates.length; c++) {
+          const del = xCandidates[c];
+          if (del.oEnd >= oStart && oEnd >= del.oStart) {
+            matchingDels.push(del);
+          }
+        }
+        if (matchingDels.length === 0) {
+          Array.prototype.push.call(out, rectToBalance(initRect, convertFunction));
+          continue;
+        }
+
+        if (matchingDels.length <= 16) {
+          let remaining: Rect2D[] = [initRect];
+          // complexity-ok: bounded <= 16 matching delete rects for this balance rect
+          for (let dIdx = 0; dIdx < matchingDels.length && remaining.length > 0; dIdx++) {
+            const del = matchingDels[dIdx];
+            const nextRemaining: Rect2D[] = [];
+            for (let rIdx = 0; rIdx < remaining.length; rIdx++) {
+              subtractRect2D(remaining[rIdx], del, nextRemaining);
+            }
+            remaining = nextRemaining;
+          }
+          for (let rIdx = 0; rIdx < remaining.length; rIdx++) {
+            Array.prototype.push.call(out, rectToBalance(remaining[rIdx], convertFunction));
+          }
+        } else {
+          // Many holes punched in a single balance rect: use dynamic OrderedIntervalList
+          const remList = new OrderedIntervalList<Rect2D>();
+          remList.append(tStart, tEnd, initRect);
+          // complexity-ok: interval-treap O(log R + k) subtraction for many overlapping delete rects
+          for (let dIdx = 0; dIdx < matchingDels.length && remList.size > 0; dIdx++) {
+            const del = matchingDels[dIdx];
+            const remMatches = remList.queryOverlapsInOrder(del.tStart, del.tEnd);
+            for (let m = 0; m < remMatches.length; m++) {
+              const node = remMatches[m];
+              const r = node.item;
+              if (r.oEnd < del.oStart || del.oEnd < r.oStart) continue;
+              const splitRemaining: Rect2D[] = [];
+              const ov = subtractRect2D(r, del, splitRemaining);
+              if (ov !== null) {
+                remList.replaceNode(node, splitRemaining, getRectTStart, getRectTEnd);
+              }
+            }
+          }
+          const surviving = remList.toArray();
+          for (let rIdx = 0; rIdx < surviving.length; rIdx++) {
+            Array.prototype.push.call(out, rectToBalance(surviving[rIdx], convertFunction));
+          }
+        }
+      }
     }
   }
 
@@ -1567,7 +1756,9 @@ export function cleanBalances<T extends NumberType>(balancesArr: iBalance<T>[]) 
   const byAmount = new Map<bigint, Balance<T>[]>();
   for (let i = 0; i < len; i++) {
     const b = balances[i];
+    // complexity-ok: normalizes each balance's disjoint range arrays once before Map-bucketed grouping
     b.tokenIds.sortAndMerge();
+    // complexity-ok: normalizes each balance's disjoint range arrays once before Map-bucketed grouping
     b.ownershipTimes.sortAndMerge();
     const amt = BigInt(b.amount);
     const group = byAmount.get(amt);
@@ -1606,6 +1797,7 @@ export function cleanBalances<T extends NumberType>(balancesArr: iBalance<T>[]) 
                 Array.prototype.push.call(base.ownershipTimes, ot[r]);
               }
             }
+            // complexity-ok: single sortAndMerge per merged Map bucket after collecting all bucket ranges
             base.ownershipTimes.sortAndMerge();
           }
           next.push(base);
@@ -1636,6 +1828,7 @@ export function cleanBalances<T extends NumberType>(balancesArr: iBalance<T>[]) 
                 Array.prototype.push.call(base.tokenIds, ti[r]);
               }
             }
+            // complexity-ok: single sortAndMerge per merged Map bucket after collecting all bucket ranges
             base.tokenIds.sortAndMerge();
           }
           next.push(base);

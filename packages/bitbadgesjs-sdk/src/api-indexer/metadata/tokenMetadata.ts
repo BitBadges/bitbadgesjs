@@ -329,6 +329,7 @@ export class TokenMetadataDetails<T extends NumberType> extends BaseNumberTypeCl
     currTokenMetadata: TokenMetadataDetails<T>[],
     newTokenMetadataDetailsArr: TokenMetadataDetails<T>[]
   ) => {
+    // complexity-ok: single sortAndMerge outside any loop over flattened update ranges
     const allTokenIdsToBeUpdated = UintRangeArray.From(newTokenMetadataDetailsArr.flatMap((x) => x.tokenIds)).sortAndMerge();
     const sortedToRemove = allTokenIdsToBeUpdated.map((r) => ({ start: BigInt(r.start), end: BigInt(r.end) }));
     for (let i = 0; i < currTokenMetadata.length; i++) {
@@ -398,6 +399,7 @@ export class TokenMetadataDetails<T extends NumberType> extends BaseNumberTypeCl
     }
 
     for (const entry of dirtyEntries) {
+      // complexity-ok: single sortAndMerge per dirty metadata entry after accumulating all ranges
       entry.tokenIds.sortAndMerge();
     }
 
