@@ -542,5 +542,34 @@ describe('MCP server ergonomics (BB-313)', () => {
       await remoteServer.close();
     }
   });
+
+  it('createServer({ mode: "local" }) does not eagerly load any of the 14 CLI command surfaces at construction time', () => {
+    const allSurfaces = [
+      'pay-requests',
+      'subscriptions',
+      'standards',
+      'smart-tokens',
+      'vault',
+      'ibc-token',
+      'issuer-controlled',
+      'spendable-credits',
+      'credit-tokens',
+      'products',
+      'auctions',
+      'crowdfunds',
+      'bounties',
+      'prediction-markets'
+    ];
+    jest.isolateModules(() => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { createServer: freshCreateServer } = require('./server.js');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { isStandardActionSurfaceLoaded } = require('./tools/standardActions.js');
+      freshCreateServer({ mode: 'local' });
+      for (const surface of allSurfaces) {
+        expect(isStandardActionSurfaceLoaded(surface)).toBe(false);
+      }
+    });
+  });
 });
 

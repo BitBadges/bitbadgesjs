@@ -578,8 +578,11 @@ const postStandardToolEntries: Record<string, ToolEntry> = {
       }
     },
     async (args: any) => {
-      const { searchCodeModeApi } = await import('../codemode/index.js');
       const remoteOnly = args?.remoteOnly === true;
+      const [{ searchCodeModeApi }] = await Promise.all([
+        import('../codemode/index.js'),
+        remoteOnly ? Promise.resolve() : preloadStandardActionSurfaces()
+      ]);
       const extra = Object.keys(toolRegistry)
         .filter((name) => !remoteOnly || isToolRemoteSafe(name))
         .map((name) => {

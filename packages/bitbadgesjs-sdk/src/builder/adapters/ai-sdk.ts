@@ -404,7 +404,9 @@ export function createBitBadgesAiSdkTools(
         const effectiveArgs =
           schema.name === 'compile_spec' || schema.name === 'diff_compile_spec'
             ? { ...parsed.data, experimentalSolana: effectiveExperimentalSolana }
-            : parsed.data;
+            : schema.name === 'search_api'
+              ? { ...parsed.data, remoteOnly: mode === 'remote' }
+              : parsed.data;
 
         const outcome = await callTool(schema.name, effectiveArgs);
         if (outcome.isError) {

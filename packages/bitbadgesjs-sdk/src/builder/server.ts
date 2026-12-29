@@ -21,7 +21,14 @@ import {
   GetPromptRequestSchema
 } from '@modelcontextprotocol/sdk/types.js';
 
-import { toolRegistry, listTools, callTool, isToolRemoteSafe, parseToolsetsEnv } from './tools/registry.js';
+import {
+  toolRegistry,
+  listTools,
+  callTool,
+  isToolRemoteSafe,
+  parseToolsetsEnv,
+  getToolToolsets
+} from './tools/registry.js';
 import { preloadStandardActionSurfaces } from './tools/standardActions.js';
 import { listResources, readResourceAsync } from './resources/registry.js';
 
@@ -165,8 +172,13 @@ export function getServerInstructions(
   mode: 'local' | 'remote' = 'local',
   toolsets?: string | readonly string[]
 ): string {
+  const activeFilter = parseToolsetsEnv(toolsets !== undefined ? toolsets : process.env.BITBADGES_MCP_TOOLSETS);
   const activeTools = new Set<string>(
-    listTools(toolsets, { remoteOnly: mode === 'remote' }).map((t) => t.name)
+    Object.keys(toolRegistry).filter((name) => {
+      if (mode === 'remote' && !isToolRemoteSafe(name)) return false;
+      if (!activeFilter) return true;
+      return getToolToolsets(name).some((t) => activeFilter.has(t));
+    })
   );
   const has = (name: string): boolean => activeTools.has(name);
 
