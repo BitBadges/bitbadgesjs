@@ -14,7 +14,6 @@ import { Command } from 'commander';
 import {
   addIndexerNetworkOptions as addNetworkFlags,
   addIndexerOutputOptions as addOutputFlags,
-  callIndexer as callApi,
   emitIndexerResult as emit,
   emitIndexerError as emitError,
   type IndexerNetworkFlags as NetworkFlags,
@@ -22,7 +21,7 @@ import {
 } from '../utils/indexer-options.js';
 import { requireBb1AddressStrict, resolveRecipientList } from '../utils/address.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
-import { normalizeCollection, validateCollectionOrExit } from '../utils/collection-options.js';
+import { createCollectionValidator, fetchCollection } from '../utils/collection-options.js';
 import {
   inspectIssuerControlledCollection,
   validateIssuerControlledCollection,
@@ -33,13 +32,7 @@ import {
   buildIssuerControlledFreezeMsg
 } from '../../core/issuer-controlled.js';
 
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  return normalizeCollection(await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts));
-}
-
-function validateOrExit(collection: any, ctx: string): void {
-  validateCollectionOrExit(collection, ctx, validateIssuerControlledCollection, 'Issuer-Controlled Tokens');
-}
+const validateOrExit = createCollectionValidator(validateIssuerControlledCollection, 'Issuer-Controlled Tokens');
 
 // ── issuer-controlled (parent) ───────────────────────────────────────────────
 

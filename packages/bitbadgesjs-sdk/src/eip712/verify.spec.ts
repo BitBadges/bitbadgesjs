@@ -60,8 +60,8 @@ it.each(['memo', 'amount', 'sequence', 'fee', 'publicKey', 'signature', 'extensi
     if (field === 'extension') body.extensionOptions = [new Any({ typeUrl: '/unknown' })];
     if (field === 'timeout') body.timeoutHeight = 9n;
     if (field === 'payer') auth.fee!.payer = signer;
-    tx.bodyBytes = body.toBinary();
-    tx.authInfoBytes = auth.toBinary();
+    tx.bodyBytes = new Uint8Array(body.toBinary());
+    tx.authInfoBytes = new Uint8Array(auth.toBinary());
     const bytes = field === 'unknown' ? new Uint8Array([...tx.toBinary(), 160, 6, 1]) : tx.toBinary();
     await expect(verifyEip712Tx(bytes, options())).rejects.toThrow();
   }

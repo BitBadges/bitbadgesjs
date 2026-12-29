@@ -16,7 +16,7 @@ import {
 } from '../utils/indexer-options.js';
 import { requireBb1AddressStrict } from '../utils/address.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
-import { normalizeCollection, validateCollectionOrExit } from '../utils/collection-options.js';
+import { createCollectionValidator, fetchCollection } from '../utils/collection-options.js';
 import { resolveAmount } from '../utils/amount.js';
 import {
   doesCollectionFollowAuctionProtocol,
@@ -27,12 +27,7 @@ import {
   buildAcceptAuctionBidMsg
 } from '../../core/auctions.js';
 import { UintRangeArray } from '../../core/uintRanges.js';
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  return normalizeCollection(await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts));
-}
-function validateOrExit(collection: any, ctx: string): void {
-  validateCollectionOrExit(collection, ctx, validateAuctionCollection, 'Auction');
-}
+const validateOrExit = createCollectionValidator(validateAuctionCollection, 'Auction');
 
 export const auctionsCommand = new Command('auctions').description(
   'End-user surface for the Auction standard — list / show / status / place-bid / cancel-bid / accept-bid. Build new via `bb build auction`.'

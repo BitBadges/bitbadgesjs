@@ -46,7 +46,7 @@ import type { CollectionId, iAddressList, iEVMQueryChallenge, iEVMQueryChallenge
 import * as prototokenization from '@/proto/tokenization/index.js';
 import type { JsonReadOptions, JsonValue } from '@bufbuild/protobuf';
 import type MerkleTree from 'merkletreejs';
-import type { Options as MerkleTreeJsOptions } from 'merkletreejs/dist/MerkleTree';
+type MerkleTreeJsOptions = NonNullable<ConstructorParameters<typeof MerkleTree>[2]>;
 import { BigIntify, Stringify, type NumberType } from '../common/string-numbers.js';
 import { AddressList, convertListIdToBech32 } from './addressLists.js';
 import { Balance, BalanceArray } from './balances.js';

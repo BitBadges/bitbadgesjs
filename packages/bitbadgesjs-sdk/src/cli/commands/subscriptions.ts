@@ -31,7 +31,7 @@ import {
 } from '../utils/indexer-options.js';
 import { requireBb1Address, requireBb1AddressStrict } from '../utils/address.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
-import { normalizeCollection } from '../utils/collection-options.js';
+import { createCollectionPredicateValidator, fetchCollection } from '../utils/collection-options.js';
 import {
   doesCollectionFollowSubscriptionProtocol,
   isSubscriptionFaucetApproval,
@@ -62,10 +62,6 @@ function parseNonNegativeIntFlag(value: string | undefined, flagName: string): b
   return BigInt(raw);
 }
 
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  return normalizeCollection(await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts));
-}
-
 async function fetchUserBalances(collectionId: string, address: string, opts: NetworkFlags): Promise<any> {
   // Indexer route: GET /api/v0/collection/:collectionId/:tokenId/balance/:address.
   // For the per-collection doc (includes incomingApprovals), POST .../balance/:address.
@@ -94,12 +90,7 @@ async function fetchIncomingApprovals(collectionId: string, address: string, opt
   return approvals;
 }
 
-function validateOrExit(collection: any, ctx: string): void {
-  if (!collection) throw new Error(`Collection not found while running ${ctx}. Re-read the collection before retrying.`);
-  if (!doesCollectionFollowSubscriptionProtocol(collection)) {
-    throw new Error(`Collection is not a valid Subscriptions collection (failed in ${ctx}). Inspect the collection and choose a supported standard action.`);
-  }
-}
+const validateOrExit = createCollectionPredicateValidator(doesCollectionFollowSubscriptionProtocol, 'Subscriptions');
 
 function listFaucets(collection: any): any[] {
   return (collection.collectionApprovals ?? []).filter((a: any) => isSubscriptionFaucetApproval(a));

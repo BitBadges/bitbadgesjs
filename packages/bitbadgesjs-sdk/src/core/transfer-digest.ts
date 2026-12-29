@@ -1,5 +1,5 @@
 import { sha256 } from 'ethers';
-import { convertToCosmosAddress } from '@/address-converter/converter.js';
+import { convertToBitBadgesAddress } from '@/address-converter/converter.js';
 import type { NumberType } from '@/common/string-numbers.js';
 import type { iBalance } from '@/interfaces/types/core.js';
 import { Balance, addBalances } from './balances.js';
@@ -73,7 +73,7 @@ function normalizeTransferDigestAddress(address: string, role: 'from' | 'to'): s
 
   if (address.startsWith('0x') || address.startsWith('0X')) {
     const normalizedHex = `0x${address.slice(2)}`;
-    const converted = convertToCosmosAddress(normalizedHex);
+    const converted = convertToBitBadgesAddress(normalizedHex);
     if (!converted || converted.length !== 41) {
       throw new Error(`Invalid EVM ${role} address for transfer digest: ${address}`);
     }

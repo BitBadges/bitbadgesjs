@@ -408,12 +408,47 @@ describe('BitBadgesSigningClient', () => {
   });
 
   describe('clearCache', () => {
-    it('should clear cached account info', () => {
+    it('should clear cached account info and force a fresh fetch on next getAccountInfo', async () => {
       const adapter = new MockCosmosAdapter();
       const client = new BitBadgesSigningClient({ adapter });
+      const getMock = jest
+        .fn()
+        .mockResolvedValueOnce({
+          data: {
+            account: {
+              '@type': '/cosmos.auth.v1beta1.BaseAccount',
+              address: adapter.address,
+              account_number: '7',
+              sequence: '1'
+            }
+          }
+        })
+        .mockResolvedValueOnce({
+          data: {
+            account: {
+              '@type': '/cosmos.auth.v1beta1.BaseAccount',
+              address: adapter.address,
+              account_number: '7',
+              sequence: '2'
+            }
+          }
+        });
+      (client as any).axiosInstance.get = getMock;
 
-      // This should not throw
+      const first = await client.getAccountInfo();
+      expect(first.sequence).toBe(1n);
+      expect(getMock).toHaveBeenCalledTimes(1);
+
+      // Second call without clearCache returns the cached value without hitting LCD again.
+      const cached = await client.getAccountInfo();
+      expect(cached.sequence).toBe(1n);
+      expect(getMock).toHaveBeenCalledTimes(1);
+
+      // After clearCache(), the next call must re-fetch from LCD.
       client.clearCache();
+      const refreshed = await client.getAccountInfo();
+      expect(refreshed.sequence).toBe(2n);
+      expect(getMock).toHaveBeenCalledTimes(2);
     });
   });
 

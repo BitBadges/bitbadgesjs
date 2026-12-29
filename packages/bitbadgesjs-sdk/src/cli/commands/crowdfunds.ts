@@ -12,7 +12,7 @@ import { Command } from 'commander';
 import { apiRequest, resolveApiKey, resolveBaseUrl } from '../utils/api-client.js';
 import { requireBb1Address, requireBb1AddressStrict } from '../utils/address.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
-import { normalizeCollection, validateCollectionOrExit } from '../utils/collection-options.js';
+import { createCollectionValidator, fetchCollection } from '../utils/collection-options.js';
 import { addUnifiedNetworkOptions } from '../utils/network-options.js';
 import { resolveAmount } from '../utils/amount.js';
 import { emit, emitError } from '../utils/envelope.js';
@@ -46,12 +46,7 @@ async function callApi(method: 'GET' | 'POST', path: string, opts: NetworkFlags,
   const baseUrl = resolveBaseUrl({ testnet: opts.testnet, local: opts.local, baseUrl: opts.url });
   return apiRequest({ method, path, body, apiKey, baseUrl });
 }
-async function fetchCollection(collectionId: string, opts: NetworkFlags): Promise<any> {
-  return normalizeCollection(await callApi('GET', `/collection/${encodeURIComponent(collectionId)}`, opts));
-}
-function validateOrExit(collection: any, ctx: string): void {
-  validateCollectionOrExit(collection, ctx, validateCrowdfundCollection, 'Crowdfund');
-}
+const validateOrExit = createCollectionValidator(validateCrowdfundCollection, 'Crowdfund');
 
 async function readRaised(collection: any, opts: NetworkFlags, details: any): Promise<bigint> {
   // Raised = how many token-2 the crowdfunder owns

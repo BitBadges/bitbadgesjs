@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { addAliasPath as addAliasPathToSession, getOrCreateSession, getMsgPlaceholders } from '../../session/sessionState.js';
+import { applyPathMetadataPlaceholders, sanitizePathAndUnitMetadata } from './pathMetadata.js';
 
 export const addAliasPathSchema = z.object({
   sessionId: z.string().optional().describe("Session ID for per-request isolation."),
@@ -162,87 +163,15 @@ export function handleAddAliasPath(input: AddAliasPathInput) {
     }
   }
 
-  // PathMetadata only has { uri, customData }. An `image` field at this
-  // level is invalid proto. Strip any inbound `image` field and ensure
-  // every PathMetadata has a placeholder uri the metadata auto-apply flow
-  // can substitute. We then route any image/name/description the caller
-  // passed (either via the new top-level params or, defensively, via the
-  // legacy nested-on-metadata shape) into the session's metadataPlaceholders
-  // sidecar. Nothing about the image goes onto the on-chain proto.
-  let legacyPathImage: string | undefined;
-  let legacyPathName: string | undefined;
-  let legacyPathDescription: string | undefined;
-  if (input.aliasPath.metadata) {
-    const { image, name, description, ...cleanPathMetadata } = input.aliasPath.metadata as any;
-    legacyPathImage = typeof image === 'string' ? image : undefined;
-    legacyPathName = typeof name === 'string' ? name : undefined;
-    legacyPathDescription = typeof description === 'string' ? description : undefined;
-    input.aliasPath.metadata = {
-      uri: cleanPathMetadata.uri || `ipfs://METADATA_ALIAS_${denom}`,
-      customData: cleanPathMetadata.customData || ''
-    };
-  } else {
-    input.aliasPath.metadata = { uri: `ipfs://METADATA_ALIAS_${denom}`, customData: '' };
-  }
-  const pathUri = input.aliasPath.metadata!.uri as string;
-
-  // Track the default denom unit URI so we can attach off-chain metadata to
-  // the right placeholder.
-  let defaultUnitUri: string | undefined;
-  let legacyUnitImage: string | undefined;
-  let legacyUnitName: string | undefined;
-  let legacyUnitDescription: string | undefined;
-  if (input.aliasPath.denomUnits && Array.isArray(input.aliasPath.denomUnits)) {
-    input.aliasPath.denomUnits = input.aliasPath.denomUnits.map((unit: any, idx: number) => {
-      if (!unit.metadata || typeof unit.metadata !== 'object') {
-        unit.metadata = { uri: `ipfs://METADATA_ALIAS_${denom}_UNIT_${idx}`, customData: '' };
-      } else {
-        const { image, name, description, ...cleanUnitMetadata } = unit.metadata as any;
-        if (unit.isDefaultDisplay || idx === 0) {
-          if (typeof image === 'string') legacyUnitImage = image;
-          if (typeof name === 'string') legacyUnitName = name;
-          if (typeof description === 'string') legacyUnitDescription = description;
-        }
-        unit.metadata = {
-          uri: cleanUnitMetadata.uri || `ipfs://METADATA_ALIAS_${denom}_UNIT_${idx}`,
-          customData: cleanUnitMetadata.customData || ''
-        };
-      }
-      if ((unit.isDefaultDisplay || idx === 0) && !defaultUnitUri) {
-        defaultUnitUri = unit.metadata.uri;
-      }
-      return unit;
-    });
-  }
+  // Strip off-chain fields from PathMetadata and route them into the session's
+  // metadataPlaceholders sidecar (never onto the on-chain proto).
+  const normalizedMeta = sanitizePathAndUnitMetadata(input.aliasPath, 'METADATA_ALIAS', denom);
 
   // Persist the alias path itself into session state.
   const session = getOrCreateSession(input.sessionId, input.creatorAddress);
   addAliasPathToSession(input.sessionId, input.aliasPath);
   const placeholders = getMsgPlaceholders(session);
-
-  // Route off-chain metadata into the per-msg metadataPlaceholders sidecar
-  // at `messages[0].value._meta.metadataPlaceholders`. Top-level params
-  // win over legacy nested-on-metadata fields if both are set.
-  const pathName = input.pathName ?? legacyPathName;
-  const pathDescription = input.pathDescription ?? legacyPathDescription;
-  const pathImage = input.pathImage ?? legacyPathImage;
-  if (pathName || pathDescription || pathImage) {
-    placeholders[pathUri] = {
-      name: pathName || placeholders[pathUri]?.name || `${denom} alias path`,
-      description: pathDescription || placeholders[pathUri]?.description || '',
-      image: pathImage || placeholders[pathUri]?.image || ''
-    };
-  }
-  const unitName = input.denomUnitName ?? legacyUnitName;
-  const unitDescription = input.denomUnitDescription ?? legacyUnitDescription;
-  const unitImage = input.denomUnitImage ?? legacyUnitImage;
-  if (defaultUnitUri && (unitName || unitDescription || unitImage)) {
-    placeholders[defaultUnitUri] = {
-      name: unitName || placeholders[defaultUnitUri]?.name || `${denom} default unit`,
-      description: unitDescription || placeholders[defaultUnitUri]?.description || '',
-      image: unitImage || placeholders[defaultUnitUri]?.image || ''
-    };
-  }
+  applyPathMetadataPlaceholders(placeholders, normalizedMeta, input, denom, 'alias path');
 
   return { success: true, denom: input.aliasPath.denom };
 }

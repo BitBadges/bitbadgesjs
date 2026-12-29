@@ -19,7 +19,8 @@
 
 import { getSkillContent, getSkillSummary, getReferenceCollectionIdsForSkills } from '../resources/skillInstructions.js';
 import { handleQueryCollection } from '../tools/queries/index.js';
-import { ERROR_PATTERNS, type ErrorPattern } from '../resources/errorPatterns.js';
+import { findMatchingErrorPatterns } from '../resources/errorPatterns.js';
+export { findMatchingErrorPatterns };
 import type { PromptContext, PromptParts } from './types.js';
 
 // ============================================================
@@ -788,18 +789,6 @@ ${prompt}${updateNote}`;
 // ============================================================
 // Fix prompt (validation fix loop)
 // ============================================================
-
-export function findMatchingErrorPatterns(errorString: string): ErrorPattern[] {
-  if (!errorString) return [];
-  const lower = errorString.toLowerCase();
-  const matches: ErrorPattern[] = [];
-  for (const pattern of ERROR_PATTERNS) {
-    if (pattern.triggers.some((t) => lower.includes(t.toLowerCase()))) {
-      matches.push(pattern);
-    }
-  }
-  return matches;
-}
 
 export function buildFixPrompt(errors: string[], advisoryNotes: string[], round: number, maxRounds: number): string {
   const errorList = errors.map((e, i) => `  ${i + 1}. ${e}`).join('\n');

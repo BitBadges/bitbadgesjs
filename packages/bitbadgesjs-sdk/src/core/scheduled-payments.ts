@@ -1,5 +1,5 @@
 import type { iCollectionApproval } from '@/interfaces/types/approvals.js';
-import { UintRangeArray } from './uintRanges.js';
+import { hasFixedSingleTokenIncrementedBalances } from './incremented-balances-validation.js';
 
 export const isScheduledPaymentApproval = (approval: iCollectionApproval<bigint>) => {
   const approvalCriteria = approval.approvalCriteria;
@@ -42,58 +42,7 @@ export const isScheduledPaymentApproval = (approval: iCollectionApproval<bigint>
     return false;
   }
 
-  const incrementedBalances = approvalCriteria.predeterminedBalances?.incrementedBalances;
-  if (!incrementedBalances) {
-    return false;
-  }
-
-  if (incrementedBalances.allowAmountScaling) {
-    return false;
-  }
-
-  if (incrementedBalances.startBalances.length !== 1) {
-    return false;
-  }
-
-  const allTokenIds = UintRangeArray.From(incrementedBalances.startBalances[0].tokenIds).sortAndMerge().convert(BigInt);
-  if (allTokenIds.length !== 1 || allTokenIds.size() !== 1n) {
-    return false;
-  }
-
-  if (allTokenIds[0].start !== 1n || allTokenIds[0].end !== 1n) {
-    return false;
-  }
-
-  const amount = incrementedBalances.startBalances[0].amount;
-  if (amount !== 1n) {
-    return false;
-  }
-
-  if (incrementedBalances.incrementTokenIdsBy !== 0n) {
-    return false;
-  }
-
-  if (incrementedBalances.incrementOwnershipTimesBy !== 0n) {
-    return false;
-  }
-
-  if (incrementedBalances.durationFromTimestamp !== 0n) {
-    return false;
-  }
-
-  if (incrementedBalances.allowOverrideTimestamp) {
-    return false;
-  }
-
-  if (incrementedBalances.recurringOwnershipTimes.startTime !== 0n) {
-    return false;
-  }
-
-  if (incrementedBalances.recurringOwnershipTimes.intervalLength !== 0n) {
-    return false;
-  }
-
-  if (incrementedBalances.recurringOwnershipTimes.chargePeriodLength !== 0n) {
+  if (!hasFixedSingleTokenIncrementedBalances(approvalCriteria)) {
     return false;
   }
 

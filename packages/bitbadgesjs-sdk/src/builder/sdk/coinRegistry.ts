@@ -3,24 +3,10 @@
  * Contains IBC denoms, symbols, decimals, and generates backing addresses
  */
 
-import { SYMBOL_INPUT_ALIASES, USDC_DENOM, USDC_NOBLE_DENOM } from '../../common/constants.js';
+import { MAINNET_COINS_REGISTRY, SYMBOL_INPUT_ALIASES, type CoinDetails } from '../../common/constants.js';
 import { generateAliasAddressForIBCBackedDenom } from './addressGenerator.js';
 
-/**
- * Coin details interface
- */
-export interface CoinDetails {
-  symbol: string;
-  label: string;
-  decimals: string;
-  baseDenom: string;
-  image?: string;
-  backingAddress?: string;
-  /** Still usable, but excluded from pickers, defaults and quote destinations. */
-  deprecated?: boolean;
-  /** Human-readable reason shown next to a deprecated coin. */
-  deprecationNote?: string;
-}
+export { MAINNET_COINS_REGISTRY, type CoinDetails };
 
 /**
  * Token info exposed by `lookup_token_info` and `getAllTokens`.
@@ -43,58 +29,6 @@ export interface TokenInfo {
   backingAddress?: string;
   displayName: string;
 }
-
-/**
- * Mainnet coins registry
- */
-export const MAINNET_COINS_REGISTRY: Record<string, CoinDetails> = {
-  ubadge: {
-    label: 'BADGE',
-    symbol: 'BADGE',
-    decimals: '9',
-    baseDenom: 'ubadge',
-    image: 'https://raw.githubusercontent.com/cosmos/chain-registry/master/bitbadges/images/badge_logo.png'
-  },
-  'badges:49:chaosnet': {
-    label: 'CHAOS',
-    symbol: 'CHAOS',
-    decimals: '9',
-    baseDenom: 'badges:49:chaosnet',
-    image: 'https://bitbadges.io/_next/image?url=https%3A%2F%2Fipfs.bitbadges.io%2Fipfs%2FQmdRQUvQBo6p24RQ7AS7RD6srqyUjoHJ5Cjs4p22zie9bQ&w=1920&q=75'
-  },
-  [USDC_DENOM]: {
-    label: 'USDC',
-    symbol: 'USDC',
-    decimals: '6',
-    baseDenom: USDC_DENOM,
-    image: 'https://raw.githubusercontent.com/cosmos/chain-registry/master/_non-cosmos/ethereum/images/usdc.png'
-  },
-  [USDC_NOBLE_DENOM]: {
-    // `USDC.n` matches Skip Go's ecosystem-wide name for the Noble voucher.
-    label: 'USDC.n',
-    symbol: 'USDC.n',
-    decimals: '6',
-    baseDenom: USDC_NOBLE_DENOM,
-    image: 'https://raw.githubusercontent.com/cosmos/chain-registry/master/_non-cosmos/ethereum/images/usdc.png',
-    deprecated: true,
-    deprecationNote:
-      'Legacy Noble-routed USDC. Existing balances stay fully usable — use canonical USDC (via Injective) for everything new.'
-  },
-  'ibc/A4DB47A9D3CF9A068D454513891B526702455D3EF08FB9EB558C561F9DC2B701': {
-    label: 'ATOM',
-    symbol: 'ATOM',
-    decimals: '6',
-    baseDenom: 'ibc/A4DB47A9D3CF9A068D454513891B526702455D3EF08FB9EB558C561F9DC2B701',
-    image: 'https://raw.githubusercontent.com/cosmos/chain-registry/master/cosmoshub/images/atom.png'
-  },
-  'ibc/ED07A3391A112B175915CD8FAF43A2DA8E4790EDE12566649D0C2F97716B8518': {
-    label: 'OSMO',
-    symbol: 'OSMO',
-    decimals: '6',
-    baseDenom: 'ibc/ED07A3391A112B175915CD8FAF43A2DA8E4790EDE12566649D0C2F97716B8518',
-    image: 'https://raw.githubusercontent.com/cosmos/chain-registry/master/osmosis/images/osmo.png'
-  }
-};
 
 /**
  * Symbol to IBC denom mapping with pre-generated backing addresses

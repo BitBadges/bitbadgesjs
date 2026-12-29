@@ -20,6 +20,7 @@
 
 import { z } from 'zod';
 import { addCosmosWrapperPath as addCosmosWrapperPathToSession, getOrCreateSession, getMsgPlaceholders } from '../../session/sessionState.js';
+import { applyPathMetadataPlaceholders, sanitizePathAndUnitMetadata } from './pathMetadata.js';
 
 const VALID_CHARS = /^[a-zA-Z_{}-]+$/;
 
@@ -167,79 +168,14 @@ export function handleAddCosmosWrapperPath(input: AddCosmosWrapperPathInput) {
     return { success: false, error: `Symbol "${symbol}" contains invalid characters. Only a-zA-Z, _, {, }, - are allowed.` };
   }
 
-  // PathMetadata only has { uri, customData }. Strip any inbound `image`
-  // (or other invalid fields) and ensure every PathMetadata has a
-  // placeholder uri the metadata auto-apply flow can substitute. Then
-  // route off-chain metadata into the session's metadataPlaceholders
-  // sidecar — NEVER onto the proto.
-  let legacyPathImage: string | undefined;
-  let legacyPathName: string | undefined;
-  let legacyPathDescription: string | undefined;
-  if (input.wrapperPath.metadata) {
-    const { image, name, description, ...cleanPathMetadata } = input.wrapperPath.metadata as any;
-    legacyPathImage = typeof image === 'string' ? image : undefined;
-    legacyPathName = typeof name === 'string' ? name : undefined;
-    legacyPathDescription = typeof description === 'string' ? description : undefined;
-    input.wrapperPath.metadata = {
-      uri: cleanPathMetadata.uri || `ipfs://METADATA_WRAPPER_${denom}`,
-      customData: cleanPathMetadata.customData || ''
-    };
-  } else {
-    input.wrapperPath.metadata = { uri: `ipfs://METADATA_WRAPPER_${denom}`, customData: '' };
-  }
-  const pathUri = input.wrapperPath.metadata!.uri as string;
-
-  let defaultUnitUri: string | undefined;
-  let legacyUnitImage: string | undefined;
-  let legacyUnitName: string | undefined;
-  let legacyUnitDescription: string | undefined;
-  if (input.wrapperPath.denomUnits && Array.isArray(input.wrapperPath.denomUnits)) {
-    input.wrapperPath.denomUnits = input.wrapperPath.denomUnits.map((unit: any, idx: number) => {
-      if (!unit.metadata || typeof unit.metadata !== 'object') {
-        unit.metadata = { uri: `ipfs://METADATA_WRAPPER_${denom}_UNIT_${idx}`, customData: '' };
-      } else {
-        const { image, name, description, ...cleanUnitMetadata } = unit.metadata as any;
-        if (unit.isDefaultDisplay || idx === 0) {
-          if (typeof image === 'string') legacyUnitImage = image;
-          if (typeof name === 'string') legacyUnitName = name;
-          if (typeof description === 'string') legacyUnitDescription = description;
-        }
-        unit.metadata = {
-          uri: cleanUnitMetadata.uri || `ipfs://METADATA_WRAPPER_${denom}_UNIT_${idx}`,
-          customData: cleanUnitMetadata.customData || ''
-        };
-      }
-      if ((unit.isDefaultDisplay || idx === 0) && !defaultUnitUri) {
-        defaultUnitUri = unit.metadata.uri;
-      }
-      return unit;
-    });
-  }
+  // Strip off-chain fields from PathMetadata and route them into the session's
+  // metadataPlaceholders sidecar (never onto the on-chain proto).
+  const normalizedMeta = sanitizePathAndUnitMetadata(input.wrapperPath, 'METADATA_WRAPPER', denom);
 
   const session = getOrCreateSession(input.sessionId, input.creatorAddress);
   addCosmosWrapperPathToSession(input.sessionId, input.wrapperPath);
   const placeholders = getMsgPlaceholders(session);
-
-  const pathName = input.pathName ?? legacyPathName;
-  const pathDescription = input.pathDescription ?? legacyPathDescription;
-  const pathImage = input.pathImage ?? legacyPathImage;
-  if (pathName || pathDescription || pathImage) {
-    placeholders[pathUri] = {
-      name: pathName || placeholders[pathUri]?.name || `${denom} wrapper path`,
-      description: pathDescription || placeholders[pathUri]?.description || '',
-      image: pathImage || placeholders[pathUri]?.image || ''
-    };
-  }
-  const unitName = input.denomUnitName ?? legacyUnitName;
-  const unitDescription = input.denomUnitDescription ?? legacyUnitDescription;
-  const unitImage = input.denomUnitImage ?? legacyUnitImage;
-  if (defaultUnitUri && (unitName || unitDescription || unitImage)) {
-    placeholders[defaultUnitUri] = {
-      name: unitName || placeholders[defaultUnitUri]?.name || `${denom} default unit`,
-      description: unitDescription || placeholders[defaultUnitUri]?.description || '',
-      image: unitImage || placeholders[defaultUnitUri]?.image || ''
-    };
-  }
+  applyPathMetadataPlaceholders(placeholders, normalizedMeta, input, denom, 'wrapper path');
 
   return {
     success: true,
