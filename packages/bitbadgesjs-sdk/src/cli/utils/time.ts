@@ -15,16 +15,24 @@
  * what the user wanted).
  */
 
-import { parseDuration } from '../../core/builders/shared.js';
+import {
+  parseDuration,
+  assertNotEpochSeconds,
+  EPOCH_SECONDS_MAX,
+  EpochSecondsInputError
+} from '../../core/builders/shared.js';
 import { bbError, BBErrorCode } from './envelope.js';
 
 /**
  * Parse a time flag value into ms-since-epoch as a bigint.
  *
  * Accepts:
- *   - raw integer ms-since-epoch (pure digits, ≥ 10 chars)
+ *   - raw integer ms-since-epoch (pure digits `> 100_000_000_000`, e.g. 13-digit `1748140800000`)
  *   - duration shorthand: `30d`, `7d`, `24h`, `1h`, `5m`, `monthly`,
  *     `annually`, `daily`  → Date.now() + parsed-ms
+ *
+ * Rejects 10-digit Unix epoch-seconds (`1_000_000_000..=100_000_000_000`) with
+ * `WARN_EPOCH_SECONDS_INSTEAD_OF_MS` and an exact ms conversion hint.
  *
  * @throws Error with a CLI-friendly message on malformed input.
  */
@@ -34,11 +42,14 @@ export function parseTimeFlag(input: string, ctx: string): bigint {
   }
   const trimmed = input.trim();
 
-  // Pure-digit input ≥ 10 chars → raw ms-since-epoch. Below 10 chars
-  // we treat as a bare numeric duration the user almost certainly
-  // didn't mean, so fall through to parseDuration which throws.
-  if (/^\d+$/.test(trimmed) && trimmed.length >= 10) {
-    return BigInt(trimmed);
+  // Pure-digit input: guard against epoch-seconds (1_000_000_000..=100_000_000_000),
+  // accept Unix ms (> 100_000_000_000), and let smaller bare numbers fall through
+  // to parseDuration so unitless inputs like "7" throw cleanly.
+  if (/^\d+$/.test(trimmed)) {
+    assertNotEpochSeconds(trimmed, { mode: 'timestamp', flag: ctx });
+    if (BigInt(trimmed) > BigInt(EPOCH_SECONDS_MAX)) {
+      return BigInt(trimmed);
+    }
   }
 
   // Otherwise — duration shorthand. parseDuration returns a string of
@@ -47,6 +58,12 @@ export function parseTimeFlag(input: string, ctx: string): bigint {
   try {
     deltaMs = BigInt(parseDuration(trimmed));
   } catch (err: any) {
+    if (err instanceof EpochSecondsInputError) {
+      throw new EpochSecondsInputError(
+        err.message.includes(ctx) ? err.message : `${ctx}: ${err.message}`,
+        { ...err.details, flag: ctx }
+      );
+    }
     throw bbError(
       BBErrorCode.INVALID_INPUT,
       `Invalid time value "${input}" for ${ctx}. Accepts: ms-since-epoch (e.g. 1748140800000) or duration shorthand (e.g. 24h, 7d, 30d, monthly). ${err?.message ?? ''}`

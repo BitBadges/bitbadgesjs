@@ -5,7 +5,8 @@ import { HELP_GROUP_ORDER } from './utils/help-groups.js';
 import { emitDeprecation } from './utils/deprecation.js';
 import { getCliPackageVersion } from './utils/package-version.js';
 import { resolveHelpJsonScope } from './utils/help-json-scope.js';
-import { emitError } from './utils/envelope.js';
+import { emitError, BBErrorCode } from './utils/envelope.js';
+import { detectUnknownSubcommand, formatUnknownSubcommandError } from './utils/unknown-subcommand.js';
 
 // Apply a custom Help subclass globally so every command + sub-subcommand
 // inherits the "Required: / Options:" split, not just the root. Commander
@@ -533,6 +534,17 @@ const cliAliasCommand = new Command('cli')
       return;
     }
     emitDeprecation(`bb cli ${args[0]}`, `bb ${args[0]}`);
+    const unknownForwarded = detectUnknownSubcommand(program, args);
+    if (unknownForwarded) {
+      const formatted = formatUnknownSubcommandError(unknownForwarded);
+      emitError(new Error(formatted.message), {
+        code: BBErrorCode.INVALID_INPUT,
+        meta: formatted.details as unknown as Record<string, unknown>,
+        hint: formatted.hint,
+        condensed: args.includes('--condensed') || process.argv.includes('--condensed'),
+        exitCode: 1
+      });
+    }
     await program.parseAsync(args, { from: 'user' });
   });
 program.addCommand(cliAliasCommand);
@@ -741,5 +753,16 @@ if (process.argv.length <= 2 || onlyGlobalFlags) {
 // --help-json has its own emit path (above). Skip Commander's parse so
 // it doesn't fall back to printing help text alongside the JSON.
 if (!process.argv.includes('--help-json')) {
+  const unknown = detectUnknownSubcommand(program, process.argv.slice(2));
+  if (unknown) {
+    const formatted = formatUnknownSubcommandError(unknown);
+    emitError(new Error(formatted.message), {
+      code: BBErrorCode.INVALID_INPUT,
+      meta: formatted.details as unknown as Record<string, unknown>,
+      hint: formatted.hint,
+      condensed: process.argv.includes('--condensed'),
+      exitCode: 1
+    });
+  }
   program.parseAsync().catch(reportFatal);
 }

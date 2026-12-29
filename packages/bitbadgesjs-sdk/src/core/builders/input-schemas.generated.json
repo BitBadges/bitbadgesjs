@@ -36,10 +36,12 @@
       "additionalProperties": false,
       "properties": {
         "bidDeadline": {
-          "type": "string"
+          "type": "string",
+          "description": "Bidding deadline: duration shorthand from now (e.g. \"7d\", \"24h\"; default \"7d\") or 13-digit Unix ms timestamp (NOT 10-digit Unix seconds)."
         },
         "acceptWindow": {
-          "type": "string"
+          "type": "string",
+          "description": "Relative accept window duration after bidDeadline (e.g. \"7d\", \"24h\"; default \"7d\"). Must be a relative duration, not an epoch timestamp."
         },
         "uri": {
           "type": "string",
@@ -108,23 +110,28 @@
       "additionalProperties": false,
       "properties": {
         "amount": {
-          "type": "number"
+          "type": "number",
+          "description": "Bounty payout amount in DISPLAY units (e.g. 1.5 for 1.5 BADGE = 1500000000 ubadge, or 10 for 10 USDC = 10000000 base units). Always display units — do NOT pass micro/base units."
         },
         "denom": {
-          "type": "string"
+          "type": "string",
+          "description": "Payment coin symbol (BADGE, USDC, ATOM, OSMO) or canonical BitBadges denom (ubadge, ibc/...). Note: `amount` is ALWAYS interpreted in display units for this coin."
         },
         "verifier": {
-          "type": "string"
+          "type": "string",
+          "description": "Verifier address (bb1...) who votes to accept or deny the bounty."
         },
         "recipient": {
-          "type": "string"
+          "type": "string",
+          "description": "Recipient address (bb1...) who receives the bounty payout on accept. Must differ from `submitter`."
         },
         "submitter": {
           "type": "string",
           "description": "Submitter address (bb1...) — receives the refund on deny / expire.\n    Required: the chain rejects empty `to` when `overrideToWithInitiator`\n    is false (which it must be for these branches, since the verifier is\n    the initiator on deny — we want refunds to go to the submitter, not\n    to the verifier who triggers them)."
         },
         "expiration": {
-          "type": "string"
+          "type": "string",
+          "description": "Expiration: duration shorthand from now (e.g. \"30d\", \"7d\", \"24h\"; default \"30d\") or 13-digit Unix ms timestamp (NOT 10-digit Unix seconds)."
         },
         "uri": {
           "type": "string",

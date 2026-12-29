@@ -11,6 +11,10 @@
  * Live API calls are covered by cli-core.spec.ts integration.
  */
 
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { createApiCommand } from './api.js';
 
 describe('createApiCommand shape', () => {
@@ -113,5 +117,47 @@ describe('api --search', () => {
         }),
       );
     }
+  });
+});
+
+describe('api unknown-subcommand CLI handling', () => {
+  const cliTs = path.resolve(__dirname, '../index.ts');
+
+  function runCli(args: string[]) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bb-api-unknown-'));
+    try {
+      return spawnSync('bun', [cliTs, ...args], {
+        encoding: 'utf-8',
+        timeout: 15_000,
+        env: {
+          PATH: process.env.PATH,
+          HOME: home,
+          BITBADGES_CONFIG_DIR: home,
+          BB_QUIET: '1'
+        }
+      });
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  }
+
+  it('bb api <unknown> (with and without --help) returns non-zero structured error with did-you-mean and valid subcommands', () => {
+    for (const args of [['api', 'tokenz'], ['api', 'tokenz', '--help']]) {
+      const res = runCli(args);
+      expect(res.status).toBe(1);
+      const env = JSON.parse(res.stdout);
+      expect(env.ok).toBe(false);
+      expect(env.error.code).toBe('invalid_input');
+      expect(env.error.details.didYouMean).toContain('tokens');
+      expect(env.error.details.validSubcommands).toEqual(expect.arrayContaining(['accounts', 'tokens', 'all']));
+    }
+  });
+
+  it('bb api --search <kw> still works normally (option value is not treated as an unknown subcommand)', () => {
+    const res = runCli(['api', '--search', 'get-collection']);
+    expect(res.status).toBe(0);
+    const env = JSON.parse(res.stdout);
+    expect(env.ok).toBe(true);
+    expect(env.data.matches.length).toBeGreaterThan(0);
   });
 });

@@ -20,8 +20,10 @@ import {
 } from './shared.js';
 
 export interface AuctionParams {
-  bidDeadline?: string; // duration shorthand, default "7d"
-  acceptWindow?: string; // duration shorthand, default "7d"
+  /** Bidding deadline: duration shorthand from now (e.g. "7d", "24h"; default "7d") or 13-digit Unix ms timestamp (NOT 10-digit Unix seconds). */
+  bidDeadline?: string;
+  /** Relative accept window duration after bidDeadline (e.g. "7d", "24h"; default "7d"). Must be a relative duration, not an epoch timestamp. */
+  acceptWindow?: string;
   /** Pre-hosted collection metadata URI. If provided, name/image/description are ignored. */
   uri?: string;
   name?: string;
@@ -40,7 +42,7 @@ export function buildAuction(params: AuctionParams): any {
   params = parseBuilderInput('auction', params);
   const creator = normalizeCreatorAddress(params.creator);
   const bidDeadlineTs = durationToTimestamp(params.bidDeadline || '7d');
-  const acceptEndTs = String(Number(bidDeadlineTs) + Number(parseDuration(params.acceptWindow || '7d')));
+  const acceptEndTs = String(BigInt(bidDeadlineTs) + BigInt(parseDuration(params.acceptWindow || '7d')));
   const sellerAddr = params.seller || creator || '';
 
   // Mint the auction NFT (1x token 1) on settlement. The frontend

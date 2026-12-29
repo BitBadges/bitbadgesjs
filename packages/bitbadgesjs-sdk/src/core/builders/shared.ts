@@ -101,7 +101,97 @@ export function toBaseUnits(displayAmount: number, decimals: number): string {
   return String(base);
 }
 
-// ── Duration parsing ─────────────────────────────────────────────────────────
+// ── Duration & timestamp parsing ─────────────────────────────────────────────
+
+/**
+ * Unix epoch-seconds guard range (`1_000_000_000..=100_000_000_000`, spanning
+ * 2001-09-09 through 5138-11-16 in seconds). BitBadges timestamps are always
+ * Unix milliseconds (13 digits, e.g. `1800000000000`). Passing a 10-digit
+ * epoch-seconds value where milliseconds or a relative ms duration is expected
+ * either creates an already-expired 1970 timestamp or silently adds ~20.8 days
+ * (`1_800_000_000 ms ≈ 20.83 d`) instead of the intended deadline.
+ */
+export const EPOCH_SECONDS_MIN = 1_000_000_000;
+export const EPOCH_SECONDS_MAX = 100_000_000_000;
+export const EPOCH_SECONDS_WARNING_CODE = 'WARN_EPOCH_SECONDS_INSTEAD_OF_MS';
+
+export interface EpochSecondsErrorDetails {
+  warningCode: typeof EPOCH_SECONDS_WARNING_CODE;
+  input: string;
+  flag?: string;
+  detectedUnit: 'epoch_seconds' | 'epoch_seconds_with_ms_suffix' | 'epoch_seconds_with_s_suffix';
+  expectedUnit: 'unix_ms_or_duration' | 'unix_ms' | 'relative_duration';
+  suggestedMs: string;
+  isoUtc: string;
+  impliedRelativeDays?: number;
+  fixHint: string;
+}
+
+export class EpochSecondsInputError extends Error {
+  readonly code = 'invalid_input';
+  readonly warningCode = EPOCH_SECONDS_WARNING_CODE;
+  readonly fixHint: string;
+  readonly hint: string;
+  readonly details: EpochSecondsErrorDetails;
+
+  constructor(message: string, details: EpochSecondsErrorDetails) {
+    super(message);
+    this.name = 'EpochSecondsInputError';
+    this.fixHint = details.fixHint;
+    this.hint = details.fixHint;
+    this.details = details;
+  }
+}
+
+export function isEpochSecondsValue(value: number | bigint): boolean {
+  if (typeof value === 'bigint') {
+    return value >= BigInt(EPOCH_SECONDS_MIN) && value <= BigInt(EPOCH_SECONDS_MAX);
+  }
+  return Number.isFinite(value) && value >= EPOCH_SECONDS_MIN && value <= EPOCH_SECONDS_MAX;
+}
+
+/**
+ * Guard against 10-digit Unix epoch-seconds timestamps (`1_000_000_000..=100_000_000_000`)
+ * being passed where Unix milliseconds or a relative duration is expected.
+ * Throws {@link EpochSecondsInputError} with `WARN_EPOCH_SECONDS_INSTEAD_OF_MS`
+ * and an actionable `fixHint` showing the exact millisecond conversion.
+ */
+export function assertNotEpochSeconds(
+  input: string,
+  opts: { mode?: 'timestamp' | 'unix_ms_only' | 'duration'; allowDuration?: boolean; flag?: string } = {}
+): void {
+  const trimmed = input.trim();
+  const mode = opts.mode ?? 'timestamp';
+  const allowDuration = mode === 'unix_ms_only' ? false : (opts.allowDuration ?? mode === 'timestamp');
+  const flagPrefix = opts.flag ? ` for ${opts.flag}` : '';
+
+  if (/^\d+$/.test(trimmed)) {
+    const n = BigInt(trimmed);
+    if (isEpochSecondsValue(n)) {
+      const suggestedMs = String(n * 1000n);
+      const isoUtc = new Date(Number(n) * 1000).toISOString();
+      const isTimestampMode = mode === 'timestamp' || mode === 'unix_ms_only';
+      const fixHint = isTimestampMode
+        ? allowDuration
+          ? `Multiply Unix seconds by 1000 for milliseconds ("${suggestedMs}") or pass a duration shorthand (e.g. "24h", "7d").`
+          : `Multiply Unix seconds by 1000 for Unix epoch milliseconds ("${suggestedMs}").`
+        : `Pass a relative duration shorthand (e.g. "24h", "7d", "30d"). If you meant an absolute deadline timestamp, pass Unix ms ("${suggestedMs}") on a deadline/expiration flag.`;
+      const message = isTimestampMode
+        ? `[${EPOCH_SECONDS_WARNING_CODE}] Value "${input}"${flagPrefix} looks like a Unix timestamp in SECONDS (${isoUtc}), not milliseconds. BitBadges timestamps use Unix milliseconds (13 digits). Fix: ${fixHint}`
+        : `[${EPOCH_SECONDS_WARNING_CODE}] Value "${input}"${flagPrefix} looks like a Unix timestamp in SECONDS (${isoUtc}), but a relative duration is expected (e.g. "24h", "7d"). Fix: ${fixHint}`;
+      throw new EpochSecondsInputError(message, {
+        warningCode: EPOCH_SECONDS_WARNING_CODE,
+        input,
+        ...(opts.flag ? { flag: opts.flag } : {}),
+        detectedUnit: 'epoch_seconds',
+        expectedUnit: isTimestampMode ? (allowDuration ? 'unix_ms_or_duration' : 'unix_ms') : 'relative_duration',
+        suggestedMs,
+        isoUtc,
+        fixHint
+      });
+    }
+  }
+}
 
 const DURATION_MAP: Record<string, number> = {
   daily: 86400000,
@@ -111,42 +201,125 @@ const DURATION_MAP: Record<string, number> = {
 
 /**
  * Parse a duration shorthand (30d, 7d, 1h, monthly, annually, daily) to milliseconds string.
+ * Rejects ambiguous epoch-seconds values (bare, `ms`-suffixed, or `s`-suffixed in
+ * `1_000_000_000..=100_000_000_000`) so a Unix seconds timestamp can never silently
+ * become a ~20.8-day relative offset.
  */
 export function parseDuration(input: string): string {
-  const lower = input.toLowerCase();
+  const trimmed = input.trim();
+  const lower = trimmed.toLowerCase();
 
   if (DURATION_MAP[lower]) return String(DURATION_MAP[lower]);
+
+  // Bare integers in epoch-seconds range get an actionable conversion hint.
+  assertNotEpochSeconds(trimmed, { mode: 'duration' });
+  if (/^\d+$/.test(trimmed) && BigInt(trimmed) > BigInt(EPOCH_SECONDS_MAX)) {
+    const err = new Error(
+      `Invalid duration "${input}": looks like an absolute Unix ms timestamp, but a relative duration is expected (e.g. "24h", "7d", "30d").`
+    ) as Error & { code: string; hint: string };
+    err.code = 'invalid_input';
+    err.hint = 'Pass a relative duration shorthand like "24h", "7d", or "30d".';
+    throw err;
+  }
 
   const match = lower.match(/^(\d+(?:\.\d+)?)\s*(d|h|m|s|ms)$/);
   if (!match) throw new Error(`Invalid duration "${input}". Examples: 30d, 7d, 1h, monthly, annually`);
 
   const value = parseFloat(match[1]);
   const unit = match[2];
+
+  // Guard against epoch-seconds values suffixed with "ms" (e.g. `1800000000ms` -> 20.8 days!)
+  // or "s" (e.g. `1800000000s` -> 57 years!), as well as 13-digit Unix ms timestamps with "ms".
+  if (unit === 'ms') {
+    if (isEpochSecondsValue(value)) {
+      const secs = Math.round(value);
+      const suggestedMs = String(BigInt(secs) * 1000n);
+      const isoUtc = new Date(secs * 1000).toISOString();
+      const impliedRelativeDays = Number((value / 86_400_000).toFixed(1));
+      const fixHint = `Pass "${suggestedMs}" (Unix ms without "ms") for the ${isoUtc} deadline, or use an explicit relative duration like "24h", "7d", or "30d".`;
+      throw new EpochSecondsInputError(
+        `[${EPOCH_SECONDS_WARNING_CODE}] Ambiguous millisecond offset "${input}" (~${impliedRelativeDays} days) falls in the Unix epoch-seconds range (${EPOCH_SECONDS_MIN}..=${EPOCH_SECONDS_MAX}, ${isoUtc}). Passing a 10-digit Unix timestamp with "ms" silently adds ~${impliedRelativeDays} days instead of setting a deadline. Fix: ${fixHint}`,
+        {
+          warningCode: EPOCH_SECONDS_WARNING_CODE,
+          input,
+          detectedUnit: 'epoch_seconds_with_ms_suffix',
+          expectedUnit: 'unix_ms_or_duration',
+          suggestedMs,
+          isoUtc,
+          impliedRelativeDays,
+          fixHint
+        }
+      );
+    }
+    if (value > EPOCH_SECONDS_MAX) {
+      const stripped = String(Math.round(value));
+      const fixHint = `Pass "${stripped}" (without "ms") for an absolute Unix ms timestamp, or use a relative duration like "24h" or "7d".`;
+      const err = new Error(
+        `Invalid relative duration "${input}": looks like an absolute Unix ms timestamp with an "ms" suffix. Fix: ${fixHint}`
+      ) as Error & { code: string; hint: string };
+      err.code = 'invalid_input';
+      err.hint = fixHint;
+      throw err;
+    }
+  } else if (unit === 's' && isEpochSecondsValue(value)) {
+    const secs = Math.round(value);
+    const suggestedMs = String(BigInt(secs) * 1000n);
+    const isoUtc = new Date(secs * 1000).toISOString();
+    const fixHint = `Pass "${suggestedMs}" (Unix ms) for the ${isoUtc} deadline, or use a relative duration like "24h", "7d", or "30d".`;
+    throw new EpochSecondsInputError(
+      `[${EPOCH_SECONDS_WARNING_CODE}] Ambiguous seconds duration "${input}" falls in the Unix epoch-seconds range (${EPOCH_SECONDS_MIN}..=${EPOCH_SECONDS_MAX}, ${isoUtc}). Fix: ${fixHint}`,
+      {
+        warningCode: EPOCH_SECONDS_WARNING_CODE,
+        input,
+        detectedUnit: 'epoch_seconds_with_s_suffix',
+        expectedUnit: 'unix_ms_or_duration',
+        suggestedMs,
+        isoUtc,
+        fixHint
+      }
+    );
+  }
+
   const multipliers: Record<string, number> = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 };
   return String(Math.round(value * multipliers[unit]));
 }
 
 /**
- * Parse a duration and return the absolute timestamp (now + duration) as a string.
+ * Parse a duration shorthand OR an absolute Unix millisecond timestamp (`> 100_000_000_000`)
+ * and return the absolute Unix ms timestamp as a string.
+ * Rejects Unix epoch-seconds timestamps (`1_000_000_000..=100_000_000_000`) with
+ * {@link EpochSecondsInputError} (`WARN_EPOCH_SECONDS_INSTEAD_OF_MS`).
  */
 export function durationToTimestamp(input: string): string {
-  const ms = Number(parseDuration(input));
-  return String(Date.now() + ms);
+  const trimmed = input.trim();
+  if (/^\d+$/.test(trimmed)) {
+    assertNotEpochSeconds(trimmed, { mode: 'timestamp' });
+    if (BigInt(trimmed) > BigInt(EPOCH_SECONDS_MAX)) {
+      return trimmed;
+    }
+  }
+  const ms = BigInt(parseDuration(trimmed));
+  return String(BigInt(Date.now()) + ms);
 }
 
 /**
  * Resolve an order-expiry input to an absolute ms-since-epoch timestamp
  * (bigint). Accepts the same forms as the CLI's `parseTimeFlag` so a
  * builder reached via `bb build *` behaves identically to its end-user
- * `bb <noun> <verb>` sibling: a pure-digit string ≥10 chars is raw
- * ms-since-epoch; anything else is duration shorthand (now + duration);
- * an omitted/empty input falls back to `now + defaultMs`. Invalid
- * durations throw (producer-side, consistent with the no-band-aid rule).
+ * `bb <noun> <verb>` sibling: a pure-digit Unix ms timestamp (`> 100_000_000_000`)
+ * is used verbatim; a 10-digit epoch-seconds integer (`1_000_000_000..=100_000_000_000`)
+ * is rejected with `WARN_EPOCH_SECONDS_INSTEAD_OF_MS`; anything else is duration
+ * shorthand (`now + duration`); an omitted/empty input falls back to `now + defaultMs`.
  */
 export function resolveExpiration(input: string | undefined, defaultMs: number): bigint {
   const trimmed = (input ?? '').trim();
   if (trimmed.length === 0) return BigInt(Date.now() + defaultMs);
-  if (/^\d+$/.test(trimmed) && trimmed.length >= 10) return BigInt(trimmed);
+  if (/^\d+$/.test(trimmed)) {
+    assertNotEpochSeconds(trimmed, { mode: 'timestamp' });
+    if (BigInt(trimmed) > BigInt(EPOCH_SECONDS_MAX)) {
+      return BigInt(trimmed);
+    }
+  }
   return BigInt(Date.now()) + BigInt(parseDuration(trimmed));
 }
 

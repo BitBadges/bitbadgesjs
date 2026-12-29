@@ -183,6 +183,7 @@ export function emit(data: unknown, opts: EmitOptions = {}): void {
 interface ApiErrorShape {
   message?: string;
   response?: unknown;
+  details?: unknown;
   hint?: string;
   code?: string;
   issues?: Array<{ path?: Array<string | number>; message?: string; code?: string; expected?: string; received?: string }>;
@@ -240,7 +241,7 @@ export function emitError(
     return e?.message ?? String(err);
   })();
   const code = opts.code ?? e?.code ?? (isZodError ? BBErrorCode.INVALID_INPUT : BBErrorCode.CLI_ERROR);
-  const details = opts.meta ?? (isZodError ? { issues: e.issues } : e?.response);
+  const details = opts.meta ?? (isZodError ? { issues: e.issues } : (e?.details ?? e?.response));
   // `opts.hint` is the caller's next-step advice and is what an agent uses to
   // recover. It was being dropped: only the error object's own hint was read,
   // so every `emitError(err, { hint })` call site silently lost it.
