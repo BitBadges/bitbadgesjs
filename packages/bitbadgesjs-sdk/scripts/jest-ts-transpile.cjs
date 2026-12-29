@@ -12,9 +12,10 @@ const hoistJest = require('ts-jest/dist/transformers/hoist-jest');
  * allocating ~1.5 GB per worker while keeping exact TypeScript CommonJS emit
  * (including `jest.mock()` hoisting and dynamic `import()` -> CJS `require()`).
  *
- * The 3 files that call `typia.validate`/`typia.assert` are routed to full
- * `ts-jest` in `jest.config.cjs`, and full spec typechecking runs via
- * `bun run typecheck` (`tsc --noEmit`).
+ * The consolidated validator modules (`apiPayloadValidators.ts` and
+ * `modelPayloadValidators.ts`) that call `typia.createValidate`/`typia.assert`
+ * are routed to full `ts-jest` in `jest.config.cjs`, and full spec typechecking
+ * runs via `bun run typecheck` (`tsc --noEmit`).
  */
 const compilerOptions = {
   target: ts.ScriptTarget.ES2020,

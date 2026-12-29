@@ -66,7 +66,9 @@ import {
 import { convertToBitBadgesAddress } from '@/address-converter/converter.js';
 import { GO_MAX_UINT_64 } from '@/common/math.js';
 import { ClaimDetails } from '@/core/approvals.js';
-import typia from 'typia';
+import { assertValidModelPayload } from './validateModelPayload.js';
+import type { iGetCollectionsPayload } from './requests/collections.js';
+export type { iGetCollectionsPayload };
 import {
   CollectionViewKey,
   FilterTokensInCollectionSuccessResponse,
@@ -754,10 +756,7 @@ export class BitBadgesCollection<T extends NumberType>
    */
   static async GetCollections<T extends NumberType>(api: BaseBitBadgesApi<T>, body: iGetCollectionsPayload) {
     try {
-      const validateRes: typia.IValidation<iGetCollectionsPayload> = typia.validate<iGetCollectionsPayload>(body ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidModelPayload('iGetCollectionsPayload', body ?? {});
 
       const response = await api.axios.post<iGetCollectionsSuccessResponse<string>>(
         `${api.BACKEND_URL}${BitBadgesApiRoutes.GetCollectionsRoute()}`,
@@ -780,10 +779,7 @@ export class BitBadgesCollection<T extends NumberType>
     payload?: iGetBalanceByAddressPayload
   ): Promise<GetBalanceByAddressSuccessResponse<T>> {
     try {
-      const validateRes: typia.IValidation<iGetBalanceByAddressPayload> = typia.validate<iGetBalanceByAddressPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidModelPayload('iGetBalanceByAddressPayload', payload ?? {});
 
       api.assertPositiveCollectionId(collectionId);
 
@@ -1157,10 +1153,7 @@ export class BitBadgesCollection<T extends NumberType>
    */
   static async RefreshMetadata<T extends NumberType>(api: BaseBitBadgesApi<T>, collectionId: string, body?: iRefreshMetadataPayload) {
     try {
-      const validateRes: typia.IValidation<iRefreshMetadataPayload> = typia.validate<iRefreshMetadataPayload>(body ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidModelPayload('iRefreshMetadataPayload', body ?? {});
 
       api.assertPositiveCollectionId(collectionId);
 
@@ -1192,10 +1185,7 @@ export class BitBadgesCollection<T extends NumberType>
     payload?: iGetTokenActivityPayload
   ) {
     try {
-      const validateRes: typia.IValidation<iGetTokenActivityPayload> = typia.validate<iGetTokenActivityPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidModelPayload('iGetTokenActivityPayload', payload ?? {});
 
       api.assertPositiveCollectionId(collectionId);
       api.assertPositiveInteger(tokenId);
@@ -1228,10 +1218,7 @@ export class BitBadgesCollection<T extends NumberType>
     payload?: iGetOwnersPayload
   ) {
     try {
-      const validateRes: typia.IValidation<iGetOwnersPayload> = typia.validate<iGetOwnersPayload>(payload ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidModelPayload('iGetOwnersPayload', payload ?? {});
 
       api.assertPositiveCollectionId(collectionId);
       api.assertPositiveInteger(tokenId);
@@ -1263,10 +1250,7 @@ export class BitBadgesCollection<T extends NumberType>
     body: iFilterTokensInCollectionPayload
   ) {
     try {
-      const validateRes: typia.IValidation<iFilterTokensInCollectionPayload> = typia.validate<iFilterTokensInCollectionPayload>(body ?? {});
-      if (!validateRes.success) {
-        throw new Error('Invalid payload: ' + JSON.stringify(validateRes.errors));
-      }
+      await assertValidModelPayload('iFilterTokensInCollectionPayload', body ?? {});
 
       const response = await api.axios.post<iFilterTokensInCollectionSuccessResponse<string>>(
         `${api.BACKEND_URL}${BitBadgesApiRoutes.FilterTokensInCollectionRoute(collectionId)}`,
@@ -1535,13 +1519,6 @@ function updateCollectionWithResponse<T extends NumberType>(
   }
 
   return cachedCollection;
-}
-
-/**
- * @category API Requests / Responses
- */
-export interface iGetCollectionsPayload {
-  collectionsToFetch: GetCollectionRequestBody[];
 }
 
 /**
