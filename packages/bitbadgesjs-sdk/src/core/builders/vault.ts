@@ -3,6 +3,7 @@
  * @module core/builders/vault
  */
 import { parseBuilderInput } from './input-schemas.js';
+import { convertToBitBadgesAddress, isAddressValid } from '../../address-converter/converter.js';
 import {
   FOREVER,
   MAX_UINT64,
@@ -41,6 +42,16 @@ export interface VaultParams {
 
 export function buildVault(params: VaultParams): any {
   params = parseBuilderInput('vault', params);
+  let emergencyRecovery: string | undefined;
+  if (params.emergencyRecovery !== undefined && params.emergencyRecovery !== '') {
+    const converted = convertToBitBadgesAddress(params.emergencyRecovery);
+    if (!converted || !converted.startsWith('bb1') || !isAddressValid(converted)) {
+      throw new Error(
+        `Invalid emergencyRecovery address "${params.emergencyRecovery}": expected a valid BitBadges (bb1...) or EVM (0x...) account address.`
+      );
+    }
+    emergencyRecovery = converted;
+  }
   const coin = resolveCoin(params.backingCoin);
   const backingAddr = generateAliasAddressForIBCBackedDenom(coin.denom);
   // Validate the symbol against the chain's wrapper-path regex
@@ -96,7 +107,7 @@ export function buildVault(params: VaultParams): any {
         symbol,
         dailyWithdrawLimit: params.dailyWithdrawLimit || 0,
         require2fa: params.require2fa || '',
-        emergencyRecovery: params.emergencyRecovery || ''
+        emergencyRecovery: emergencyRecovery || ''
       }),
       ...approvalMetadata(
         'Withdrawal',
@@ -113,10 +124,11 @@ export function buildVault(params: VaultParams): any {
         mustPrioritize: true,
         allowBackedMinting: true,
         ...(params.dailyWithdrawLimit ? {
+          requireFromEqualsInitiatedBy: true,
           approvalAmounts: {
             overallApprovalAmount: '0',
             perToAddressApprovalAmount: '0',
-            perFromAddressApprovalAmount: '0',
+            perFromAddressApprovalAmount: toBaseUnits(params.dailyWithdrawLimit, coin.decimals),
             perInitiatedByAddressApprovalAmount: toBaseUnits(params.dailyWithdrawLimit, coin.decimals),
             amountTrackerId: 'withdrawal-daily',
             resetTimeIntervals: {
@@ -140,11 +152,11 @@ export function buildVault(params: VaultParams): any {
   ];
 
   // Emergency migration approval — forcefully moves all tokens to recovery address
-  if (params.emergencyRecovery) {
+  if (emergencyRecovery) {
     collectionApprovals.push({
       fromListId: '!Mint',
-      toListId: params.emergencyRecovery,
-      initiatedByListId: params.emergencyRecovery,
+      toListId: emergencyRecovery,
+      initiatedByListId: emergencyRecovery,
       approvalId: 'vault-emergency-migration',
       ...approvalMetadata(
         'Emergency Migration',
@@ -167,7 +179,7 @@ export function buildVault(params: VaultParams): any {
     // Match smart-token: lock forceful post-mint transfers by default so
     // `bb check` passes out of the box. When `--emergency-recovery` adds a
     // non-mint override approval, leave this false so the chain accepts it.
-    noForcefulPostMintTransfers: !params.emergencyRecovery
+    noForcefulPostMintTransfers: !emergencyRecovery
   };
 
   // Derive the denom from the (sanitized) symbol — chain enforces

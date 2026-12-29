@@ -4,6 +4,8 @@
 
 import { reviewCollection, extractCollectionValue, fromAuditFinding, fromStandardsFinding, type Finding } from './review.js';
 import { runUxChecks } from './review-ux/index.js';
+import { isCollectionApprovalBlanketLocked, isTransferabilityPermanentlyLocked } from './review-ux/shared.js';
+import { frozenPermissions } from './builders/shared.js';
 
 function findByCode(findings: Finding[], code: string): Finding | undefined {
   return findings.find((f) => f.code === code);
@@ -393,5 +395,172 @@ describe('reviewCollection — snapshot across sources', () => {
       expect(typeof f.recommendation.en).toBe('string');
       expect(f.recommendation.en.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('review-ux: blanket lock, first-match-wins, and BigInt claim limit checks', () => {
+  const ctx = {};
+  const FOREVER_BIG = [{ start: 1n, end: 18446744073709551615n }];
+  const blanketEntry = {
+    fromListId: 'All',
+    toListId: 'All',
+    initiatedByListId: 'All',
+    approvalId: 'All',
+    transferTimes: FOREVER_BIG,
+    tokenIds: FOREVER_BIG,
+    ownershipTimes: FOREVER_BIG,
+    permanentlyPermittedTimes: [],
+    permanentlyForbiddenTimes: FOREVER_BIG
+  };
+
+  it('recognizes frozenPermissions() as permanently locked without removed proto fields', () => {
+    expect(isTransferabilityPermanentlyLocked({ collectionPermissions: frozenPermissions() })).toBe(true);
+    expect(isCollectionApprovalBlanketLocked(blanketEntry)).toBe(true);
+    expect(isCollectionApprovalBlanketLocked({ ...blanketEntry, ownershipTimes: [] })).toBe(false);
+    expect(isCollectionApprovalBlanketLocked({ ...blanketEntry, ownershipTimes: [{ start: 1n, end: 100n }] })).toBe(false);
+  });
+
+  it('enforces first-match-wins in isTransferabilityPermanentlyLocked', () => {
+    const permittedFirst = {
+      collectionPermissions: {
+        canUpdateCollectionApprovals: [
+          { ...blanketEntry, permanentlyPermittedTimes: FOREVER_BIG, permanentlyForbiddenTimes: [] },
+          blanketEntry
+        ]
+      }
+    };
+    expect(isTransferabilityPermanentlyLocked(permittedFirst)).toBe(false);
+
+    const neutralFirst = {
+      collectionPermissions: {
+        canUpdateCollectionApprovals: [
+          { ...blanketEntry, permanentlyPermittedTimes: [], permanentlyForbiddenTimes: [] },
+          blanketEntry
+        ]
+      }
+    };
+    expect(isTransferabilityPermanentlyLocked(neutralFirst)).toBe(false);
+
+    const lockedFirst = {
+      collectionPermissions: {
+        canUpdateCollectionApprovals: [
+          blanketEntry,
+          { ...blanketEntry, permanentlyPermittedTimes: FOREVER_BIG, permanentlyForbiddenTimes: [] }
+        ]
+      }
+    };
+    expect(isTransferabilityPermanentlyLocked(lockedFirst)).toBe(true);
+  });
+
+  it('downgrades forceful_transfers_not_locked to info when frozenPermissions() is set', () => {
+    const findings = runUxChecks(
+      {
+        collectionApprovals: [],
+        collectionPermissions: frozenPermissions(),
+        invariants: { noForcefulPostMintTransfers: false }
+      },
+      ctx
+    );
+    const finding = findByCode(findings, 'review.ux.forceful_transfers_not_locked');
+    expect(finding).toBeDefined();
+    expect(finding?.severity).toBe('info');
+  });
+
+  it('requires full scope and first-match-wins for backed_path_mint_not_locked', () => {
+    const backed = {
+      invariants: { cosmosCoinBackedPath: { conversion: { sideA: { denom: 'ubadge' } } } },
+      collectionApprovals: []
+    };
+
+    // Partial Mint lock (narrow toListId) still warns
+    const partial = runUxChecks(
+      {
+        ...backed,
+        collectionPermissions: {
+          canUpdateCollectionApprovals: [{ ...blanketEntry, fromListId: 'Mint', toListId: 'bb1xvenxvenxvenxvenxvenxvenxvenxvenlrd2nm' }]
+        }
+      },
+      ctx
+    );
+    expect(findByCode(partial, 'review.ux.backed_path_mint_not_locked')).toBeDefined();
+
+    // Earlier permitting Mint entry overrides trailing full Mint lock
+    const permittedFirst = runUxChecks(
+      {
+        ...backed,
+        collectionPermissions: {
+          canUpdateCollectionApprovals: [
+            { ...blanketEntry, fromListId: 'Mint', permanentlyPermittedTimes: FOREVER_BIG, permanentlyForbiddenTimes: [] },
+            { ...blanketEntry, fromListId: 'Mint' }
+          ]
+        }
+      },
+      ctx
+    );
+    expect(findByCode(permittedFirst, 'review.ux.backed_path_mint_not_locked')).toBeDefined();
+
+    // Full Mint lock satisfies check
+    const fullMintLock = runUxChecks(
+      {
+        ...backed,
+        collectionPermissions: {
+          canUpdateCollectionApprovals: [{ ...blanketEntry, fromListId: 'Mint' }]
+        }
+      },
+      ctx
+    );
+    expect(findByCode(fullMintLock, 'review.ux.backed_path_mint_not_locked')).toBeUndefined();
+  });
+
+  it('respects first-match-wins for permission_permanently_permitted checks', () => {
+    const shadowed = runUxChecks(
+      {
+        collectionApprovals: [],
+        collectionPermissions: {
+          canUpdateCollectionMetadata: [
+            { permanentlyPermittedTimes: [], permanentlyForbiddenTimes: FOREVER_BIG },
+            { permanentlyPermittedTimes: FOREVER_BIG, permanentlyForbiddenTimes: [] }
+          ]
+        }
+      },
+      ctx
+    );
+    expect(findByCode(shadowed, 'review.ux.permission_permanently_permitted_canupdatecollectionmetadata')).toBeUndefined();
+  });
+
+  it('compares large uint64 claim numUses vs overallMaxNumTransfers using BigInt without float precision loss', () => {
+    const makeClaimCol = (offChainMax: string, onChainMax: bigint) => ({
+      collectionApprovals: [
+        {
+          approvalId: 'big-claim',
+          fromListId: 'Mint',
+          approvalCriteria: {
+            overridesFromOutgoingApprovals: true,
+            maxNumTransfers: { overallMaxNumTransfers: onChainMax },
+            merkleChallenges: [
+              {
+                claimConfig: {
+                  label: 'BigClaim',
+                  plugins: [
+                    { pluginId: 'initiatedBy' },
+                    { pluginId: 'numUses', publicParams: { maxUses: offChainMax } }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    });
+
+    // 9007199254740993 vs 9007199254740992 both coerce to 9007199254740992 under Number()
+    const mismatched = runUxChecks(makeClaimCol('9007199254740993', 9007199254740992n), ctx);
+    const finding = findByCode(mismatched, 'review.ux.claim_numuses_mismatch');
+    expect(finding).toBeDefined();
+    expect(finding?.detail.en).toContain('9007199254740993');
+    expect(finding?.detail.en).toContain('9007199254740992');
+
+    const matched = runUxChecks(makeClaimCol('9007199254740993', 9007199254740993n), ctx);
+    expect(findByCode(matched, 'review.ux.claim_numuses_mismatch')).toBeUndefined();
   });
 });

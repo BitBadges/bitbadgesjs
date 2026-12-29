@@ -227,11 +227,19 @@ describe('vault builder', () => {
   const findWithdraw = (approvals: any[]) =>
     approvals.find((a: any) => typeof a.approvalId === 'string' && a.approvalId.startsWith('vault-withdraw-'));
 
-  test('daily withdraw limit adds approvalAmounts', () => {
-    const limited = val(buildVault({ backingCoin: 'USDC', dailyWithdrawLimit: 100, ...META }));
+  const RECOVERY = 'bb1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zql3w7';
+
+  test('daily withdraw limit binds from === initiatedBy and sets per-from + per-initiator limits', () => {
+    const limitedMsg = buildVault({ backingCoin: 'USDC', dailyWithdrawLimit: 100, ...META });
+    const limited = val(limitedMsg);
     const withdrawal = findWithdraw(limited.collectionApprovals);
+    expect(withdrawal.approvalCriteria.requireFromEqualsInitiatedBy).toBe(true);
     expect(withdrawal.approvalCriteria.approvalAmounts).toBeDefined();
+    expect(withdrawal.approvalCriteria.approvalAmounts.perFromAddressApprovalAmount).toBe('100000000');
     expect(withdrawal.approvalCriteria.approvalAmounts.perInitiatedByAddressApprovalAmount).toBe('100000000');
+    expectCleanVerification(limitedMsg);
+    const review = reviewCollection(limitedMsg);
+    expect(review.findings.filter((f: any) => f.severity === 'critical')).toEqual([]);
   });
 
   test('require2fa adds mustOwnTokens', () => {
@@ -241,11 +249,31 @@ describe('vault builder', () => {
     expect(withdrawal.approvalCriteria.mustOwnTokens[0].collectionId).toBe('74');
   });
 
-  test('emergency recovery adds migration approval', () => {
-    const recovery = val(buildVault({ backingCoin: 'USDC', emergencyRecovery: 'bb1recovery', ...META }));
+  test('emergency recovery validates address and adds migration approval', () => {
+    const recovery = val(buildVault({ backingCoin: 'USDC', emergencyRecovery: RECOVERY, ...META }));
     expect(recovery.collectionApprovals.length).toBe(3);
     const migration = recovery.collectionApprovals.find((a: any) => a.approvalId === 'vault-emergency-migration');
-    expect(migration.toListId).toBe('bb1recovery');
+    expect(migration.toListId).toBe(RECOVERY);
+    expect(migration.initiatedByListId).toBe(RECOVERY);
+
+    // Valid EVM address is converted to canonical bb1...
+    const ethRecovery = val(
+      buildVault({
+        backingCoin: 'USDC',
+        emergencyRecovery: '0x1111111111111111111111111111111111111111',
+        ...META
+      })
+    );
+    const ethMigration = ethRecovery.collectionApprovals.find((a: any) => a.approvalId === 'vault-emergency-migration');
+    expect(ethMigration.toListId).toMatch(/^bb1/);
+    expect(ethMigration.initiatedByListId).toBe(ethMigration.toListId);
+
+    // Invalid or special addresses are rejected
+    for (const bad of ['bb1recovery', 'not-an-address', 'All', '!Mint', 'Mint']) {
+      expect(() => buildVault({ backingCoin: 'USDC', emergencyRecovery: bad, ...META })).toThrow(
+        /Invalid emergencyRecovery address/i
+      );
+    }
   });
 
   test('deterministic — identical params produce a byte-identical msg', () => {
@@ -1320,7 +1348,13 @@ describe('all collection builders pass verifyStandardsCompliance with zero viola
     ['vault', buildVault({ backingCoin: 'USDC', ...META })],
     [
       'vault (with limits)',
-      buildVault({ backingCoin: 'USDC', dailyWithdrawLimit: 100, require2fa: '74', emergencyRecovery: 'bb1recovery', ...META })
+      buildVault({
+        backingCoin: 'USDC',
+        dailyWithdrawLimit: 100,
+        require2fa: '74',
+        emergencyRecovery: 'bb1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zql3w7',
+        ...META
+      })
     ],
     ['smart-token', buildSmartToken({ backingCoin: 'USDC', ...META })],
     ['smart-token (tradable)', buildSmartToken({ backingCoin: 'USDC', tradable: true, ...META })],

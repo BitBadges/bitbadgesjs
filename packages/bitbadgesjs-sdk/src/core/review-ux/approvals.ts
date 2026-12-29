@@ -11,7 +11,8 @@ import {
   getApprovals,
   getAllApprovals,
   isTransferabilityPermanentlyLocked,
-  isExplicitNonMintWhitelist
+  isExplicitNonMintWhitelist,
+  parseNonNegativeBigInt
 } from './shared.js';
 
 export const approvalsChecks: UxCheck[] = [
@@ -85,10 +86,10 @@ export const approvalsChecks: UxCheck[] = [
     const hasOverrides = forcefulApprovals.length > 0;
 
     // Is canUpdateCollectionApprovals permanently forbidden with a
-    // true blanket scope? The helper below checks all 8 scope fields
-    // (fromListId / toListId / initiatedByListId / transferTimes /
-    // tokenIds / approvalId / amountTrackerId / challengeTrackerId)
-    // plus permanentlyForbiddenTimes covering forever. If so, no
+    // true blanket scope under first-match-wins? The helper below checks
+    // all 7 proto scope fields (fromListId / toListId / initiatedByListId /
+    // transferTimes / tokenIds / ownershipTimes / approvalId) plus
+    // permanentlyForbiddenTimes covering forever. If so, no
     // approvals can ever be added / removed / modified post-creation,
     // and the "future approvals could enable forceful" finding is
     // redundant — we append a note to that effect.
@@ -477,11 +478,12 @@ export const approvalsChecks: UxCheck[] = [
         const numUsesPlugin = plugins.find((p: any) => p.pluginId === 'numUses');
         if (!numUsesPlugin) continue;
         const offChainMax = numUsesPlugin.publicParams?.maxUses;
-        if (offChainMax == null || onChainMax == null || onChainMax === 0n) continue;
-        if (Number(offChainMax) !== Number(onChainMax)) {
+        if (offChainMax == null || onChainMax == null) continue;
+        const offChain = parseNonNegativeBigInt(offChainMax);
+        const onChain = parseNonNegativeBigInt(onChainMax);
+        if (offChain === null || onChain === null || onChain === 0n) continue;
+        if (offChain !== onChain) {
           const label = mc.claimConfig?.label || approval.approvalId || 'unnamed';
-          const offChain = Number(offChainMax);
-          const onChain = Number(onChainMax);
           out.push({
             code: 'review.ux.claim_numuses_mismatch',
             severity: 'critical',
@@ -491,7 +493,7 @@ export const approvalsChecks: UxCheck[] = [
               en: `Claim "${label}" has mismatched limits`
             },
             detail: {
-              en: `The claim allows ${offChain} uses but the on-chain transfer limit is ${onChain}. These must match — otherwise users can claim off-chain but fail on-chain, or on-chain slots go unused.`
+              en: `The claim allows ${offChain.toString()} uses but the on-chain transfer limit is ${onChain.toString()}. These must match — otherwise users can claim off-chain but fail on-chain, or on-chain slots go unused.`
             },
             recommendation: {
               en: `Set both the claim max uses and the on-chain transfer limit to the same value for "${label}"`

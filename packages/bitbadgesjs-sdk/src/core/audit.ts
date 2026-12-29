@@ -9,9 +9,13 @@
 import { normalizeForReview } from './review-normalize.js';
 import { parseInlineCustomData } from '../api-indexer/metadata/inlineCustomData.js';
 import { generateAliasAddressForIBCBackedDenom } from './aliases.js';
-import { isExplicitNonMintWhitelist } from './review-ux/shared.js';
-
-const MAX_UINT64 = 18446744073709551615n;
+import {
+  evaluatePermissionState,
+  hasCollectionApprovalBlanketLock,
+  hasScopedAddressApprovalLock,
+  hasScopedMintApprovalLock,
+  isExplicitNonMintWhitelist
+} from './review-ux/shared.js';
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -101,36 +105,19 @@ interface CollectionValue {
 }
 
 // ---------------------------------------------------------------------------
-// Permission helpers
+// Permission helpers (first-match-wins, scope-aware)
 // ---------------------------------------------------------------------------
 
-function isForever(ranges: UintRange[] | undefined): boolean {
-  if (!ranges || ranges.length === 0) return false;
-  // Tolerate both string and bigint shapes. The SDK builders emit
-  // strings; the frontend collection store uses bigints. Normalizing
-  // via String() catches both uniformly.
-  return ranges.some((r) => r.start === 1n && r.end === MAX_UINT64);
+function permissionState(entries: PermissionEntry[] | undefined, permName = ''): string {
+  return evaluatePermissionState(permName, entries);
 }
 
-function isForbidden(entries: PermissionEntry[] | undefined): boolean {
-  if (!entries || entries.length === 0) return false;
-  return entries.some((e) => isForever(e.permanentlyForbiddenTimes));
+function isPermitted(entries: PermissionEntry[] | undefined, permName = ''): boolean {
+  return evaluatePermissionState(permName, entries) === 'PERMITTED';
 }
 
-function isPermitted(entries: PermissionEntry[] | undefined): boolean {
-  if (!entries || entries.length === 0) return false;
-  return entries.some((e) => isForever(e.permanentlyPermittedTimes));
-}
-
-function isNeutral(entries: PermissionEntry[] | undefined): boolean {
-  if (!entries || entries.length === 0) return true;
-  return !isForbidden(entries) && !isPermitted(entries);
-}
-
-function permissionState(entries: PermissionEntry[] | undefined): string {
-  if (isForbidden(entries)) return 'FORBIDDEN';
-  if (isPermitted(entries)) return 'PERMITTED';
-  return 'NEUTRAL';
+function isNeutral(entries: PermissionEntry[] | undefined, permName = ''): boolean {
+  return evaluatePermissionState(permName, entries) === 'NEUTRAL';
 }
 
 // ---------------------------------------------------------------------------
@@ -209,7 +196,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // 1a. Manager exists. Tagged agentOnly because the frontend permissions
     // tab already shows the manager state — this finding just restates it.
     if (col.manager) {
-      const managerState = permissionState(perms.canUpdateManager);
+      const managerState = permissionState(perms.canUpdateManager, 'canUpdateManager');
       if (managerState === 'NEUTRAL') {
         findings.push({
           severity: 'warning',
@@ -246,8 +233,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
       'canAddMoreCosmosCoinWrapperPaths'
     ];
 
-    const neutralPerms = permNames.filter((p) => isNeutral(perms[p]));
-    const permittedPerms = permNames.filter((p) => isPermitted(perms[p]));
+    const neutralPerms = permNames.filter((p) => isNeutral(perms[p], p));
 
     if (neutralPerms.length > 0) {
       findings.push({
@@ -266,7 +252,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // ========================================
 
     // 2a. canUpdateValidTokenIds — agentOnly, see permissions tab note above.
-    const validTokenIdState = permissionState(perms.canUpdateValidTokenIds);
+    const validTokenIdState = permissionState(perms.canUpdateValidTokenIds, 'canUpdateValidTokenIds');
     if (validTokenIdState !== 'FORBIDDEN') {
       findings.push({
         severity: 'warning',
@@ -311,35 +297,30 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // mutable? An approval is "mutable" when canUpdateCollectionApprovals
     // is PERMITTED, or it's NEUTRAL without a scoped forbidden lock
     // covering that subset.
-    const approvalPermState = permissionState(perms.canUpdateCollectionApprovals);
+    const approvalPermState = permissionState(perms.canUpdateCollectionApprovals, 'canUpdateCollectionApprovals');
     const approvalPerms = perms.canUpdateCollectionApprovals || [];
-    const hasScopedMintLock = approvalPerms.some(
-      (p) => (p.fromListId === 'Mint' || p.fromListId === 'All') && isForever(p.permanentlyForbiddenTimes)
-    );
+    const hasScopedMintLock = hasScopedMintApprovalLock(approvalPerms);
     // Blanket lock: every scope field the CollectionApprovalPermission
     // proto defines (fromListId, toListId, initiatedByListId,
     // transferTimes, tokenIds, ownershipTimes, approvalId) is set to its
-    // wildcard value AND permanentlyForbiddenTimes covers forever.
-    // Partial locks (e.g. "Mint scope forbidden forever") don't count —
-    // they only freeze a subset of the approval space. A blanket lock
-    // means no approval can ever be added / removed / modified
-    // post-creation, so transferability is permanently fixed.
-    const hasBlanketLock = approvalPerms.some((p: any) => {
-      if (p.fromListId !== 'All') return false;
-      if (p.toListId !== 'All') return false;
-      if (p.initiatedByListId !== 'All') return false;
-      if (!isForever(p.transferTimes)) return false;
-      if (!isForever(p.tokenIds)) return false;
-      if (!isForever(p.ownershipTimes)) return false;
-      if (p.approvalId !== 'All') return false;
-      return isForever(p.permanentlyForbiddenTimes);
-    });
+    // wildcard value AND permanentlyForbiddenTimes covers forever, under
+    // first-match-wins ordering.
+    const hasBlanketLock = hasCollectionApprovalBlanketLock(approvalPerms);
+    // Backing lock: BOTH fromListId: backingAddress (deposits) and
+    // toListId: backingAddress (withdrawals) — or 'All' — must be
+    // permanently forbidden across all remaining scope dimensions under
+    // first-match-wins. A Mint-scoped lock does not cover backing approvals.
+    const hasBackingLock = backingAddress
+      ? hasScopedAddressApprovalLock(approvalPerms, 'from', backingAddress) &&
+        hasScopedAddressApprovalLock(approvalPerms, 'to', backingAddress)
+      : hasBlanketLock;
 
     // Mutability is decided per flow by the lock that covers it, not by
     // the aggregate permission state: a single Mint-scoped lock makes the
-    // aggregate read FORBIDDEN while every transfer approval stays
+    // Mint flow immutable while backing and transfer approvals stay
     // editable, and a transfer-scoped lock leaves Mint editable.
     const mintMutable = !hasScopedMintLock;
+    const backingMutable = !hasBackingLock;
     const transferMutable = !hasBlanketLock;
 
     const hasMintApproval = approvals.some((a) => a.fromListId === 'Mint');
@@ -362,7 +343,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
       });
     }
 
-    if (mintMutable && hasBackingApproval2) {
+    if (backingMutable && hasBackingApproval2) {
       findings.push({
         severity: 'critical',
         category: 'supply',
@@ -808,7 +789,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // ========================================
 
     if (context.includes('nft') || context.includes('art') || context.includes('pfp') || standards.includes('NFTs')) {
-      if (isPermitted(perms.canUpdateTokenMetadata)) {
+      if (isPermitted(perms.canUpdateTokenMetadata, 'canUpdateTokenMetadata')) {
         findings.push({
           severity: 'warning',
           category: 'context',
@@ -832,7 +813,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     }
 
     if (context.includes('subscription') || standards.includes('Subscriptions')) {
-      if (approvalPermState === 'FORBIDDEN') {
+      if (approvalPermState === 'FORBIDDEN' || hasScopedMintLock) {
         findings.push({
           severity: 'info',
           category: 'context',
@@ -885,7 +866,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // Permission summary
     const permissionSummary: Record<string, string> = {};
     for (const p of permNames) {
-      permissionSummary[p] = permissionState(perms[p]);
+      permissionSummary[p] = permissionState(perms[p], p);
     }
 
     // Approval summary
