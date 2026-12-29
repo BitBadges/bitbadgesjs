@@ -27,7 +27,7 @@ import {
   CollectionPermissionsWithDetails,
   TokenIdsActionPermission
 } from '@/core/permissions.js';
-import { UintRange, UintRangeArray } from '@/core/uintRanges.js';
+import { UintRangeArray } from '@/core/uintRanges.js';
 import { UserBalanceStoreWithDetails } from '@/core/userBalances.js';
 import type { CollectionId, iAddressList, iCollectionInvariantsWithDetails, iCollectionMetadata, iTokenMetadata, iUintRange } from '@/interfaces/types/core.js';
 import type { iCollectionPermissionsWithDetails } from '@/interfaces/types/permissions.js';
@@ -95,7 +95,13 @@ import {
 } from './requests/collections.js';
 import { BitBadgesApiRoutes } from './requests/routes.js';
 import type { iStandardsInfo } from './standards-info.js';
-import { resolveViewDocs } from './viewUtils.js';
+import {
+  type BigIntInterval,
+  buildFirstMatchIntervalIndex,
+  findFirstMatchSegment,
+  resolveViewDocs,
+  subtractSortedBigIntIntervals
+} from './viewUtils.js';
 
 const NEW_COLLECTION_ID = '0';
 
@@ -870,25 +876,41 @@ export class BitBadgesCollection<T extends NumberType>
   prunePayload(options: GetMetadataForCollectionPayload & GetAdditionalCollectionDetailsPayload) {
     const prunedMetadataToFetch: MetadataFetchOptions = pruneMetadataToFetch(this, options.metadataToFetch);
     const prunedViewsToFetch = (options.viewsToFetch || []).filter((x) => this.viewHasMore(x.viewId));
-    const prunedChallengeTrackersToFetch = (options.challengeTrackersToFetch || []).filter((x) => {
-      return !this.challengeTrackers.find(
-        (y) =>
-          y.challengeTrackerId === x.challengeTrackerId &&
-          x.approverAddress === y.approverAddress &&
-          x.collectionId === y.collectionId &&
-          x.approvalLevel === y.approvalLevel
+
+    const challengeReq = options.challengeTrackersToFetch || [];
+    let prunedChallengeTrackersToFetch: typeof challengeReq = [];
+    if (challengeReq.length > 0 && this.challengeTrackers.length > 0) {
+      const cachedChallengeKeys = new Set<string>();
+      for (let i = 0; i < this.challengeTrackers.length; i++) {
+        const y = this.challengeTrackers[i];
+        cachedChallengeKeys.add(
+          challengeTrackerKey(y.challengeTrackerId, y.approverAddress, y.collectionId, y.approvalLevel)
+        );
+      }
+      prunedChallengeTrackersToFetch = challengeReq.filter(
+        (x) => !cachedChallengeKeys.has(challengeTrackerKey(x.challengeTrackerId, x.approverAddress, x.collectionId, x.approvalLevel))
       );
-    });
-    const prunedApprovalTrackersToFetch = (options.approvalTrackersToFetch || []).filter((x) => {
-      return !this.approvalTrackers.find(
-        (y) =>
-          y.amountTrackerId === x.amountTrackerId &&
-          x.approverAddress === y.approverAddress &&
-          x.collectionId === y.collectionId &&
-          y.approvedAddress === x.approvedAddress &&
-          y.trackerType === x.trackerType
+    } else if (challengeReq.length > 0) {
+      prunedChallengeTrackersToFetch = challengeReq.slice();
+    }
+
+    const approvalReq = options.approvalTrackersToFetch || [];
+    let prunedApprovalTrackersToFetch: typeof approvalReq = [];
+    if (approvalReq.length > 0 && this.approvalTrackers.length > 0) {
+      const cachedApprovalKeys = new Set<string>();
+      for (let i = 0; i < this.approvalTrackers.length; i++) {
+        const y = this.approvalTrackers[i];
+        cachedApprovalKeys.add(
+          approvalTrackerKey(y.amountTrackerId, y.approverAddress, y.collectionId, y.approvedAddress, y.trackerType)
+        );
+      }
+      prunedApprovalTrackersToFetch = approvalReq.filter(
+        (x) => !cachedApprovalKeys.has(approvalTrackerKey(x.amountTrackerId, x.approverAddress, x.collectionId, x.approvedAddress, x.trackerType))
       );
-    });
+    } else if (approvalReq.length > 0) {
+      prunedApprovalTrackersToFetch = approvalReq.slice();
+    }
+
     const shouldFetchTotal = !this.owners.find((x) => x.bitbadgesAddress === 'Total') && options.fetchTotalBalances;
 
     return {
@@ -1287,6 +1309,69 @@ export function convertCollectionMap<T extends NumberType, U extends NumberType>
   );
 }
 
+function encodeTrackerKeyPart(v: unknown): string {
+  if (v === undefined) return 'u';
+  if (v === null) return 'n';
+  if (typeof v === 'string') return `s${v.length}:${v}`;
+  return `${typeof v}:${String(v)}`;
+}
+
+function challengeTrackerKey(
+  challengeTrackerId: unknown,
+  approverAddress: unknown,
+  collectionId: unknown,
+  approvalLevel: unknown
+): string {
+  return `${encodeTrackerKeyPart(challengeTrackerId)}|${encodeTrackerKeyPart(approverAddress)}|${encodeTrackerKeyPart(collectionId)}|${encodeTrackerKeyPart(approvalLevel)}`;
+}
+
+function approvalTrackerKey(
+  amountTrackerId: unknown,
+  approverAddress: unknown,
+  collectionId: unknown,
+  approvedAddress: unknown,
+  trackerType: unknown
+): string {
+  return `${encodeTrackerKeyPart(amountTrackerId)}|${encodeTrackerKeyPart(approverAddress)}|${encodeTrackerKeyPart(collectionId)}|${encodeTrackerKeyPart(approvedAddress)}|${encodeTrackerKeyPart(trackerType)}`;
+}
+
+function normalizeRangesToBigInt(ranges: readonly iUintRange<NumberType>[]): BigIntInterval[] {
+  const len = ranges.length;
+  if (len === 0) return [];
+  const raw: BigIntInterval[] = [];
+  let sorted = true;
+  let prevStart = 0n;
+  for (let i = 0; i < len; i++) {
+    const r = ranges[i];
+    if (r === null || r === undefined || typeof r !== 'object') continue;
+    const s = BigInt(r.start);
+    const e = BigInt(r.end);
+    if (s > e) continue;
+    if (raw.length > 0 && s < prevStart) sorted = false;
+    prevStart = s;
+    raw.push({ start: s, end: e });
+  }
+  if (raw.length <= 1) return raw;
+  if (!sorted) {
+    raw.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : a.end < b.end ? -1 : a.end > b.end ? 1 : 0));
+  }
+  const merged: BigIntInterval[] = [];
+  let curStart = raw[0].start;
+  let curEnd = raw[0].end;
+  for (let i = 1; i < raw.length; i++) {
+    const r = raw[i];
+    if (r.start <= curEnd + 1n) {
+      if (r.end > curEnd) curEnd = r.end;
+    } else {
+      merged.push({ start: curStart, end: curEnd });
+      curStart = r.start;
+      curEnd = r.end;
+    }
+  }
+  merged.push({ start: curStart, end: curEnd });
+  return merged;
+}
+
 /**
  * Prunes the metadata to fetch based on the cached collection and the metadata fetch request
  */
@@ -1326,64 +1411,129 @@ const pruneMetadataToFetch = <T extends NumberType>(cachedCollection: BitBadgesC
 
   //Check if we have all metadata corresponding to the tokenIds
   if (metadataFetchReq.tokenIds && metadataFetchReq.tokenIds.length > 0) {
-    const allTokenIdsInMetadata = new UintRangeArray<bigint>();
-    for (let i = 0; i < tokenMetadata.length; i++) {
-      const tIds = tokenMetadata[i].tokenIds;
-      for (let j = 0; j < tIds.length; j++) {
-        Array.prototype.push.call(allTokenIdsInMetadata, new UintRange<bigint>({ start: BigInt(tIds[j].start), end: BigInt(tIds[j].end) }));
+    const segments = buildFirstMatchIntervalIndex(tokenMetadata, (d) => d.tokenIds);
+
+    // Precompute sorted merged covered intervals in O(S)
+    const covered: BigIntInterval[] = [];
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      if (covered.length > 0 && seg.start <= covered[covered.length - 1].end + 1n) {
+        if (seg.end > covered[covered.length - 1].end) {
+          covered[covered.length - 1].end = seg.end;
+        }
+      } else {
+        covered.push({ start: seg.start, end: seg.end });
       }
     }
-    allTokenIdsInMetadata.sortAndMerge();
-    const allTokenIdsNotInMetadata = allTokenIdsInMetadata.toInverted({ start: 1n, end: GO_MAX_UINT_64 });
+
+    const normalizedTokenIdsCache = new Map<number, BigIntInterval[]>();
+    const getNormalizedRanges = (detailsIdx: number): BigIntInterval[] => {
+      let cached = normalizedTokenIdsCache.get(detailsIdx);
+      if (!cached) {
+        cached = normalizeRangesToBigInt(tokenMetadata[detailsIdx].tokenIds);
+        normalizedTokenIdsCache.set(detailsIdx, cached);
+      }
+      return cached;
+    };
+
+    const pushCoalesced = (out: BigIntInterval[], start: bigint, end: bigint) => {
+      if (out.length > 0 && start <= out[out.length - 1].end + 1n) {
+        if (end > out[out.length - 1].end) {
+          out[out.length - 1].end = end;
+        }
+      } else {
+        out.push({ start, end });
+      }
+    };
 
     for (const tokenId of metadataFetchReq.tokenIds) {
-      const tokenIdCastedAsUintRange = new UintRange(tokenId as iUintRange<NumberType>);
       const tokenIdCastedAsNumber = tokenId as NumberType;
 
-      let tokenIdsLeft: UintRangeArray<bigint>;
-      if (typeof tokenIdCastedAsNumber === 'object' && tokenIdCastedAsUintRange.start && tokenIdCastedAsUintRange.end) {
-        tokenIdsLeft = UintRangeArray.From([tokenIdCastedAsUintRange.convert(BigIntify)]);
+      let qStart: bigint;
+      let qEnd: bigint;
+      if (
+        typeof tokenIdCastedAsNumber === 'object' &&
+        tokenId !== null &&
+        (tokenId as iUintRange<NumberType>).start &&
+        (tokenId as iUintRange<NumberType>).end
+      ) {
+        const rangeObj = tokenId as iUintRange<NumberType>;
+        qStart = BigInt(rangeObj.start);
+        qEnd = BigInt(rangeObj.end);
       } else {
-        tokenIdsLeft = UintRangeArray.From([{ start: BigInt(tokenIdCastedAsNumber), end: BigInt(tokenIdCastedAsNumber) }]);
+        const val = BigInt(tokenIdCastedAsNumber);
+        qStart = val;
+        qEnd = val;
       }
 
-      tokenIdsLeft.remove(allTokenIdsNotInMetadata);
+      // Compute [qStart, qEnd] \ ([1n, GO_MAX_UINT_64] \ covered) in O(log C + matches)
+      // Equivalent to ([qStart, qEnd] \ [1n, GO_MAX_UINT_64]) U ([qStart, qEnd] ∩ [1n, GO_MAX_UINT_64] ∩ covered)
+      let tokenIdsLeft: BigIntInterval[] = [];
+      if (qStart <= qEnd) {
+        if (qStart < 1n) {
+          pushCoalesced(tokenIdsLeft, qStart, qEnd < 0n ? qEnd : 0n);
+        }
 
-      let infiniteLoopPreventer = 0;
-      //Intutition: check singular, starting token ID. If it is same as others, handle all together. Else, just handle that and continue
-      while (tokenIdsLeft.length > 0) {
-        const currBadgeUintRange = tokenIdsLeft[0];
-        if (infiniteLoopPreventer++ > 1000) throw new Error('Infinite loop detected'); //Should never happen
-
-        //At any point, we should only have one tokenId to check because we remove the others
-        //And, we should always have it because it will be there even if unpopulated
-        let handled = false;
-        for (const metadataDetails of tokenMetadata) {
-          if (metadataDetails.tokenIds.searchIfExists(currBadgeUintRange.start)) {
-            handled = true;
-
-            if (metadataDetails.metadata == undefined) {
-              //We do not have metadata for this tokenId yet
-              //If it has a placeholder, the URI only applies to this tokenId. Else, we can apply it to all tokenIds that map to this metadataId
-              if (metadataDetails.uri.includes('{id}')) {
-                metadataToFetch.uris.push(metadataDetails.uri.replace('{id}', currBadgeUintRange.start.toString()));
-                tokenIdsLeft.remove({ start: currBadgeUintRange.start, end: currBadgeUintRange.start });
-              } else {
-                metadataToFetch.uris.push(metadataDetails.uri);
-                tokenIdsLeft.remove(metadataDetails.tokenIds as unknown as iUintRange<bigint>[]);
-              }
+        const inStart = qStart > 1n ? qStart : 1n;
+        const inEnd = qEnd < GO_MAX_UINT_64 ? qEnd : GO_MAX_UINT_64;
+        if (inStart <= inEnd && covered.length > 0) {
+          // Binary search for first covered interval with end >= inStart
+          let lo = 0;
+          let hi = covered.length;
+          while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (covered[mid].end < inStart) {
+              lo = mid + 1;
             } else {
-              //We have metadata already and the fetchedUri applys to all these tokenIds so we can remove them all at once
-              tokenIdsLeft.remove(metadataDetails.tokenIds as unknown as iUintRange<bigint>[]);
+              hi = mid;
             }
-
-            //else we don't have a metadataId for this token which means its manually updated and thus doesn't need to be fetched
-            break; //First match only
+          }
+          for (let j = lo; j < covered.length; j++) {
+            const c = covered[j];
+            if (c.start > inEnd) break;
+            const ovStart = c.start > inStart ? c.start : inStart;
+            const ovEnd = c.end < inEnd ? c.end : inEnd;
+            pushCoalesced(tokenIdsLeft, ovStart, ovEnd);
           }
         }
 
-        if (!handled) {
+        if (qEnd > GO_MAX_UINT_64) {
+          pushCoalesced(tokenIdsLeft, qStart > GO_MAX_UINT_64 ? qStart : GO_MAX_UINT_64 + 1n, qEnd);
+        }
+      }
+
+      let head = 0;
+      let infiniteLoopPreventer = 0;
+      //Intutition: check singular, starting token ID. If it is same as others, handle all together. Else, just handle that and continue
+      while (head < tokenIdsLeft.length) {
+        const currBadgeUintRange = tokenIdsLeft[head];
+        if (infiniteLoopPreventer++ > 1000) throw new Error('Infinite loop detected'); //Should never happen
+
+        const seg = findFirstMatchSegment(segments, currBadgeUintRange.start);
+        if (!seg) {
           throw new Error('Token ID not found in metadata'); //Shouldn't reach here since we handled above
+        }
+
+        const metadataDetails = seg.item;
+        if (metadataDetails.metadata == undefined) {
+          //We do not have metadata for this tokenId yet
+          //If it has a placeholder, the URI only applies to this tokenId. Else, we can apply it to all tokenIds that map to this metadataId
+          if (metadataDetails.uri.includes('{id}')) {
+            metadataToFetch.uris.push(metadataDetails.uri.replace('{id}', currBadgeUintRange.start.toString()));
+            if (currBadgeUintRange.start === currBadgeUintRange.end) {
+              head++;
+            } else {
+              currBadgeUintRange.start = currBadgeUintRange.start + 1n;
+            }
+          } else {
+            metadataToFetch.uris.push(metadataDetails.uri);
+            tokenIdsLeft = subtractSortedBigIntIntervals(tokenIdsLeft, head, getNormalizedRanges(seg.itemIdx));
+            head = 0;
+          }
+        } else {
+          //We have metadata already and the fetchedUri applys to all these tokenIds so we can remove them all at once
+          tokenIdsLeft = subtractSortedBigIntIntervals(tokenIdsLeft, head, getNormalizedRanges(seg.itemIdx));
+          head = 0;
         }
       }
     }

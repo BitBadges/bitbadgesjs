@@ -1,9 +1,10 @@
 import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, ConvertOptions } from '@/common/base.js';
-import { bigIntMin, safeAddKeepLeft } from '@/common/math.js';
+import { bigIntMin, castNumberType, safeAddKeepLeft } from '@/common/math.js';
 import { Stringify, type NumberType } from '@/common/string-numbers.js';
 import { UintRange, UintRangeArray } from '@/core/uintRanges.js';
 import * as prototokenization from '@/proto/tokenization/metadata_pb.js';
 import type { iUintRange } from '@/interfaces/types/core.js';
+import { buildFirstMatchIntervalIndex, findFirstMatchSegmentOrNext } from '../viewUtils.js';
 import type { iMetadata } from './metadata.js';
 import { Metadata } from './metadata.js';
 
@@ -404,47 +405,121 @@ export class TokenMetadataDetails<T extends NumberType> extends BaseNumberTypeCl
     value: any
   ) => {
     const toUploadToIpfsDetails: TokenMetadataDetails<T>[] = [];
-    for (const tokenUintRange of tokenIds) {
-      //We are updating a specific key value pair for each
-      for (let id = tokenUintRange.start; id <= tokenUintRange.end; id = safeAddKeepLeft(id, 1)) {
-        let newMetadata = {} as Metadata<T>;
-        let uri = '';
-        let customData = '';
-        const uintRangeToUpdate = new UintRange<T>({ start: id, end: id });
 
-        for (let i = 0; i < metadataArr.length; i++) {
-          const val = metadataArr[i];
-          if (!val || !val.metadata) continue; //For TS
-
-          //Find the idx where id is in the tokenIds array
-          const [idx, found] = val.tokenIds.search(id);
-          if (found) {
-            //If multiple sequential token IDs have the same metadata and are in the ranges we want to update,
-            //we can batch update all these together
-            const foundUintRange = val.tokenIds[Number(idx)];
-            const endIdToUpdate = bigIntMin(foundUintRange.end, tokenUintRange.end);
-            uintRangeToUpdate.end = endIdToUpdate;
-
-            id = endIdToUpdate; //Set id to the end of the range we are updating so we can skip to the next range (will be incremented by 1 at the end of the loop)
-
-            newMetadata = new Metadata({ ...val.metadata, [key]: value });
-            uri = val.uri;
-            customData = val.customData;
-            break;
-          }
+    // Verify every metadata-bearing entry has canonical (sorted, disjoint, non-adjacent) tokenIds
+    // so binary-search lookup matches `val.tokenIds.search(id)` -> `val.tokenIds[Number(idx)]` identically.
+    let allCanonical = true;
+    for (let i = 0; i < metadataArr.length; i++) {
+      const val = metadataArr[i];
+      if (!val || !val.metadata) continue;
+      const ranges = val.tokenIds;
+      const len = ranges.length;
+      if (len === 0) continue;
+      let prevEnd = BigInt(ranges[0].end);
+      if (BigInt(ranges[0].start) > prevEnd) {
+        allCanonical = false;
+        break;
+      }
+      for (let j = 1; j < len; j++) {
+        const s = BigInt(ranges[j].start);
+        const e = BigInt(ranges[j].end);
+        if (s <= prevEnd + 1n || s > e) {
+          allCanonical = false;
+          break;
         }
-        // console.log(metadataArr);
-        toUploadToIpfsDetails.push(
-          new TokenMetadataDetails<T>({
-            metadata: newMetadata,
-            tokenIds: [uintRangeToUpdate],
-            uri,
-            customData,
-            toUploadToIpfs: true
-          })
-        );
+        prevEnd = e;
+      }
+      if (!allCanonical) break;
+    }
+
+    if (!allCanonical) {
+      for (const tokenUintRange of tokenIds) {
+        for (let id = tokenUintRange.start; id <= tokenUintRange.end; id = safeAddKeepLeft(id, 1)) {
+          let newMetadata = {} as Metadata<T>;
+          let uri = '';
+          let customData = '';
+          const uintRangeToUpdate = new UintRange<T>({ start: id, end: id });
+
+          for (let i = 0; i < metadataArr.length; i++) {
+            const val = metadataArr[i];
+            if (!val || !val.metadata) continue;
+
+            const [idx, found] = val.tokenIds.search(id);
+            if (found) {
+              const foundUintRange = val.tokenIds[Number(idx)];
+              const endIdToUpdate = bigIntMin(foundUintRange.end, tokenUintRange.end);
+              uintRangeToUpdate.end = endIdToUpdate;
+
+              id = endIdToUpdate;
+
+              newMetadata = new Metadata({ ...val.metadata, [key]: value });
+              uri = val.uri;
+              customData = val.customData;
+              break;
+            }
+          }
+
+          toUploadToIpfsDetails.push(
+            new TokenMetadataDetails<T>({
+              metadata: newMetadata,
+              tokenIds: [uintRangeToUpdate],
+              uri,
+              customData,
+              toUploadToIpfs: true
+            })
+          );
+        }
+      }
+      return TokenMetadataDetails.batchUpdateTokenMetadata<T>(metadataArr, toUploadToIpfsDetails);
+    }
+
+    const segments = buildFirstMatchIntervalIndex(metadataArr, (val) => (val && val.metadata ? val.tokenIds : undefined));
+
+    for (const tokenUintRange of tokenIds) {
+      const rangeEndBig = BigInt(tokenUintRange.end);
+      for (let id = tokenUintRange.start; id <= tokenUintRange.end; id = safeAddKeepLeft(id, 1)) {
+        const idBig = BigInt(id);
+        const { segment, nextSegment } = findFirstMatchSegmentOrNext(segments, idBig);
+
+        if (segment) {
+          const val = segment.item;
+          const endIdToUpdate = bigIntMin(segment.origRangeEnd, tokenUintRange.end);
+          const uintRangeToUpdate = new UintRange<T>({ start: id, end: endIdToUpdate });
+
+          id = endIdToUpdate;
+
+          toUploadToIpfsDetails.push(
+            new TokenMetadataDetails<T>({
+              metadata: new Metadata({ ...val.metadata!, [key]: value }),
+              tokenIds: [uintRangeToUpdate],
+              uri: val.uri,
+              customData: val.customData,
+              toUploadToIpfs: true
+            })
+          );
+        } else {
+          // For string NumberTypes, preserve exact JS lexicographical `id <= tokenUintRange.end` stepping
+          const gapStart: T = id;
+          let gapEnd: T = id;
+          if (typeof id !== 'string') {
+            const gapEndBig = nextSegment && nextSegment.start - 1n < rangeEndBig ? nextSegment.start - 1n : rangeEndBig;
+            gapEnd = castNumberType(id, gapEndBig);
+            id = gapEnd;
+          }
+
+          toUploadToIpfsDetails.push(
+            new TokenMetadataDetails<T>({
+              metadata: {} as Metadata<T>,
+              tokenIds: [new UintRange<T>({ start: gapStart, end: gapEnd })],
+              uri: '',
+              customData: '',
+              toUploadToIpfs: true
+            })
+          );
+        }
       }
     }
+
     metadataArr = TokenMetadataDetails.batchUpdateTokenMetadata<T>(metadataArr, toUploadToIpfsDetails);
 
     return metadataArr;
