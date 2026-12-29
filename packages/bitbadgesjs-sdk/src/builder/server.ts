@@ -160,6 +160,22 @@ function formatInlineList(items: readonly string[]): string {
   return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
 }
 
+function getActiveListedToolNames(
+  mode: 'local' | 'remote',
+  toolsets?: string | readonly string[]
+): { listedTools: Set<string>; activeToolsets: string } {
+  const activeFilter = parseToolsetsEnv(toolsets !== undefined ? toolsets : process.env.BITBADGES_MCP_TOOLSETS);
+  const listedTools = new Set<string>(
+    Object.keys(toolRegistry).filter((name) => {
+      if (mode === 'remote' && !isToolRemoteSafe(name)) return false;
+      if (!activeFilter) return true;
+      return getToolToolsets(name).some((t) => activeFilter.has(t));
+    })
+  );
+  const activeToolsets = activeFilter ? [...activeFilter].join(',') : 'all';
+  return { listedTools, activeToolsets };
+}
+
 /**
  * Steering injected into the model's context by MCP clients on `initialize`.
  *
@@ -172,14 +188,7 @@ export function getServerInstructions(
   mode: 'local' | 'remote' = 'local',
   toolsets?: string | readonly string[]
 ): string {
-  const activeFilter = parseToolsetsEnv(toolsets !== undefined ? toolsets : process.env.BITBADGES_MCP_TOOLSETS);
-  const activeTools = new Set<string>(
-    Object.keys(toolRegistry).filter((name) => {
-      if (mode === 'remote' && !isToolRemoteSafe(name)) return false;
-      if (!activeFilter) return true;
-      return getToolToolsets(name).some((t) => activeFilter.has(t));
-    })
-  );
+  const { listedTools: activeTools } = getActiveListedToolNames(mode, toolsets);
   const has = (name: string): boolean => activeTools.has(name);
 
   const sections: string[] = [];
@@ -371,7 +380,12 @@ export function createServer(options: CreateServerOptions = {}): Server {
         ? { ...(args && typeof args === 'object' ? args : {}), remoteOnly: true }
         : args;
 
-    const { text, result, isError, error } = await callTool(name, effectiveArgs);
+    const { listedTools, activeToolsets } = getActiveListedToolNames(mode, options.toolsets);
+    const { text, result, isError, error } = await callTool(name, effectiveArgs, {
+      listedTools,
+      activeToolsets,
+      mode
+    });
     const response: any = {
       content: [{ type: 'text', text }],
       ...(error ? { structuredContent: { error } } : {}),

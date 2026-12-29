@@ -417,9 +417,112 @@ describe('MCP server ergonomics (BB-313)', () => {
         expect(CORE_TOOL_NAMES.has('get_current_timestamp')).toBe(false);
         const nonCoreRes = await client.callTool({ name: 'get_current_timestamp', arguments: {} });
         expect(nonCoreRes.isError).toBeFalsy();
+
+        // BB-574: Every `mcp` tool in get_standards (all standards) is either in tools/list or carries an explicit enable-toolset hint
+        const allStandardsRes = await client.callTool({ name: 'get_standards', arguments: {} });
+        expect(allStandardsRes.isError).toBeFalsy();
+        const allStandards = allStandardsRes.structuredContent as any;
+        expect(allStandards.mcpToolset?.active).toBe('core');
+        expect(allStandards.mcpToolset?.enableStandardsHint).toContain('--toolsets core,standards');
+        expect(allStandards.mcpToolset?.enableStandardsHint).toContain('BITBADGES_MCP_TOOLSETS=core,standards');
+
+        const validToolsetSet = new Set<string>(MCP_TOOLSET_NAMES);
+        for (const summary of allStandards.standards as Array<{ id: string }>) {
+          const detailRes = await client.callTool({ name: 'get_standards', arguments: { id: summary.id } });
+          expect(detailRes.isError).toBeFalsy();
+          const detail = (detailRes.structuredContent as any).standards[0];
+          const ops = [...(detail.builders ?? []), ...(detail.actions ?? [])];
+          for (const op of ops) {
+            expect(Array.isArray(op.mcpToolsets) && op.mcpToolsets.length > 0).toBe(true);
+            for (const ts of op.mcpToolsets as string[]) {
+              expect(validToolsetSet.has(ts)).toBe(true);
+            }
+            if (listedNames.has(op.mcp)) {
+              expect(op.mcpListed).toBe(true);
+              expect(op.mcpEnableHint).toBeUndefined();
+            } else {
+              expect(op.mcpListed).toBe(false);
+              expect(typeof op.mcpEnableHint).toBe('string');
+              expect(op.mcpEnableHint).toContain('--toolsets ');
+              expect(op.mcpEnableHint).toContain('BITBADGES_MCP_TOOLSETS=');
+              const flagMatch = (op.mcpEnableHint as string).match(/--toolsets ([a-z0-9,_*]+)/i);
+              expect(flagMatch).not.toBeNull();
+              expect(validateBuilderToolsets(flagMatch![1]).valid).toBe(true);
+            }
+          }
+        }
+
+        // Verify smart-token detail points to compile_spec, CLI, and real toolsets
+        const smartTokenRes = await client.callTool({ name: 'get_standards', arguments: { id: 'smart-token' } });
+        const smartToken = (smartTokenRes.structuredContent as any).standards[0];
+        expect(smartToken.compileSpecKind).toBe('smart_token');
+        expect(smartToken.builders[0].mcp).toBe('build_smart_token');
+        expect(smartToken.builders[0].mcpListed).toBe(false);
+        expect(smartToken.builders[0].mcpEnableHint).toContain('compile_spec');
+        expect(smartToken.builders[0].mcpEnableHint).toContain('smart_token');
+        expect(smartToken.builders[0].mcpEnableHint).toContain('bb build smart-token');
+        expect(smartToken.builders[0].mcpEnableHint).toContain('--toolsets core,standards');
+        expect(smartToken.builders[0].mcpEnableHint).toContain('--toolsets core,build');
+
+        // Verify fetch_docs task:* bundles also surface toolset status + enable hint in core mode
+        for (const taskId of ['subscription', 'payment-request', 'smart-token', 'credit-token', 'spendable-credit']) {
+          const docRes = await client.callTool({ name: 'fetch_docs', arguments: { topic: `task:${taskId}` } });
+          expect(docRes.isError).toBeFalsy();
+          const bundle = JSON.parse((docRes.structuredContent as any).content);
+          expect(bundle.mcpTool.tool).toBe(bundle.contract.example.tool);
+          expect(bundle.mcpTool.listed).toBe(false);
+          expect(bundle.mcpTool.toolsets).toEqual(expect.arrayContaining(['standards', 'build']));
+          expect(bundle.mcpTool.enableToolsetHint).toContain('--toolsets core,standards');
+          expect(bundle.mcpTool.enableToolsetHint).toContain('BITBADGES_MCP_TOOLSETS=core,standards');
+          expect(bundle.mcpTool.enableToolsetHint).toContain(`bb build ${taskId}`);
+          if (taskId === 'smart-token' || taskId === 'subscription') {
+            expect(bundle.mcpTool.enableToolsetHint).toContain('compile_spec');
+          }
+        }
       } finally {
         await client.close();
         await defaultServer.close();
+      }
+
+      // Enabling `core,build` lists build_* builders (no enable hint) while keeping standard_* actions hinted
+      const buildServer = createServer({ toolsets: 'core,build' });
+      const buildClient = new Client({ name: 'core-build-test', version: '1.0.0' });
+      const [bCTransport, bSTransport] = InMemoryTransport.createLinkedPair();
+      await buildServer.connect(bSTransport);
+      await buildClient.connect(bCTransport);
+      try {
+        const smartRes = await buildClient.callTool({ name: 'get_standards', arguments: { id: 'smart-token' } });
+        const smart = (smartRes.structuredContent as any).standards[0];
+        expect(smart.builders[0].mcpListed).toBe(true);
+        expect(smart.builders[0].mcpEnableHint).toBeUndefined();
+        expect(smart.actions[0].mcpListed).toBe(false);
+        expect(smart.actions[0].mcpEnableHint).toContain('--toolsets core,build,standards');
+
+        const taskRes = await buildClient.callTool({ name: 'fetch_docs', arguments: { topic: 'task:smart-token' } });
+        const bundle = JSON.parse((taskRes.structuredContent as any).content);
+        expect(bundle.mcpTool.listed).toBe(true);
+        expect(bundle.mcpTool.enableToolsetHint).toBeUndefined();
+      } finally {
+        await buildClient.close();
+        await buildServer.close();
+      }
+
+      // Remote core mode clearly marks local-only standard_* actions as unavailable in remote HTTP mode
+      const remoteCoreServer = createServer({ mode: 'remote', toolsets: 'core' });
+      const remoteCoreClient = new Client({ name: 'remote-core-test', version: '1.0.0' });
+      const [rCTransport, rSTransport] = InMemoryTransport.createLinkedPair();
+      await remoteCoreServer.connect(rSTransport);
+      await remoteCoreClient.connect(rCTransport);
+      try {
+        const smartRes = await remoteCoreClient.callTool({ name: 'get_standards', arguments: { id: 'smart-token' } });
+        const smart = (smartRes.structuredContent as any).standards[0];
+        expect(smart.builders[0].mcpListed).toBe(false);
+        expect(smart.builders[0].mcpEnableHint).toContain('--toolsets core,standards');
+        expect(smart.actions[0].mcpListed).toBe(false);
+        expect(smart.actions[0].mcpEnableHint).toContain('remote HTTP MCP mode');
+      } finally {
+        await remoteCoreClient.close();
+        await remoteCoreServer.close();
       }
 
       // Opting into `--toolsets all` exposes the entire registry and full instructions
@@ -437,6 +540,18 @@ describe('MCP server ergonomics (BB-313)', () => {
         expect(allInstructions).toContain('get_skill_instructions');
         expect(allInstructions).toContain('reset_session');
         expect(allInstructions).toContain('get_transaction');
+
+        const smartAllRes = await allClient.callTool({ name: 'get_standards', arguments: { id: 'smart-token' } });
+        const smartAllBody = smartAllRes.structuredContent as any;
+        expect(smartAllBody.mcpToolset).toBeUndefined();
+        for (const op of [...smartAllBody.standards[0].builders, ...smartAllBody.standards[0].actions]) {
+          expect(op.mcpListed).toBe(true);
+          expect(op.mcpEnableHint).toBeUndefined();
+        }
+        const taskAllRes = await allClient.callTool({ name: 'fetch_docs', arguments: { topic: 'task:smart-token' } });
+        const taskAllBundle = JSON.parse((taskAllRes.structuredContent as any).content);
+        expect(taskAllBundle.mcpTool.listed).toBe(true);
+        expect(taskAllBundle.mcpTool.enableToolsetHint).toBeUndefined();
       } finally {
         await allClient.close();
         await allServer.close();
