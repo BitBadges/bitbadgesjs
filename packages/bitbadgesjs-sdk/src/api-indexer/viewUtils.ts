@@ -66,6 +66,7 @@ export function buildFirstMatchIntervalIndex<Item, T extends NumberType>(
     if (!ranges || ranges.length === 0) continue;
     for (let j = 0; j < ranges.length; j++) {
       const r = ranges[j];
+      if (r === null || r === undefined || typeof r !== 'object') continue;
       const s = BigInt(r.start);
       const e = BigInt(r.end);
       if (s <= e) {

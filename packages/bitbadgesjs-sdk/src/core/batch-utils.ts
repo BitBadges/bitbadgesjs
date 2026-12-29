@@ -42,14 +42,14 @@ export class BatchTokenDetails<T extends NumberType> extends BaseNumberTypeClass
     });
   }
 
-  private findMatchingTokenIds(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T>): iUintRange<T>[] | undefined {
+  private findMatchingEntry(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T>): iBatchTokenDetails<T> | undefined {
     if (!Array.isArray(other)) {
-      return other.collectionId === this.collectionId ? other.tokenIds : undefined;
+      return other.collectionId === this.collectionId ? other : undefined;
     }
     for (let i = 0; i < other.length; i++) {
       const item = other[i];
       if (item.collectionId === this.collectionId) {
-        return item.tokenIds;
+        return item;
       }
     }
     return undefined;
@@ -59,20 +59,20 @@ export class BatchTokenDetails<T extends NumberType> extends BaseNumberTypeClass
    * Checks if the token details overlap with another set of token details.
    */
   doesNotOverlap(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T>) {
-    const matchingTokenIds = this.findMatchingTokenIds(other);
-    if (!matchingTokenIds) return true;
+    const matching = this.findMatchingEntry(other);
+    if (!matching) return true;
 
-    return this.tokenIds.getOverlaps(matchingTokenIds).length === 0;
+    return this.tokenIds.getOverlaps(matching.tokenIds ?? []).length === 0;
   }
 
   /**
    * Checks if the token details are a subset of another set of token details (i.e. all tokenIds are in the other set).
    */
   isSubsetOf(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T>): boolean {
-    const matchingTokenIds = this.findMatchingTokenIds(other);
-    if (!matchingTokenIds) return false;
+    const matching = this.findMatchingEntry(other);
+    if (!matching) return false;
 
-    const [remaining] = this.tokenIds.getOverlapDetails(matchingTokenIds);
+    const [remaining] = this.tokenIds.getOverlapDetails(matching.tokenIds ?? []);
     return remaining.length == 0;
   }
 
@@ -80,10 +80,10 @@ export class BatchTokenDetails<T extends NumberType> extends BaseNumberTypeClass
    * Checks if the token details are not in another set of token details (i.e. none of the token IDs are in the other set).
    */
   noneIn(other: iBatchTokenDetails<T>[] | iBatchTokenDetails<T>): boolean {
-    const matchingTokenIds = this.findMatchingTokenIds(other);
-    if (!matchingTokenIds) return true;
+    const matching = this.findMatchingEntry(other);
+    if (!matching) return true;
 
-    return this.tokenIds.getOverlaps(matchingTokenIds).length === 0;
+    return this.tokenIds.getOverlaps(matching.tokenIds ?? []).length === 0;
   }
 
   toArray(): BatchTokenDetailsArray<T> {
@@ -248,9 +248,8 @@ export class BatchTokenDetailsArray<T extends NumberType> extends BaseTypedArray
 
     for (let i = 0; i < this.length; i++) {
       const item = this[i];
-      const otherTokenIds = otherById.get(item.collectionId);
-      if (!otherTokenIds) return false;
-      const [remaining] = item.tokenIds.getOverlapDetails(otherTokenIds);
+      if (!otherById.has(item.collectionId)) return false;
+      const [remaining] = item.tokenIds.getOverlapDetails(otherById.get(item.collectionId) ?? []);
       if (remaining.length !== 0) return false;
     }
     return true;

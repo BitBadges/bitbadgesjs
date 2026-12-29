@@ -570,6 +570,18 @@ describe('BitBadgesCollection pruneMetadataToFetch & prunePayload parity', () =>
     expect(prunedEmpty.challengeTrackersToFetch).not.toBe(reqChallenges);
     expect(prunedEmpty.approvalTrackersToFetch).toEqual(reqApprovals);
     expect(prunedEmpty.approvalTrackersToFetch).not.toBe(reqApprovals);
+
+    // Empty request arrays also return fresh non-aliased arrays
+    const emptyChallengeReq: any[] = [];
+    const emptyApprovalReq: any[] = [];
+    const prunedEmptyReqs = col.prunePayload({
+      challengeTrackersToFetch: emptyChallengeReq,
+      approvalTrackersToFetch: emptyApprovalReq
+    });
+    expect(prunedEmptyReqs.challengeTrackersToFetch).toEqual([]);
+    expect(prunedEmptyReqs.challengeTrackersToFetch).not.toBe(emptyChallengeReq);
+    expect(prunedEmptyReqs.approvalTrackersToFetch).toEqual([]);
+    expect(prunedEmptyReqs.approvalTrackersToFetch).not.toBe(emptyApprovalReq);
   });
 });
 
@@ -776,6 +788,15 @@ describe('BatchTokenDetails & BatchTokenDetailsArray parity', () => {
     expect(single.isSubsetOf([{ collectionId: '7', tokenIds: [{ start: '1', end: '50' }] }])).toBe(true);
     expect(single.noneIn([{ collectionId: '8', tokenIds: [{ start: '10', end: '20' }] }])).toBe(true);
 
+    // Matching collectionId with undefined/null tokenIds preserves pre-optimization subset parity for empty tokenIds
+    const emptySingle = new BatchTokenDetails<bigint>({ collectionId: '1', tokenIds: [] });
+    expect(emptySingle.isSubsetOf({ collectionId: '1', tokenIds: undefined as any })).toBe(true);
+    expect(emptySingle.isSubsetOf({ collectionId: '1', tokenIds: null as any })).toBe(true);
+    const emptyArr = BatchTokenDetailsArray.From<bigint>([{ collectionId: '1', tokenIds: [] }]);
+    expect(emptyArr.isSubsetOf({ collectionId: '1', tokenIds: undefined as any })).toBe(true);
+    expect(emptyArr.isSubsetOf({ collectionId: '1', tokenIds: null as any })).toBe(true);
+    expect(emptyArr.isSubsetOf({ collectionId: '2', tokenIds: undefined as any })).toBe(false);
+
     // Number type
     const arrNum = BatchTokenDetailsArray.From<number>([{ collectionId: '1', tokenIds: [{ start: 1, end: 5 }] }]);
     arrNum.add({ collectionId: '1', tokenIds: [{ start: 4, end: 8 }] });
@@ -840,5 +861,13 @@ describe('viewUtils first-match interval index', () => {
     );
     expect(res).toEqual([{ start: 11n, end: GO_MAX_UINT_64 - 6n }]);
     expect(subtractSortedBigIntIntervals([{ start: 5n, end: 10n }], 0, [])).toEqual([{ start: 5n, end: 10n }]);
+
+    // Defends against null/undefined/non-object range elements inside buildFirstMatchIntervalIndex
+    const sparseSegments = buildFirstMatchIntervalIndex(
+      [{ ranges: [null as any, undefined as any, 'bad' as any, { start: 3n, end: 7n }] }],
+      (x) => x.ranges
+    );
+    expect(sparseSegments).toHaveLength(1);
+    expect(findFirstMatchSegment(sparseSegments, 5n)?.itemIdx).toBe(0);
   });
 });

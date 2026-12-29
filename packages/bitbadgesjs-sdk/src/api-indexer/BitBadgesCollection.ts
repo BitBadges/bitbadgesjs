@@ -878,7 +878,7 @@ export class BitBadgesCollection<T extends NumberType>
     const prunedViewsToFetch = (options.viewsToFetch || []).filter((x) => this.viewHasMore(x.viewId));
 
     const challengeReq = options.challengeTrackersToFetch || [];
-    let prunedChallengeTrackersToFetch = challengeReq;
+    let prunedChallengeTrackersToFetch: typeof challengeReq = [];
     if (challengeReq.length > 0 && this.challengeTrackers.length > 0) {
       const cachedChallengeKeys = new Set<string>();
       for (let i = 0; i < this.challengeTrackers.length; i++) {
@@ -895,7 +895,7 @@ export class BitBadgesCollection<T extends NumberType>
     }
 
     const approvalReq = options.approvalTrackersToFetch || [];
-    let prunedApprovalTrackersToFetch = approvalReq;
+    let prunedApprovalTrackersToFetch: typeof approvalReq = [];
     if (approvalReq.length > 0 && this.approvalTrackers.length > 0) {
       const cachedApprovalKeys = new Set<string>();
       for (let i = 0; i < this.approvalTrackers.length; i++) {
