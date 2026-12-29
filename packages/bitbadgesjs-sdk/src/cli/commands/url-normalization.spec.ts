@@ -136,12 +136,20 @@ async function runCli(
 describe('CLI --url and BITBADGES_API_URL normalization (BB-526)', () => {
   let server: http.Server;
   let origin: string;
-  let seenPaths: string[] = [];
+  let seenPathsByKey = new Map<string, string[]>();
+  let keyCounter = 0;
+  const nextKey = () => `test-key-${++keyCounter}`;
 
   beforeAll(async () => {
     server = http.createServer((req, res) => {
       const reqPath = (req.url || '').split('?')[0];
-      seenPaths.push(reqPath);
+      const apiKey = String(req.headers['x-api-key'] || 'default');
+      let list = seenPathsByKey.get(apiKey);
+      if (!list) {
+        list = [];
+        seenPathsByKey.set(apiKey, list);
+      }
+      list.push(reqPath);
       req.resume();
       res.setHeader('Content-Type', 'application/json');
 
@@ -184,7 +192,7 @@ describe('CLI --url and BITBADGES_API_URL normalization (BB-526)', () => {
   });
 
   beforeEach(() => {
-    seenPaths = [];
+    seenPathsByKey = new Map();
   });
 
   const urlVariants = () => [
@@ -195,124 +203,149 @@ describe('CLI --url and BITBADGES_API_URL normalization (BB-526)', () => {
   ] as const;
 
   it('bb standards inspect resolves /api/v0/collection/4 across all 4 --url shapes', async () => {
-    for (const [, url] of urlVariants()) {
-      seenPaths = [];
-      const res = await runCli([
-        'standards', 'inspect', '4', '--family', 'smart-token',
-        '--url', url, '--api-key', 'test-key', '--condensed'
-      ]);
-      expect(res.status).toBe(0);
-      const env = JSON.parse(res.stdout.trim());
-      expect(env.ok).toBe(true);
-      expect(env.data.collectionId).toBe('4');
-      expect(seenPaths).toEqual(['/api/v0/collection/4']);
-    }
+    await Promise.all(
+      urlVariants().map(async ([, url]) => {
+        const key = nextKey();
+        const res = await runCli([
+          'standards', 'inspect', '4', '--family', 'smart-token',
+          '--url', url, '--api-key', key, '--condensed'
+        ]);
+        expect(res.status).toBe(0);
+        const env = JSON.parse(res.stdout.trim());
+        expect(env.ok).toBe(true);
+        expect(env.data.collectionId).toBe('4');
+        expect(seenPathsByKey.get(key)).toEqual(['/api/v0/collection/4']);
+      })
+    );
   }, 30_000);
 
   it('bb balances bitbadges resolves /api/v0/account/:addr/balances and /api/v0/collection/:id/balance/:addr across all 4 --url shapes', async () => {
-    for (const [, url] of urlVariants()) {
-      seenPaths = [];
-      const res = await runCli([
-        'balances', 'bitbadges', ADDR,
-        '--url', url, '--api-key', 'test-key', '--condensed'
-      ]);
-      expect(res.status).toBe(0);
-      expect(JSON.parse(res.stdout.trim()).ok).toBe(true);
-      expect(seenPaths).toEqual([`/api/v0/account/${ADDR}/balances`]);
-
-      seenPaths = [];
-      const colRes = await runCli([
-        'balances', 'bitbadges', ADDR, '--collection', '4',
-        '--url', url, '--api-key', 'test-key', '--condensed'
-      ]);
-      expect(colRes.status).toBe(0);
-      expect(JSON.parse(colRes.stdout.trim()).ok).toBe(true);
-      expect(seenPaths).toEqual([`/api/v0/collection/4/balance/${ADDR}`]);
-    }
+    await Promise.all(
+      urlVariants().flatMap(([, url]) => [
+        (async () => {
+          const key = nextKey();
+          const res = await runCli([
+            'balances', 'bitbadges', ADDR,
+            '--url', url, '--api-key', key, '--condensed'
+          ]);
+          expect(res.status).toBe(0);
+          expect(JSON.parse(res.stdout.trim()).ok).toBe(true);
+          expect(seenPathsByKey.get(key)).toEqual([`/api/v0/account/${ADDR}/balances`]);
+        })(),
+        (async () => {
+          const key = nextKey();
+          const colRes = await runCli([
+            'balances', 'bitbadges', ADDR, '--collection', '4',
+            '--url', url, '--api-key', key, '--condensed'
+          ]);
+          expect(colRes.status).toBe(0);
+          expect(JSON.parse(colRes.stdout.trim()).ok).toBe(true);
+          expect(seenPathsByKey.get(key)).toEqual([`/api/v0/collection/4/balance/${ADDR}`]);
+        })()
+      ])
+    );
   }, 30_000);
 
   it('bb balances assets resolves /api/v0/swap/balances across all 4 --url shapes', async () => {
-    for (const [, url] of urlVariants()) {
-      seenPaths = [];
-      const res = await runCli([
-        'balances', 'assets', ADDR,
-        '--url', url, '--api-key', 'test-key', '--condensed'
-      ]);
-      expect(res.status).toBe(0);
-      expect(JSON.parse(res.stdout.trim()).ok).toBe(true);
-      expect(seenPaths).toEqual(['/api/v0/swap/balances']);
-    }
+    await Promise.all(
+      urlVariants().map(async ([, url]) => {
+        const key = nextKey();
+        const res = await runCli([
+          'balances', 'assets', ADDR,
+          '--url', url, '--api-key', key, '--condensed'
+        ]);
+        expect(res.status).toBe(0);
+        expect(JSON.parse(res.stdout.trim()).ok).toBe(true);
+        expect(seenPathsByKey.get(key)).toEqual(['/api/v0/swap/balances']);
+      })
+    );
   }, 30_000);
 
   it('bb api tokens get-collection and bb price normalize all 4 --url shapes', async () => {
-    for (const [, url] of urlVariants()) {
-      seenPaths = [];
-      const apiRes = await runCli([
-        'api', 'tokens', 'get-collection', '4',
-        '--url', url, '--api-key', 'test-key', '--condensed'
-      ]);
-      expect(apiRes.status).toBe(0);
-      expect(JSON.parse(apiRes.stdout.trim()).ok).toBe(true);
-      expect(seenPaths).toEqual(['/api/v0/collection/4']);
-
-      seenPaths = [];
-      const priceRes = await runCli([
-        'price', 'ubadge',
-        '--url', url, '--api-key', 'test-key', '--condensed'
-      ]);
-      expect(priceRes.status).toBe(0);
-      expect(JSON.parse(priceRes.stdout.trim()).ok).toBe(true);
-      expect(seenPaths).toEqual(['/api/v0/assetPairs/byDenoms']);
-    }
+    await Promise.all(
+      urlVariants().flatMap(([, url]) => [
+        (async () => {
+          const key = nextKey();
+          const apiRes = await runCli([
+            'api', 'tokens', 'get-collection', '4',
+            '--url', url, '--api-key', key, '--condensed'
+          ]);
+          expect(apiRes.status).toBe(0);
+          expect(JSON.parse(apiRes.stdout.trim()).ok).toBe(true);
+          expect(seenPathsByKey.get(key)).toEqual(['/api/v0/collection/4']);
+        })(),
+        (async () => {
+          const key = nextKey();
+          const priceRes = await runCli([
+            'price', 'ubadge',
+            '--url', url, '--api-key', key, '--condensed'
+          ]);
+          expect(priceRes.status).toBe(0);
+          expect(JSON.parse(priceRes.stdout.trim()).ok).toBe(true);
+          expect(seenPathsByKey.get(key)).toEqual(['/api/v0/assetPairs/byDenoms']);
+        })()
+      ])
+    );
   }, 30_000);
 
   it('bb explain and bb check normalize all 4 --url shapes without double-appending /api/v0', async () => {
-    for (const [, url] of urlVariants()) {
-      seenPaths = [];
-      const explainRes = await runCli([
-        'explain', '4',
-        '--url', url, '--api-key', 'test-key', '--condensed'
-      ]);
-      expect(explainRes.status).toBe(0);
-      expect(JSON.parse(explainRes.stdout.trim()).ok).toBe(true);
-      expect(seenPaths).toEqual(['/api/v0/collection/4']);
-
-      seenPaths = [];
-      const checkRes = await runCli([
-        'check', '4', '--depth', 'review',
-        '--url', url, '--api-key', 'test-key', '--condensed'
-      ]);
-      const checkEnv = JSON.parse(checkRes.stdout.trim());
-      expect(checkEnv.error?.code).not.toBe('fetch_failed');
-      expect(seenPaths).toEqual(['/api/v0/collection/4']);
-    }
+    await Promise.all(
+      urlVariants().flatMap(([, url]) => [
+        (async () => {
+          const key = nextKey();
+          const explainRes = await runCli([
+            'explain', '4',
+            '--url', url, '--api-key', key, '--condensed'
+          ]);
+          expect(explainRes.status).toBe(0);
+          expect(JSON.parse(explainRes.stdout.trim()).ok).toBe(true);
+          expect(seenPathsByKey.get(key)).toEqual(['/api/v0/collection/4']);
+        })(),
+        (async () => {
+          const key = nextKey();
+          const checkRes = await runCli([
+            'check', '4', '--depth', 'review',
+            '--url', url, '--api-key', key, '--condensed'
+          ]);
+          const checkEnv = JSON.parse(checkRes.stdout.trim());
+          expect(checkEnv.error?.code).not.toBe('fetch_failed');
+          expect(seenPathsByKey.get(key)).toEqual(['/api/v0/collection/4']);
+        })()
+      ])
+    );
   }, 30_000);
 
   it('BITBADGES_API_URL env var works with bare host and /api/v0/ across standards, balances, and explain', async () => {
-    for (const [, url] of urlVariants()) {
-      seenPaths = [];
-      const sRes = await runCli(
-        ['standards', 'inspect', '4', '--family', 'smart-token', '--api-key', 'test-key', '--condensed'],
-        { BITBADGES_API_URL: url }
-      );
-      expect(sRes.status).toBe(0);
-      expect(seenPaths).toEqual(['/api/v0/collection/4']);
-
-      seenPaths = [];
-      const bRes = await runCli(
-        ['balances', 'bitbadges', ADDR, '--api-key', 'test-key', '--condensed'],
-        { BITBADGES_API_URL: url }
-      );
-      expect(bRes.status).toBe(0);
-      expect(seenPaths).toEqual([`/api/v0/account/${ADDR}/balances`]);
-
-      seenPaths = [];
-      const eRes = await runCli(
-        ['explain', '4', '--api-key', 'test-key', '--condensed'],
-        { BITBADGES_API_URL: url }
-      );
-      expect(eRes.status).toBe(0);
-      expect(seenPaths).toEqual(['/api/v0/collection/4']);
-    }
+    await Promise.all(
+      urlVariants().flatMap(([, url]) => [
+        (async () => {
+          const key = nextKey();
+          const sRes = await runCli(
+            ['standards', 'inspect', '4', '--family', 'smart-token', '--api-key', key, '--condensed'],
+            { BITBADGES_API_URL: url }
+          );
+          expect(sRes.status).toBe(0);
+          expect(seenPathsByKey.get(key)).toEqual(['/api/v0/collection/4']);
+        })(),
+        (async () => {
+          const key = nextKey();
+          const bRes = await runCli(
+            ['balances', 'bitbadges', ADDR, '--api-key', key, '--condensed'],
+            { BITBADGES_API_URL: url }
+          );
+          expect(bRes.status).toBe(0);
+          expect(seenPathsByKey.get(key)).toEqual([`/api/v0/account/${ADDR}/balances`]);
+        })(),
+        (async () => {
+          const key = nextKey();
+          const eRes = await runCli(
+            ['explain', '4', '--api-key', key, '--condensed'],
+            { BITBADGES_API_URL: url }
+          );
+          expect(eRes.status).toBe(0);
+          expect(seenPathsByKey.get(key)).toEqual(['/api/v0/collection/4']);
+        })()
+      ])
+    );
   }, 30_000);
 });

@@ -15,8 +15,7 @@ import {
   BaseNumberTypeClass,
   convertClassPropertiesAndMaintainNumberTypes,
   ConvertOptions,
-  CustomTypeClass,
-  deepCopyPrimitives
+  CustomTypeClass
 } from '@/common/base.js';
 import { Conversion, ConversionWithoutDenom, DenomUnit, DenomUnitWithDetails, PathMetadata, PathMetadataWithDetails } from '@/core/ibc-wrappers.js';
 import type { JsonReadOptions, JsonValue } from '@bufbuild/protobuf';
@@ -84,13 +83,11 @@ export class TokenMetadata<T extends NumberType> extends BaseNumberTypeClass<Tok
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): TokenMetadata<U> {
-    return new TokenMetadata<U>(
-      deepCopyPrimitives({
-        uri: this.uri,
-        tokenIds: this.tokenIds.map((b) => b.convert(convertFunction)),
-        customData: this.customData
-      })
-    );
+    return new TokenMetadata<U>({
+      uri: this.uri,
+      tokenIds: this.tokenIds.convert(convertFunction),
+      customData: this.customData
+    });
   }
 
   toProto(): prototokenization.TokenMetadata {
@@ -459,17 +456,15 @@ export class AmountTrackerIdDetails<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): AmountTrackerIdDetails<U> {
-    return new AmountTrackerIdDetails<U>(
-      deepCopyPrimitives({
-        collectionId: this.collectionId,
-        amountTrackerId: this.amountTrackerId,
-        approvalLevel: this.approvalLevel,
-        approverAddress: this.approverAddress,
-        trackerType: this.trackerType,
-        approvedAddress: this.approvedAddress,
-        approvalId: this.approvalId
-      })
-    );
+    return new AmountTrackerIdDetails<U>({
+      collectionId: this.collectionId,
+      amountTrackerId: this.amountTrackerId,
+      approvalLevel: this.approvalLevel,
+      approverAddress: this.approverAddress,
+      trackerType: this.trackerType,
+      approvedAddress: this.approvedAddress,
+      approvalId: this.approvalId
+    });
   }
 }
 
@@ -590,19 +585,17 @@ export class MerkleChallenge<T extends NumberType> extends BaseNumberTypeClass<M
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): MerkleChallenge<U> {
-    return new MerkleChallenge<U>(
-      deepCopyPrimitives({
-        root: this.root,
-        expectedProofLength: convertFunction(this.expectedProofLength),
-        useCreatorAddressAsLeaf: this.useCreatorAddressAsLeaf,
-        maxUsesPerLeaf: convertFunction(this.maxUsesPerLeaf),
-        uri: this.uri,
-        customData: this.customData,
-        challengeTrackerId: this.challengeTrackerId,
-        leafSigner: this.leafSigner,
-        ...(this.leafSignerAlgorithm !== undefined ? { leafSignerAlgorithm: this.leafSignerAlgorithm } : {})
-      })
-    );
+    return new MerkleChallenge<U>({
+      root: this.root,
+      expectedProofLength: convertFunction(this.expectedProofLength),
+      useCreatorAddressAsLeaf: this.useCreatorAddressAsLeaf,
+      maxUsesPerLeaf: convertFunction(this.maxUsesPerLeaf),
+      uri: this.uri,
+      customData: this.customData,
+      challengeTrackerId: this.challengeTrackerId,
+      leafSigner: this.leafSigner,
+      ...(this.leafSignerAlgorithm !== undefined ? { leafSignerAlgorithm: this.leafSignerAlgorithm } : {})
+    });
   }
 
   toProto(): prototokenization.MerkleChallenge {

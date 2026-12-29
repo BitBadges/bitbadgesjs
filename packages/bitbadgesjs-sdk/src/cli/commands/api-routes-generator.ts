@@ -10,7 +10,7 @@
  * as a string — no filesystem access, so it stays trivially testable.
  */
 
-import YAML from 'yaml';
+import * as yaml from 'js-yaml';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -104,7 +104,7 @@ interface ParsedRoute {
 // ---------------------------------------------------------------------------
 
 export function parseRoutes(yamlRaw: string): ParsedRoute[] {
-  const doc = YAML.parse(yamlRaw);
+  const doc = yaml.load(yamlRaw) as Record<string, any>;
   const paths: Record<string, any> = doc.paths || {};
 
   const routes: ParsedRoute[] = [];

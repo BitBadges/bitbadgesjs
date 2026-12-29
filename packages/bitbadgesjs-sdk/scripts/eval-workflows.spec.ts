@@ -1,15 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { parse } from 'yaml';
+import { load as parseYaml } from 'js-yaml';
 
 describe('evaluation workflow policy', () => {
   const root = resolve(__dirname, '../../..');
   it('runs lifecycle evaluations only by explicit dispatch', () => {
-    const workflow = parse(readFileSync(resolve(root, '.github/workflows/agent-lifecycle.yml'), 'utf8'));
+    const workflow = parseYaml(readFileSync(resolve(root, '.github/workflows/agent-lifecycle.yml'), 'utf8')) as Record<string, any>;
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
   });
   it('runs golden evaluations only on weekly schedule or explicit dispatch', () => {
-    const workflow = parse(readFileSync(resolve(root, '.github/workflows/agent-evals.yml'), 'utf8'));
+    const workflow = parseYaml(readFileSync(resolve(root, '.github/workflows/agent-evals.yml'), 'utf8')) as Record<string, any>;
     expect(Object.keys(workflow.on).sort()).toEqual(['schedule', 'workflow_dispatch']);
     expect(JSON.stringify(workflow)).toContain('test:agent-golden');
   });

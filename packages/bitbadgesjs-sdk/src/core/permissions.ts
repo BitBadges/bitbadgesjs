@@ -1,5 +1,5 @@
 import type { ConvertOptions, CustomType } from '@/common/base.js';
-import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, deepCopyPrimitives } from '@/common/base.js';
+import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes } from '@/common/base.js';
 import type {
   iActionPermission,
   iTokenIdsActionPermission,
@@ -437,21 +437,19 @@ export class CollectionPermissions<T extends NumberType> extends BaseNumberTypeC
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CollectionPermissions<U> {
-    return new CollectionPermissions(
-      deepCopyPrimitives({
-        canDeleteCollection: this.canDeleteCollection.map((x) => x.convert(convertFunction)),
-        canArchiveCollection: this.canArchiveCollection.map((x) => x.convert(convertFunction)),
-        canUpdateStandards: this.canUpdateStandards.map((x) => x.convert(convertFunction)),
-        canUpdateCustomData: this.canUpdateCustomData.map((x) => x.convert(convertFunction)),
-        canUpdateManager: this.canUpdateManager.map((x) => x.convert(convertFunction)),
-        canUpdateCollectionMetadata: this.canUpdateCollectionMetadata.map((x) => x.convert(convertFunction)),
-        canUpdateValidTokenIds: this.canUpdateValidTokenIds.map((x) => x.convert(convertFunction)),
-        canUpdateTokenMetadata: this.canUpdateTokenMetadata.map((x) => x.convert(convertFunction)),
-        canUpdateCollectionApprovals: this.canUpdateCollectionApprovals.map((x) => x.convert(convertFunction)),
-        canAddMoreAliasPaths: this.canAddMoreAliasPaths.map((x) => x.convert(convertFunction)),
-        canAddMoreCosmosCoinWrapperPaths: this.canAddMoreCosmosCoinWrapperPaths.map((x) => x.convert(convertFunction))
-      })
-    );
+    return new CollectionPermissions({
+      canDeleteCollection: this.canDeleteCollection.map((x) => x.convert(convertFunction)),
+      canArchiveCollection: this.canArchiveCollection.map((x) => x.convert(convertFunction)),
+      canUpdateStandards: this.canUpdateStandards.map((x) => x.convert(convertFunction)),
+      canUpdateCustomData: this.canUpdateCustomData.map((x) => x.convert(convertFunction)),
+      canUpdateManager: this.canUpdateManager.map((x) => x.convert(convertFunction)),
+      canUpdateCollectionMetadata: this.canUpdateCollectionMetadata.map((x) => x.convert(convertFunction)),
+      canUpdateValidTokenIds: this.canUpdateValidTokenIds.map((x) => x.convert(convertFunction)),
+      canUpdateTokenMetadata: this.canUpdateTokenMetadata.map((x) => x.convert(convertFunction)),
+      canUpdateCollectionApprovals: this.canUpdateCollectionApprovals.map((x) => x.convert(convertFunction)),
+      canAddMoreAliasPaths: this.canAddMoreAliasPaths.map((x) => x.convert(convertFunction)),
+      canAddMoreCosmosCoinWrapperPaths: this.canAddMoreCosmosCoinWrapperPaths.map((x) => x.convert(convertFunction))
+    });
   }
 
   toProto(): prototokenization.CollectionPermissions {
@@ -554,12 +552,10 @@ export class ActionPermission<T extends NumberType> extends BaseNumberTypeClass<
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ActionPermission<U> {
-    return new ActionPermission(
-      deepCopyPrimitives({
-        permanentlyPermittedTimes: this.permanentlyPermittedTimes.map((x) => x.convert(convertFunction)),
-        permanentlyForbiddenTimes: this.permanentlyForbiddenTimes.map((x) => x.convert(convertFunction))
-      })
-    );
+    return new ActionPermission({
+      permanentlyPermittedTimes: this.permanentlyPermittedTimes.convert(convertFunction),
+      permanentlyForbiddenTimes: this.permanentlyForbiddenTimes.convert(convertFunction)
+    });
   }
 
   toProto(): prototokenization.ActionPermission {
@@ -670,13 +666,11 @@ export class TokenIdsActionPermission<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): TokenIdsActionPermission<U> {
-    return new TokenIdsActionPermission(
-      deepCopyPrimitives({
-        tokenIds: this.tokenIds.map((x) => x.convert(convertFunction)),
-        permanentlyPermittedTimes: this.permanentlyPermittedTimes.map((x) => x.convert(convertFunction)),
-        permanentlyForbiddenTimes: this.permanentlyForbiddenTimes.map((x) => x.convert(convertFunction))
-      })
-    );
+    return new TokenIdsActionPermission({
+      tokenIds: this.tokenIds.convert(convertFunction),
+      permanentlyPermittedTimes: this.permanentlyPermittedTimes.convert(convertFunction),
+      permanentlyForbiddenTimes: this.permanentlyForbiddenTimes.convert(convertFunction)
+    });
   }
 
   toProto(): prototokenization.TokenIdsActionPermission {
@@ -787,19 +781,17 @@ export class CollectionApprovalPermission<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CollectionApprovalPermission<U> {
-    return new CollectionApprovalPermission(
-      deepCopyPrimitives({
-        fromListId: this.fromListId,
-        toListId: this.toListId,
-        initiatedByListId: this.initiatedByListId,
-        transferTimes: this.transferTimes.map((x) => x.convert(convertFunction)),
-        tokenIds: this.tokenIds.map((x) => x.convert(convertFunction)),
-        ownershipTimes: this.ownershipTimes.map((x) => x.convert(convertFunction)),
-        approvalId: this.approvalId,
-        permanentlyPermittedTimes: this.permanentlyPermittedTimes.map((x) => x.convert(convertFunction)),
-        permanentlyForbiddenTimes: this.permanentlyForbiddenTimes.map((x) => x.convert(convertFunction))
-      })
-    );
+    return new CollectionApprovalPermission({
+      fromListId: this.fromListId,
+      toListId: this.toListId,
+      initiatedByListId: this.initiatedByListId,
+      transferTimes: this.transferTimes.convert(convertFunction),
+      tokenIds: this.tokenIds.convert(convertFunction),
+      ownershipTimes: this.ownershipTimes.convert(convertFunction),
+      approvalId: this.approvalId,
+      permanentlyPermittedTimes: this.permanentlyPermittedTimes.convert(convertFunction),
+      permanentlyForbiddenTimes: this.permanentlyForbiddenTimes.convert(convertFunction)
+    });
   }
 
   toProto(): prototokenization.CollectionApprovalPermission {

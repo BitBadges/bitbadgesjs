@@ -463,33 +463,23 @@ export class BitBadgesUserInfo<T extends NumberType> extends ProfileDoc<T> imple
   }
 
   getClaimActivityView(viewId: string) {
-    return (this.views[viewId]?.ids.map((x) => {
-      return this.claimActivity?.find((y) => y._docId === x);
-    }) ?? []) as ClaimActivityDoc<T>[];
+    return resolveUserViewDocs(this.views[viewId]?.ids, this.claimActivity) as ClaimActivityDoc<T>[];
   }
 
   getPointsActivityView(viewId: string) {
-    return (this.views[viewId]?.ids.map((x) => {
-      return this.pointsActivity?.find((y) => y._docId === x);
-    }) ?? []) as PointsActivityDoc<T>[];
+    return resolveUserViewDocs(this.views[viewId]?.ids, this.pointsActivity) as PointsActivityDoc<T>[];
   }
 
   getSIWBBRequestsView(viewId: string) {
-    return (this.views[viewId]?.ids.map((x) => {
-      return this.siwbbRequests.find((y) => y._docId === x);
-    }) ?? []) as SIWBBRequestDoc<T>[];
+    return resolveUserViewDocs(this.views[viewId]?.ids, this.siwbbRequests) as SIWBBRequestDoc<T>[];
   }
 
   getAccountActivityView(viewId: string) {
-    return (this.views[viewId]?.ids.map((x) => {
-      return this.activity.find((y) => y._docId === x);
-    }) ?? []) as TransferActivityDoc<T>[];
+    return resolveUserViewDocs(this.views[viewId]?.ids, this.activity) as TransferActivityDoc<T>[];
   }
 
   getAccountBalancesView(viewId: string) {
-    return (this.views[viewId]?.ids.map((x) => {
-      return this.collected.find((y) => y._docId === x);
-    }) ?? []) as BalanceDocWithDetails<T>[];
+    return resolveUserViewDocs(this.views[viewId]?.ids, this.collected) as BalanceDocWithDetails<T>[];
   }
 
   getCollectionIdsView(viewId: string): string[] {
@@ -595,6 +585,20 @@ export function convertAccountMap<T extends NumberType, U extends NumberType>(
       return [key, value ? value.convert(convertFunction) : undefined];
     })
   );
+}
+
+function resolveUserViewDocs<D extends { _docId: string }>(ids: string[] | undefined, docs: D[] | undefined): (D | undefined)[] {
+  if (!ids || ids.length === 0) return [];
+  if (!docs || docs.length === 0) return ids.map(() => undefined);
+  if (ids.length <= 4 && docs.length <= 16) {
+    return ids.map((id) => docs.find((d) => d._docId === id));
+  }
+  const byId = new Map<string, D>();
+  for (let i = 0; i < docs.length; i++) {
+    const doc = docs[i];
+    if (!byId.has(doc._docId)) byId.set(doc._docId, doc);
+  }
+  return ids.map((id) => byId.get(id));
 }
 
 function dedupeByDocId<D extends { _docId: string }>(items: D[]): D[] {

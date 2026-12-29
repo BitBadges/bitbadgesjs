@@ -38,12 +38,9 @@
     "./dist",
     "scripts",
     "examples/spendable-credit-provider",
+    "src/cli/commands/api-routes-generator.ts",
     "**/*.spec.ts",
     "**/*.test.ts"
   ],
-  "include": ["src"],
-  "ts-node": {
-    "esm": true,
-    "experimentalSpecifierResolution": "node"
-  }
+  "include": ["src"]
 }

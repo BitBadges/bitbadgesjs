@@ -122,13 +122,11 @@ export class GetCollectionIndexSuccessResponse<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): GetCollectionIndexSuccessResponse<U> {
-    return new GetCollectionIndexSuccessResponse(
-      deepCopyPrimitives({
-        collections: this.collections.map((c) => c.convert(convertFunction, options)),
-        pagination: this.pagination,
-        totalMatching: this.totalMatching,
-        facets: this.facets
-      })
-    );
+    const res = Object.create(GetCollectionIndexSuccessResponse.prototype) as GetCollectionIndexSuccessResponse<U>;
+    res.collections = this.collections.map((c) => c.convert(convertFunction, options));
+    res.pagination = deepCopyPrimitives(this.pagination);
+    res.totalMatching = this.totalMatching;
+    res.facets = deepCopyPrimitives(this.facets);
+    return res;
   }
 }

@@ -171,12 +171,10 @@ export class GetOwnersSuccessResponse<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): GetOwnersSuccessResponse<U> {
-    return new GetOwnersSuccessResponse(
-      deepCopyPrimitives({
-        owners: this.owners.map((balance) => balance.convert(convertFunction)),
-        pagination: this.pagination
-      })
-    );
+    const res = Object.create(GetOwnersSuccessResponse.prototype) as GetOwnersSuccessResponse<U>;
+    res.owners = this.owners.map((balance) => balance.convert(convertFunction, options));
+    res.pagination = deepCopyPrimitives(this.pagination);
+    return res;
   }
 }
 
@@ -325,12 +323,10 @@ export class GetTokenActivitySuccessResponse<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): GetTokenActivitySuccessResponse<U> {
-    return new GetTokenActivitySuccessResponse(
-      deepCopyPrimitives({
-        activity: this.activity.map((activity) => activity.convert(convertFunction)),
-        pagination: this.pagination
-      })
-    );
+    const res = Object.create(GetTokenActivitySuccessResponse.prototype) as GetTokenActivitySuccessResponse<U>;
+    res.activity = this.activity.map((activity) => activity.convert(convertFunction, options));
+    res.pagination = deepCopyPrimitives(this.pagination);
+    return res;
   }
 }
 
@@ -512,13 +508,11 @@ export class RefreshStatusSuccessResponse<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): RefreshStatusSuccessResponse<U> {
-    return new RefreshStatusSuccessResponse(
-      deepCopyPrimitives({
-        inQueue: this.inQueue,
-        errorDocs: this.errorDocs.map((errorDoc) => errorDoc.convert(convertFunction)),
-        refreshDoc: this.refreshDoc.convert(convertFunction)
-      })
-    );
+    const res = Object.create(RefreshStatusSuccessResponse.prototype) as RefreshStatusSuccessResponse<U>;
+    res.inQueue = this.inQueue;
+    res.errorDocs = this.errorDocs.map((errorDoc) => errorDoc.convert(convertFunction, options));
+    res.refreshDoc = this.refreshDoc.convert(convertFunction, options);
+    return res;
   }
 }
 

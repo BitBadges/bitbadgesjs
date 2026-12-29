@@ -481,13 +481,11 @@ export class PredeterminedBalances<T extends NumberType> extends BaseNumberTypeC
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): PredeterminedBalances<U> {
-    return new PredeterminedBalances(
-      deepCopyPrimitives({
-        manualBalances: this.manualBalances.map((x) => x.convert(convertFunction)),
-        incrementedBalances: this.incrementedBalances.convert(convertFunction),
-        orderCalculationMethod: this.orderCalculationMethod
-      })
-    );
+    return new PredeterminedBalances({
+      manualBalances: this.manualBalances.map((x) => x.convert(convertFunction)),
+      incrementedBalances: this.incrementedBalances.convert(convertFunction),
+      orderCalculationMethod: this.orderCalculationMethod.clone()
+    });
   }
 
   toProto(): prototokenization.PredeterminedBalances {
@@ -560,11 +558,9 @@ export class ManualBalances<T extends NumberType> extends BaseNumberTypeClass<Ma
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ManualBalances<U> {
-    return new ManualBalances(
-      deepCopyPrimitives({
-        balances: this.balances.map((x) => x.convert(convertFunction))
-      })
-    );
+    return new ManualBalances({
+      balances: this.balances.convert(convertFunction)
+    });
   }
 
   toProto(): prototokenization.ManualBalances {
@@ -711,19 +707,17 @@ export class IncrementedBalances<T extends NumberType> extends BaseNumberTypeCla
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): IncrementedBalances<U> {
-    return new IncrementedBalances(
-      deepCopyPrimitives({
-        startBalances: this.startBalances.map((x) => x.convert(convertFunction)),
-        incrementTokenIdsBy: convertFunction(this.incrementTokenIdsBy),
-        incrementOwnershipTimesBy: convertFunction(this.incrementOwnershipTimesBy),
-        durationFromTimestamp: convertFunction(this.durationFromTimestamp),
-        allowOverrideTimestamp: this.allowOverrideTimestamp,
-        recurringOwnershipTimes: this.recurringOwnershipTimes.convert(convertFunction),
-        allowOverrideWithAnyValidToken: this.allowOverrideWithAnyValidToken,
-        allowAmountScaling: this.allowAmountScaling,
-        maxScalingMultiplier: convertFunction(this.maxScalingMultiplier ?? ('0' as T))
-      })
-    );
+    return new IncrementedBalances({
+      startBalances: this.startBalances.convert(convertFunction),
+      incrementTokenIdsBy: convertFunction(this.incrementTokenIdsBy),
+      incrementOwnershipTimesBy: convertFunction(this.incrementOwnershipTimesBy),
+      durationFromTimestamp: convertFunction(this.durationFromTimestamp),
+      allowOverrideTimestamp: this.allowOverrideTimestamp,
+      recurringOwnershipTimes: this.recurringOwnershipTimes.convert(convertFunction),
+      allowOverrideWithAnyValidToken: this.allowOverrideWithAnyValidToken,
+      allowAmountScaling: this.allowAmountScaling,
+      maxScalingMultiplier: convertFunction(this.maxScalingMultiplier ?? ('0' as T))
+    });
   }
 
   toProto(): prototokenization.IncrementedBalances {
@@ -863,16 +857,14 @@ export class ApprovalAmounts<T extends NumberType> extends BaseNumberTypeClass<A
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ApprovalAmounts<U> {
-    return new ApprovalAmounts(
-      deepCopyPrimitives({
-        overallApprovalAmount: convertFunction(this.overallApprovalAmount),
-        perToAddressApprovalAmount: convertFunction(this.perToAddressApprovalAmount),
-        perFromAddressApprovalAmount: convertFunction(this.perFromAddressApprovalAmount),
-        perInitiatedByAddressApprovalAmount: convertFunction(this.perInitiatedByAddressApprovalAmount),
-        amountTrackerId: this.amountTrackerId,
-        resetTimeIntervals: this.resetTimeIntervals.convert(convertFunction, options)
-      })
-    );
+    return new ApprovalAmounts({
+      overallApprovalAmount: convertFunction(this.overallApprovalAmount),
+      perToAddressApprovalAmount: convertFunction(this.perToAddressApprovalAmount),
+      perFromAddressApprovalAmount: convertFunction(this.perFromAddressApprovalAmount),
+      perInitiatedByAddressApprovalAmount: convertFunction(this.perInitiatedByAddressApprovalAmount),
+      amountTrackerId: this.amountTrackerId,
+      resetTimeIntervals: this.resetTimeIntervals.convert(convertFunction, options)
+    });
   }
 
   toProto(): prototokenization.ApprovalAmounts {

@@ -241,10 +241,12 @@ export const createBalanceMapForOffChainBalances = <T extends NumberType>(transf
       const address = transfer.toAddresses[j];
       const bitbadgesAddress = convertToBitBadgesAddress(address);
 
-      //currBalance is used as a Balance[] type to be compatible with addBalancesForUintRanges
-      const currBalances = balanceMap[bitbadgesAddress] ? balanceMap[bitbadgesAddress] : BalanceArray.From<T>([]);
+      let currBalances = balanceMap[bitbadgesAddress];
+      if (!currBalances) {
+        currBalances = new BalanceArray<T>();
+        balanceMap[bitbadgesAddress] = currBalances;
+      }
       currBalances.addBalances(transfer.balances);
-      balanceMap[bitbadgesAddress] = BalanceArray.From(currBalances);
     }
   }
 
@@ -262,36 +264,36 @@ export const createBalanceMapForOffChainBalances = <T extends NumberType>(transf
 export const getAllTokenIdsToBeTransferred = <T extends NumberType>(transfers: iTransferWithIncrements<T>[]) => {
   //NOTE: We do not support durationFromTimestamp in this function since we just return the tokenIds
 
-  const allTokenIds: UintRangeArray<T> = UintRangeArray.From([]);
+  const allTokenIds: UintRangeArray<T> = new UintRangeArray<T>();
   const transfersConverted = transfers.map((transfer) => new TransferWithIncrements(transfer));
 
   for (const transfer of transfersConverted) {
+    //toAddressesLength takes priority
+    const _numRecipients = transfer.toAddressesLength ? transfer.toAddressesLength : transfer.toAddresses ? transfer.toAddresses.length : 0;
+    const numRecipients = BigInt(_numRecipients);
+    const incTokenIds = transfer.incrementTokenIdsBy;
+
     for (const balance of transfer.balances) {
-      //toAddressesLength takes priority
-      const _numRecipients = transfer.toAddressesLength ? transfer.toAddressesLength : transfer.toAddresses ? transfer.toAddresses.length : 0;
-      const numRecipients = BigInt(_numRecipients);
-
-      const tokenIds = balance.tokenIds.clone();
-      const ownershipTimes = balance.ownershipTimes.clone();
-
-      //If incrementIdsBy is not set, then we are not incrementing tokenIds and we can just batch calculate the balance
-      if (!transfer.incrementTokenIdsBy && !transfer.incrementOwnershipTimesBy) {
-        allTokenIds.push(...tokenIds.clone());
-      } else {
-        for (let i = 0; i < numRecipients; i++) {
-          allTokenIds.push(...tokenIds.clone());
+      //If incrementIdsBy is not set, then we are not incrementing tokenIds and we can just push them once
+      if (!incTokenIds && !transfer.incrementOwnershipTimesBy) {
+        allTokenIds.push(...balance.tokenIds);
+      } else if (!incTokenIds) {
+        if (numRecipients > 0n) {
+          allTokenIds.push(...balance.tokenIds);
           allTokenIds.sortAndMerge();
-
-          for (const tokenId of tokenIds) {
-            tokenId.start = safeAddKeepLeft(tokenId.start, transfer.incrementTokenIdsBy || 0n);
-            tokenId.end = safeAddKeepLeft(tokenId.end, transfer.incrementTokenIdsBy || 0n);
-          }
-
-          for (const ownershipTime of ownershipTimes) {
-            ownershipTime.start = safeAddKeepLeft(ownershipTime.start, transfer.incrementOwnershipTimesBy || 0n);
-            ownershipTime.end = safeAddKeepLeft(ownershipTime.end, transfer.incrementOwnershipTimesBy || 0n);
+        }
+      } else if (numRecipients > 0n) {
+        const tokenIds = balance.tokenIds.clone();
+        for (let i = 0n; i < numRecipients; i++) {
+          allTokenIds.push(...tokenIds);
+          if (i + 1n < numRecipients) {
+            for (const tokenId of tokenIds) {
+              tokenId.start = safeAddKeepLeft(tokenId.start, incTokenIds);
+              tokenId.end = safeAddKeepLeft(tokenId.end, incTokenIds);
+            }
           }
         }
+        allTokenIds.sortAndMerge();
       }
     }
   }
@@ -417,7 +419,7 @@ export const getBalanceAfterTransfer = <T extends NumberType>(
   allowUnderflow?: boolean
 ) => {
   const convertFunction = getConverterFunction(startTokenId);
-  const balanceCopy = BalanceArray.From(balance.map((balance) => new Balance(balance))).clone();
+  const balanceCopy = BalanceArray.From(balance);
   balanceCopy.subtractBalances(
     [
       {
@@ -446,31 +448,32 @@ export const getBalancesAfterTransfers = <T extends NumberType>(
   blockTime: T,
   allowUnderflow?: boolean
 ) => {
-  let endBalances = BalanceArray.From(startBalance.map((balance) => new Balance(balance))).clone();
+  const endBalances = BalanceArray.From(startBalance);
+  const deltas: iBalance<T>[] = [];
   const transfers = transfersArr.map((transfer) => new TransferWithIncrements(transfer));
-  for (const transfer of transfers) {
-    for (const balance of transfer.balances) {
-      //toAddressesLength takes priority
-      const _numRecipients = transfer.toAddressesLength ? transfer.toAddressesLength : transfer.toAddresses ? transfer.toAddresses.length : 0;
-      const numRecipients = BigInt(_numRecipients);
 
+  for (const transfer of transfers) {
+    //toAddressesLength takes priority
+    const _numRecipients = transfer.toAddressesLength ? transfer.toAddressesLength : transfer.toAddresses ? transfer.toAddresses.length : 0;
+    const numRecipients = BigInt(_numRecipients);
+
+    for (const balance of transfer.balances) {
       const tokenIds = balance.tokenIds.clone();
       let ownershipTimes = balance.ownershipTimes.clone();
+      if (tokenIds.length === 0 || ownershipTimes.length === 0) continue;
+
+      const convertFunction = getConverterFunction(tokenIds[0].start);
 
       //If incrementIdsBy is not set, then we are not incrementing tokenIds and we can just batch calculate the balance
       if (!transfer.incrementTokenIdsBy && !transfer.incrementOwnershipTimesBy && !transfer.durationFromTimestamp) {
+        const totalAmount = convertFunction(BigInt(balance.amount) * numRecipients);
         for (const tokenId of tokenIds) {
           for (const ownershipTime of ownershipTimes) {
-            endBalances = getBalanceAfterTransfer(
-              endBalances,
-              tokenId.start,
-              tokenId.end,
-              ownershipTime.start,
-              ownershipTime.end,
-              balance.amount,
-              numRecipients as T,
-              allowUnderflow
-            );
+            deltas.push({
+              amount: totalAmount,
+              tokenIds: [{ start: tokenId.start, end: tokenId.end }],
+              ownershipTimes: [{ start: ownershipTime.start, end: ownershipTime.end }]
+            });
           }
         }
       } else {
@@ -479,6 +482,8 @@ export const getBalancesAfterTransfers = <T extends NumberType>(
           !transfer.incrementOwnershipTimesBy ||
           BigInt(transfer.durationFromTimestamp || 0n) > 0n ||
           ownershipTimes.every((x) => x.size() === transfer.incrementOwnershipTimesBy);
+
+        const singleAmount = convertFunction(BigInt(balance.amount));
 
         //If we are incrementing with no gaps (e.g. end IDs will be 1-1000 or start with x1 and increment x1 10000 times)
         if (fastIncrementBadges && fastIncrementOwnershipTimes) {
@@ -502,58 +507,56 @@ export const getBalancesAfterTransfers = <T extends NumberType>(
 
           for (const tokenId of tokenIds) {
             for (const ownershipTime of ownershipTimes) {
-              endBalances = getBalanceAfterTransfer(
-                endBalances,
-                tokenId.start,
-                tokenId.end,
-                ownershipTime.start,
-                ownershipTime.end,
-                balance.amount,
-                1n as T,
-                allowUnderflow
-              );
+              deltas.push({
+                amount: singleAmount,
+                tokenIds: [{ start: tokenId.start, end: tokenId.end }],
+                ownershipTimes: [{ start: ownershipTime.start, end: ownershipTime.end }]
+              });
             }
           }
         } else {
           //If incrementIdsBy is set, then we need to increment the tokenIds after each transfer
-          //TODO: This is not efficient, we should be able to LeetCode optimize this somehow. Imagine a claim with 100000000 possible claims.
-          for (let i = 0; i < numRecipients; i++) {
+          const durationEnd = transfer.durationFromTimestamp
+            ? safeSubtractKeepLeft(safeAddKeepLeft(blockTime, transfer.durationFromTimestamp), 1n)
+            : undefined;
+          const durationOwnershipTimes = durationEnd !== undefined ? UintRangeArray.From([{ start: blockTime, end: durationEnd }]) : undefined;
+
+          for (let i = 0n; i < numRecipients; i++) {
             for (const tokenId of tokenIds) {
               for (const ownershipTime of ownershipTimes) {
-                endBalances = getBalanceAfterTransfer(
-                  endBalances,
-                  tokenId.start,
-                  tokenId.end,
-                  ownershipTime.start,
-                  ownershipTime.end,
-                  balance.amount,
-                  1n as T,
-                  allowUnderflow
-                );
+                deltas.push({
+                  amount: singleAmount,
+                  tokenIds: [{ start: tokenId.start, end: tokenId.end }],
+                  ownershipTimes: [{ start: ownershipTime.start, end: ownershipTime.end }]
+                });
               }
             }
 
-            if (transfer.incrementTokenIdsBy) {
-              for (const tokenId of tokenIds) {
-                tokenId.start = safeAddKeepLeft(tokenId.start, transfer.incrementTokenIdsBy || 0n);
-                tokenId.end = safeAddKeepLeft(tokenId.end, transfer.incrementTokenIdsBy || 0n);
+            if (i + 1n < numRecipients) {
+              if (transfer.incrementTokenIdsBy) {
+                for (const tokenId of tokenIds) {
+                  tokenId.start = safeAddKeepLeft(tokenId.start, transfer.incrementTokenIdsBy);
+                  tokenId.end = safeAddKeepLeft(tokenId.end, transfer.incrementTokenIdsBy);
+                }
               }
-            }
 
-            if (transfer.incrementOwnershipTimesBy) {
-              for (const ownershipTime of ownershipTimes) {
-                ownershipTime.start = safeAddKeepLeft(ownershipTime.start, transfer.incrementOwnershipTimesBy || 0n);
-                ownershipTime.end = safeAddKeepLeft(ownershipTime.end, transfer.incrementOwnershipTimesBy || 0n);
+              if (transfer.incrementOwnershipTimesBy) {
+                for (const ownershipTime of ownershipTimes) {
+                  ownershipTime.start = safeAddKeepLeft(ownershipTime.start, transfer.incrementOwnershipTimesBy);
+                  ownershipTime.end = safeAddKeepLeft(ownershipTime.end, transfer.incrementOwnershipTimesBy);
+                }
+              } else if (durationOwnershipTimes) {
+                ownershipTimes = durationOwnershipTimes;
               }
-            } else if (transfer.durationFromTimestamp) {
-              let endTime = safeAddKeepLeft(blockTime, transfer.durationFromTimestamp || 0n);
-              endTime = safeSubtractKeepLeft(endTime, 1n);
-              ownershipTimes = UintRangeArray.From([{ start: blockTime, end: endTime }]);
             }
           }
         }
       }
     }
+  }
+
+  if (deltas.length > 0) {
+    endBalances.subtractBalances(deltas, !!allowUnderflow);
   }
 
   return cleanBalances(endBalances.filterZeroBalances());

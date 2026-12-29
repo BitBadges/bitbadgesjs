@@ -1,6 +1,6 @@
 import type { JsonReadOptions, JsonValue } from '@bufbuild/protobuf';
 import type { iBalance, iUintRange } from '@/interfaces/types/core.js';
-import { BaseNumberTypeClass, ConvertOptions, deepCopyPrimitives, getConverterFunction } from '@/common/base.js';
+import { BaseNumberTypeClass, ConvertOptions, getConverterFunction } from '@/common/base.js';
 import * as prototokenization from '@/proto/tokenization/balances_pb.js';
 import { castNumberType, safeAdd, safeSubtract } from '../common/math.js';
 import type { NumberType } from '../common/string-numbers.js';
@@ -85,11 +85,15 @@ function normalizeRanges2D<T extends NumberType>(ranges: iUintRange<T>[]): Array
 }
 
 function rectToBalance<T extends NumberType>(rect: Rect2D, convert: (item: NumberType) => T): Balance<T> {
-  return new Balance<T>({
-    amount: convert(rect.amount),
-    tokenIds: [{ start: convert(rect.tStart), end: convert(rect.tEnd) }],
-    ownershipTimes: [{ start: convert(rect.oStart), end: convert(rect.oEnd) }]
-  });
+  const bal = Object.create(Balance.prototype) as Balance<T>;
+  bal.amount = convert(rect.amount);
+  const tArr = new UintRangeArray<T>();
+  Array.prototype.push.call(tArr, new UintRange<T>({ start: convert(rect.tStart), end: convert(rect.tEnd) }));
+  const oArr = new UintRangeArray<T>();
+  Array.prototype.push.call(oArr, new UintRange<T>({ start: convert(rect.oStart), end: convert(rect.oEnd) }));
+  bal.tokenIds = tArr;
+  bal.ownershipTimes = oArr;
+  return bal;
 }
 
 function applyBalancesDelta2D<T extends NumberType>(
@@ -281,14 +285,20 @@ export class Balance<T extends NumberType> extends BaseNumberTypeClass<Balance<T
     return ['amount'];
   }
 
+  clone(): Balance<T> {
+    const bal = Object.create(Balance.prototype) as Balance<T>;
+    bal.amount = this.amount;
+    bal.tokenIds = this.tokenIds.clone();
+    bal.ownershipTimes = this.ownershipTimes.clone();
+    return bal;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): Balance<U> {
-    return new Balance<U>(
-      deepCopyPrimitives({
-        amount: convertFunction(this.amount),
-        tokenIds: this.tokenIds.map((b) => b.convert(convertFunction)),
-        ownershipTimes: this.ownershipTimes.map((b) => b.convert(convertFunction))
-      })
-    );
+    const bal = Object.create(Balance.prototype) as Balance<U>;
+    bal.amount = convertFunction(this.amount);
+    bal.tokenIds = this.tokenIds.convert(convertFunction);
+    bal.ownershipTimes = this.ownershipTimes.convert(convertFunction);
+    return bal;
   }
 
   toProto(): prototokenization.Balance {
@@ -340,41 +350,44 @@ export const applyIncrementsToBalances = <T extends NumberType>(
   durationFromTimestamp: T,
   blockTime: T
 ) => {
-  let balancesToReturn = BalanceArray.From(startBalances).clone();
+  const tokenIdsIncrement = castNumberType(incrementTokenIdsBy, BigInt(incrementTokenIdsBy) * BigInt(numIncrements));
+  const ownershipTimesIncrement = castNumberType(incrementOwnershipTimesBy, BigInt(incrementOwnershipTimesBy) * BigInt(numIncrements));
+  const useDuration = BigInt(durationFromTimestamp) > 0n;
+  const durationEnd = useDuration ? safeSubtract(safeAdd(blockTime, durationFromTimestamp), castNumberType(blockTime, 1n)) : blockTime;
 
-  balancesToReturn = BalanceArray.From(
-    startBalances.map((x) => {
-      const tokenIdsIncrement = castNumberType(incrementTokenIdsBy, BigInt(incrementTokenIdsBy) * BigInt(numIncrements));
-      const ownershipTimesIncrement = castNumberType(incrementOwnershipTimesBy, BigInt(incrementOwnershipTimesBy) * BigInt(numIncrements));
-
-      return new Balance({
+  const balancesToReturn = new BalanceArray<T>();
+  for (let i = 0; i < startBalances.length; i++) {
+    const x = startBalances[i];
+    Array.prototype.push.call(
+      balancesToReturn,
+      new Balance({
         ...x,
-        tokenIds: x.tokenIds.map((y) => {
-          return {
-            start: safeAdd(y.start, tokenIdsIncrement),
-            end: safeAdd(y.end, tokenIdsIncrement)
-          };
-        }),
-        ownershipTimes:
-          BigInt(durationFromTimestamp) > 0n
-            ? [
-                {
-                  start: blockTime,
-                  end: safeSubtract(safeAdd(blockTime, durationFromTimestamp), castNumberType(blockTime, 1n))
-                }
-              ]
-            : x.ownershipTimes.map((y) => {
-                return {
-                  start: safeAdd(y.start, ownershipTimesIncrement),
-                  end: safeAdd(y.end, ownershipTimesIncrement)
-                };
-              })
-      });
-    })
-  );
+        tokenIds: x.tokenIds.map((y) => ({
+          start: safeAdd(y.start, tokenIdsIncrement),
+          end: safeAdd(y.end, tokenIdsIncrement)
+        })),
+        ownershipTimes: useDuration
+          ? [{ start: blockTime, end: durationEnd }]
+          : x.ownershipTimes.map((y) => ({
+              start: safeAdd(y.start, ownershipTimesIncrement),
+              end: safeAdd(y.end, ownershipTimesIncrement)
+            }))
+      })
+    );
+  }
 
   return balancesToReturn;
 };
+
+function rangesContainBigInt<T extends NumberType>(ranges: iUintRange<T>[], target: bigint): boolean {
+  for (let i = 0; i < ranges.length; i++) {
+    const r = ranges[i];
+    if (BigInt(r.start) <= target && target <= BigInt(r.end)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Find the balance amount for a specific token ID at a specific time within a set of balances. Returns x0 if not found.
@@ -389,11 +402,12 @@ export const applyIncrementsToBalances = <T extends NumberType>(
  */
 export const getBalanceForIdAndTime = <T extends NumberType>(id: T, time: T, balances: iBalance<T>[]) => {
   const convertFunction = getConverterFunction(id);
+  const idBig = BigInt(id);
+  const timeBig = BigInt(time);
   let amount = 0n;
-  for (const balance of BalanceArray.From(balances)) {
-    const found = balance.tokenIds.searchIfExists(id);
-    const foundTime = balance.ownershipTimes.searchIfExists(time);
-    if (found && foundTime) {
+  for (let i = 0; i < balances.length; i++) {
+    const balance = balances[i];
+    if (rangesContainBigInt(balance.tokenIds, idBig) && rangesContainBigInt(balance.ownershipTimes, timeBig)) {
       amount += BigInt(balance.amount);
     }
   }
@@ -422,11 +436,14 @@ export const getBalanceForIdNow = <T extends NumberType>(id: T, balances: iBalan
  * @category Balances
  */
 export function getBalancesForId<T extends NumberType>(tokenId: T, balances: iBalance<T>[]): BalanceArray<T> {
-  const matchingBalances: BalanceArray<T> = BalanceArray.From([]);
+  const matchingBalances = new BalanceArray<T>();
+  const idBig = BigInt(tokenId);
 
-  for (const balance of BalanceArray.From(balances)) {
-    if (balance.tokenIds.searchIfExists(tokenId)) {
-      matchingBalances.push(
+  for (let i = 0; i < balances.length; i++) {
+    const balance = balances[i];
+    if (rangesContainBigInt(balance.tokenIds, idBig)) {
+      Array.prototype.push.call(
+        matchingBalances,
         new Balance({
           ...balance,
           tokenIds: [{ start: tokenId, end: tokenId }]
@@ -435,7 +452,7 @@ export function getBalancesForId<T extends NumberType>(tokenId: T, balances: iBa
     }
   }
 
-  return matchingBalances.clone();
+  return matchingBalances;
 }
 
 /**
@@ -447,16 +464,17 @@ export function getBalancesForId<T extends NumberType>(tokenId: T, balances: iBa
  * @category Balances
  */
 export function getBalancesForTime<T extends NumberType>(time: T, balances: iBalance<T>[]): BalanceArray<T> {
-  const matchingBalances: BalanceArray<T> = BalanceArray.From([]);
+  const matchingBalances = new BalanceArray<T>();
+  const timeBig = BigInt(time);
 
-  for (const balance of BalanceArray.From(balances)) {
-    const found = balance.ownershipTimes.searchIfExists(time);
-    if (found) {
-      matchingBalances.push(balance);
+  for (let i = 0; i < balances.length; i++) {
+    const balance = balances[i];
+    if (rangesContainBigInt(balance.ownershipTimes, timeBig)) {
+      Array.prototype.push.call(matchingBalances, new Balance(balance));
     }
   }
 
-  return matchingBalances.clone();
+  return matchingBalances;
 }
 
 /**
@@ -468,12 +486,11 @@ export function getBalancesForTime<T extends NumberType>(time: T, balances: iBal
  * @category Balances
  */
 export function filterZeroBalances<T extends NumberType>(balances: iBalance<T>[]) {
-  const newBalances: BalanceArray<T> = BalanceArray.From([]);
-  const balanceArr = BalanceArray.From(balances);
-  for (let i = 0; i < balanceArr.length; i++) {
-    const balance = balanceArr[i];
-    if (BigInt(balance.amount) > 0 && balance.tokenIds.length > 0 && balance.ownershipTimes.length > 0) {
-      newBalances.push(balance);
+  const newBalances = new BalanceArray<T>();
+  for (let i = 0; i < balances.length; i++) {
+    const balance = balances[i];
+    if (balance && BigInt(balance.amount) > 0 && balance.tokenIds.length > 0 && balance.ownershipTimes.length > 0) {
+      Array.prototype.push.call(newBalances, new Balance(balance));
     }
   }
 
@@ -1092,17 +1109,31 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
   }
 
   static From<T extends NumberType>(arr: iBalance<T>[] | iBalance<T> | BalanceArray<T> | null | undefined): BalanceArray<T> {
-    if (arr === null || arr === undefined) return new BalanceArray();
-    const wrappedArr = Array.isArray(arr) ? arr : [arr];
-    const safeElements = wrappedArr.filter((x): x is iBalance<T> => x !== null && x !== undefined && typeof x === 'object');
-    return new BalanceArray(...safeElements.map((x) => new Balance(x)));
+    const out = new BalanceArray<T>();
+    if (arr === null || arr === undefined) return out;
+    if (!Array.isArray(arr)) {
+      if (typeof arr === 'object') {
+        Array.prototype.push.call(out, new Balance(arr));
+      }
+      return out;
+    }
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr[i];
+      if (item !== null && item !== undefined && typeof item === 'object') {
+        Array.prototype.push.call(out, new Balance(item));
+      }
+    }
+    return out;
   }
 
   /**
    * @hidden
    */
   push(...items: iBalance<T>[] | BalanceArray<T>): number {
-    return super.push(...items.map((i) => new Balance(i)));
+    for (let i = 0; i < items.length; i++) {
+      Array.prototype.push.call(this, new Balance(items[i]));
+    }
+    return this.length;
   }
 
   /**
@@ -1127,11 +1158,19 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): BalanceArray<U> {
-    return BalanceArray.From(this.map((x) => x.convert(convertFunction)));
+    const out = new BalanceArray<U>();
+    for (let i = 0; i < this.length; i++) {
+      Array.prototype.push.call(out, this[i].convert(convertFunction));
+    }
+    return out;
   }
 
   clone(): BalanceArray<T> {
-    return BalanceArray.From(this.map((x) => x.clone()));
+    const out = new BalanceArray<T>();
+    for (let i = 0; i < this.length; i++) {
+      Array.prototype.push.call(out, this[i].clone());
+    }
+    return out;
   }
 
   /**
@@ -1159,9 +1198,14 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
    * {@inheritDoc filterZeroBalances}
    */
   filterZeroBalances(): this {
-    const newBalances = this.filter((x) => BigInt(x.amount) !== BigInt(0) && x.tokenIds.length > 0 && x.ownershipTimes.length > 0);
-    this.length = 0;
-    this.push(...newBalances);
+    let writeIdx = 0;
+    for (let i = 0; i < this.length; i++) {
+      const x = this[i];
+      if (BigInt(x.amount) !== 0n && x.tokenIds.length > 0 && x.ownershipTimes.length > 0) {
+        this[writeIdx++] = x;
+      }
+    }
+    this.length = writeIdx;
     return this;
   }
 
@@ -1193,7 +1237,9 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
   updateBalances(newBalance: iBalance<T>): this {
     const newBalances = updateBalances(newBalance, this);
     this.length = 0;
-    this.push(...newBalances);
+    for (let i = 0; i < newBalances.length; i++) {
+      Array.prototype.push.call(this, newBalances[i]);
+    }
     return this;
   }
 
@@ -1244,9 +1290,10 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
    * {@inheritDoc sortBalancesByAmount}
    */
   sortBalancesByAmount() {
-    const newBalances = sortBalancesByAmount(this);
-    this.length = 0;
-    this.push(...newBalances);
+    this.sort((a, b) => {
+      const diff = BigInt(a.amount) - BigInt(b.amount);
+      return diff > 0n ? 1 : diff < 0n ? -1 : 0;
+    });
     return this;
   }
 
@@ -1263,7 +1310,9 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
       blockTime
     );
     this.length = 0;
-    this.push(...newBalances);
+    for (let i = 0; i < newBalances.length; i++) {
+      Array.prototype.push.call(this, newBalances[i]);
+    }
     return this;
   }
 
@@ -1272,9 +1321,13 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
    */
   getAllTokenIds() {
     const tokenIds = new UintRangeArray<T>();
-    for (const balance of this) {
-      tokenIds.push(...balance.tokenIds);
+    for (let i = 0; i < this.length; i++) {
+      const bTokenIds = this[i].tokenIds;
+      for (let j = 0; j < bTokenIds.length; j++) {
+        const r = bTokenIds[j];
+        Array.prototype.push.call(tokenIds, new UintRange<T>({ start: r.start, end: r.end }));
+      }
     }
-    return tokenIds.clone().sortAndMerge();
+    return tokenIds.sortAndMerge();
   }
 }

@@ -1,5 +1,5 @@
 import type { ConvertOptions, CustomType } from '@/common/base.js';
-import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, deepCopyPrimitives, getConverterFunction } from '@/common/base.js';
+import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, getConverterFunction } from '@/common/base.js';
 import type { NumberType } from '@/common/string-numbers.js';
 import { BigIntify } from '@/common/string-numbers.js';
 import { AddressList } from '@/core/addressLists.js';
@@ -468,9 +468,10 @@ export class BitBadgesCollection<T extends NumberType>
    */
   getMaxTokenId(): bigint {
     let maxTokenId = 0n;
-    for (const tokenIdRange of this.validTokenIds.convert(BigIntify)) {
-      if (tokenIdRange.end > maxTokenId) {
-        maxTokenId = tokenIdRange.end;
+    for (let i = 0; i < this.validTokenIds.length; i++) {
+      const end = BigInt(this.validTokenIds[i].end);
+      if (end > maxTokenId) {
+        maxTokenId = end;
       }
     }
 
@@ -490,7 +491,7 @@ export class BitBadgesCollection<T extends NumberType>
    * ```
    */
   pruneMetadataToFetch(metadataToFetch: MetadataFetchOptions) {
-    return pruneMetadataToFetch(this.convert(BigIntify), metadataToFetch);
+    return pruneMetadataToFetch(this, metadataToFetch);
   }
 
   /**
@@ -602,7 +603,10 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanDeleteCollection(time?: NumberType) {
-    return ActionPermission.check(this.convert(BigIntify).collectionPermissions.canDeleteCollection, time ? BigInt(time) : BigInt(Date.now()));
+    return ActionPermission.check(
+      this.collectionPermissions.canDeleteCollection.map((x) => x.convert(BigIntify)),
+      time ? BigInt(time) : BigInt(Date.now())
+    );
   }
 
   /**
@@ -611,7 +615,10 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanArchiveCollection(time?: NumberType) {
-    return ActionPermission.check(this.convert(BigIntify).collectionPermissions.canArchiveCollection, time ? BigInt(time) : BigInt(Date.now()));
+    return ActionPermission.check(
+      this.collectionPermissions.canArchiveCollection.map((x) => x.convert(BigIntify)),
+      time ? BigInt(time) : BigInt(Date.now())
+    );
   }
 
   /**
@@ -620,7 +627,10 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanUpdateManager(time?: NumberType) {
-    return ActionPermission.check(this.convert(BigIntify).collectionPermissions.canUpdateManager, time ? BigInt(time) : BigInt(Date.now()));
+    return ActionPermission.check(
+      this.collectionPermissions.canUpdateManager.map((x) => x.convert(BigIntify)),
+      time ? BigInt(time) : BigInt(Date.now())
+    );
   }
 
   /**
@@ -629,7 +639,10 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanUpdateStandards(time?: NumberType) {
-    return ActionPermission.check(this.convert(BigIntify).collectionPermissions.canUpdateStandards, time ? BigInt(time) : BigInt(Date.now()));
+    return ActionPermission.check(
+      this.collectionPermissions.canUpdateStandards.map((x) => x.convert(BigIntify)),
+      time ? BigInt(time) : BigInt(Date.now())
+    );
   }
   /**
    * Checks if this permission is executable for the provided values at a specific time (Date.now() by default).
@@ -637,7 +650,10 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanUpdateCustomData(time?: NumberType) {
-    return ActionPermission.check(this.convert(BigIntify).collectionPermissions.canUpdateCustomData, time ? BigInt(time) : BigInt(Date.now()));
+    return ActionPermission.check(
+      this.collectionPermissions.canUpdateCustomData.map((x) => x.convert(BigIntify)),
+      time ? BigInt(time) : BigInt(Date.now())
+    );
   }
   /**
    * Checks if this permission is executable for the provided values at a specific time (Date.now() by default).
@@ -646,7 +662,7 @@ export class BitBadgesCollection<T extends NumberType>
    */
   checkCanUpdateCollectionMetadata(time?: NumberType) {
     return ActionPermission.check(
-      this.convert(BigIntify).collectionPermissions.canUpdateCollectionMetadata,
+      this.collectionPermissions.canUpdateCollectionMetadata.map((x) => x.convert(BigIntify)),
       time ? BigInt(time) : BigInt(Date.now())
     );
   }
@@ -660,7 +676,7 @@ export class BitBadgesCollection<T extends NumberType>
       tokenIds.map((x) => {
         return { tokenIds: UintRangeArray.From([x]).convert(BigIntify) };
       }),
-      this.convert(BigIntify).collectionPermissions.canUpdateValidTokenIds,
+      this.collectionPermissions.canUpdateValidTokenIds.map((x) => x.convert(BigIntify)),
       time ? BigInt(time) : BigInt(Date.now())
     );
   }
@@ -672,7 +688,7 @@ export class BitBadgesCollection<T extends NumberType>
       tokenIds.map((x) => ({
         tokenIds: UintRangeArray.From([x]).convert(BigIntify)
       })),
-      this.convert(BigIntify).collectionPermissions.canUpdateTokenMetadata,
+      this.collectionPermissions.canUpdateTokenMetadata.map((x) => x.convert(BigIntify)),
       time ? BigInt(time) : BigInt(Date.now())
     );
   }
@@ -713,7 +729,7 @@ export class BitBadgesCollection<T extends NumberType>
           challengeTrackerIdList: new AddressList(x.challengeTrackerIdList)
         };
       }),
-      this.convert(BigIntify).collectionPermissions.canUpdateCollectionApprovals,
+      this.collectionPermissions.canUpdateCollectionApprovals.map((x) => x.convert(BigIntify)),
       time ? BigInt(time) : BigInt(Date.now())
     );
   }
@@ -724,7 +740,10 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanAddMoreAliasPaths(time?: NumberType) {
-    return ActionPermission.check(this.convert(BigIntify).collectionPermissions.canAddMoreAliasPaths, time ? BigInt(time) : BigInt(Date.now()));
+    return ActionPermission.check(
+      this.collectionPermissions.canAddMoreAliasPaths.map((x) => x.convert(BigIntify)),
+      time ? BigInt(time) : BigInt(Date.now())
+    );
   }
 
   /**
@@ -734,7 +753,7 @@ export class BitBadgesCollection<T extends NumberType>
    */
   checkCanAddMoreCosmosCoinWrapperPaths(time?: NumberType) {
     return ActionPermission.check(
-      this.convert(BigIntify).collectionPermissions.canAddMoreCosmosCoinWrapperPaths,
+      this.collectionPermissions.canAddMoreCosmosCoinWrapperPaths.map((x) => x.convert(BigIntify)),
       time ? BigInt(time) : BigInt(Date.now())
     );
   }
@@ -821,60 +840,34 @@ export class BitBadgesCollection<T extends NumberType>
     return newOwnerInfo;
   }
 
+  private static isPrunedPayloadRedundant(
+    pruned: GetMetadataForCollectionPayload & GetAdditionalCollectionDetailsPayload & { collectionId: CollectionId }
+  ) {
+    const prunedMetadata = pruned.metadataToFetch;
+    const shouldFetchMetadata = Boolean((prunedMetadata?.uris && prunedMetadata.uris.length > 0) || !prunedMetadata?.doNotFetchCollectionMetadata);
+    return !(
+      shouldFetchMetadata ||
+      (pruned.viewsToFetch && pruned.viewsToFetch.length > 0) ||
+      pruned.fetchTotalBalances ||
+      (pruned.challengeTrackersToFetch && pruned.challengeTrackersToFetch.length > 0) ||
+      (pruned.approvalTrackersToFetch && pruned.approvalTrackersToFetch.length > 0) ||
+      pruned.fetchPrivateParams ||
+      pruned.tokenFloorPricesToFetch
+    );
+  }
+
   /**
    * Returns if a new collection API request body is redundant (meaning we already have the data cached).
    */
   isRedundantRequest(options: GetMetadataForCollectionPayload & GetAdditionalCollectionDetailsPayload) {
-    options = this.prunePayload(options);
-    const cachedCollection = this.convert(BigIntify);
-
-    const prunedMetadataToFetch: MetadataFetchOptions = pruneMetadataToFetch(cachedCollection, options.metadataToFetch);
-    const shouldFetchMetadata =
-      (prunedMetadataToFetch.uris && prunedMetadataToFetch.uris.length > 0) || !prunedMetadataToFetch.doNotFetchCollectionMetadata;
-    const viewsToFetch = (options.viewsToFetch || []).filter((x) => this.viewHasMore(x.viewId));
-    const hasTotal = cachedCollection.owners.find((x) => x.bitbadgesAddress === 'Total');
-    const shouldFetchTotal = !hasTotal && options.fetchTotalBalances;
-
-    const shouldFetchMerklechallengeTrackerIds =
-      (options.challengeTrackersToFetch ?? []).find((x) => {
-        const match = cachedCollection.challengeTrackers.find(
-          (y) =>
-            y.challengeTrackerId === x.challengeTrackerId &&
-            x.approverAddress === y.approverAddress &&
-            x.collectionId === y.collectionId &&
-            x.approvalLevel === y.approvalLevel
-        );
-        return !match;
-      }) !== undefined;
-    const shouldFetchAmountTrackerIds =
-      (options.approvalTrackersToFetch ?? []).find((x) => {
-        const match = cachedCollection.approvalTrackers.find(
-          (y) =>
-            y.amountTrackerId === x.amountTrackerId &&
-            x.approverAddress === y.approverAddress &&
-            x.collectionId === y.collectionId &&
-            y.approvedAddress === x.approvedAddress &&
-            y.trackerType === x.trackerType
-        );
-        return !match;
-      }) !== undefined;
-
-    return !(
-      shouldFetchMetadata ||
-      viewsToFetch.length > 0 ||
-      shouldFetchTotal ||
-      shouldFetchMerklechallengeTrackerIds ||
-      shouldFetchAmountTrackerIds ||
-      options.fetchPrivateParams ||
-      options.tokenFloorPricesToFetch
-    );
+    return BitBadgesCollection.isPrunedPayloadRedundant(this.prunePayload(options));
   }
 
   /**
    * Prunes a new collection API request body to only request the data that is not already fetched.
    */
   prunePayload(options: GetMetadataForCollectionPayload & GetAdditionalCollectionDetailsPayload) {
-    const prunedMetadataToFetch: MetadataFetchOptions = pruneMetadataToFetch(this.convert(BigIntify), options.metadataToFetch);
+    const prunedMetadataToFetch: MetadataFetchOptions = pruneMetadataToFetch(this, options.metadataToFetch);
     const prunedViewsToFetch = (options.viewsToFetch || []).filter((x) => this.viewHasMore(x.viewId));
     const prunedChallengeTrackersToFetch = (options.challengeTrackersToFetch || []).filter((x) => {
       return !this.challengeTrackers.find(
@@ -918,8 +911,9 @@ export class BitBadgesCollection<T extends NumberType>
     forceful?: boolean
   ) {
     if (!forceful) {
-      if (this.isRedundantRequest(options)) return;
-      options = this.prunePayload(options);
+      const pruned = this.prunePayload(options);
+      if (BitBadgesCollection.isPrunedPayloadRedundant(pruned)) return;
+      options = pruned;
     }
 
     const collection = await BitBadgesCollection.GetCollections(api, {
@@ -1037,53 +1031,41 @@ export class BitBadgesCollection<T extends NumberType>
    * Gets the documents for a specific view.
    */
   getActivityView(viewId: string) {
-    return (this.views[viewId]?.ids.map((x) => {
-      return this.activity.find((y) => y._docId === x);
-    }) ?? []) as TransferActivityDoc<T>[];
+    return resolveViewDocs(this.views[viewId]?.ids, this.activity) as TransferActivityDoc<T>[];
   }
 
   /**
    * Gets the documents for a specific view.
    */
   getOwnersView(viewId: string) {
-    return (this.views[viewId]?.ids.map((x) => {
-      return this.owners.find((y) => y._docId === x);
-    }) ?? []) as BalanceDocWithDetails<T>[];
+    return resolveViewDocs(this.views[viewId]?.ids, this.owners) as BalanceDocWithDetails<T>[];
   }
 
   /**
    * Gets the documents for a specific view.
    */
   getChallengeTrackersView(viewId: string) {
-    return (this.views[viewId]?.ids.map((x) => {
-      return this.challengeTrackers.find((y) => y._docId === x);
-    }) ?? []) as MerkleChallengeTrackerDoc<T>[];
+    return resolveViewDocs(this.views[viewId]?.ids, this.challengeTrackers) as MerkleChallengeTrackerDoc<T>[];
   }
 
   /**
    * Gets the documents for a specific view.
    */
   getListingsView(viewId: string) {
-    return (this.views[viewId]?.ids.map((x) => {
-      return this.listings.find((y) => y._docId === x);
-    }) ?? []) as UtilityPageDoc<T>[];
+    return resolveViewDocs(this.views[viewId]?.ids, this.listings) as UtilityPageDoc<T>[];
   }
 
   /**
    * Gets the documents for a specific view. */
   getApprovalTrackersView(viewId: string) {
-    return (this.views[viewId]?.ids.map((x) => {
-      return this.approvalTrackers.find((y) => y._docId === x);
-    }) ?? []) as ApprovalTrackerDoc<T>[];
+    return resolveViewDocs(this.views[viewId]?.ids, this.approvalTrackers) as ApprovalTrackerDoc<T>[];
   }
 
   /**
    * Gets the documents for a specific view.
    */
   getTokenFloorPricesView(viewId: string) {
-    return (this.views[viewId]?.ids.map((x) => {
-      return this.tokenFloorPrices?.find((y) => y._docId === x);
-    }) ?? []) as TokenFloorPriceDoc<T>[];
+    return resolveViewDocs(this.views[viewId]?.ids, this.tokenFloorPrices) as TokenFloorPriceDoc<T>[];
   }
 
   /**
@@ -1103,7 +1085,10 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link getUnhandledCollectionApprovals}.
    */
   getUnhandledCollectionApprovals() {
-    return getUnhandledCollectionApprovals(this.convert(BigIntify).collectionApprovals, true);
+    return getUnhandledCollectionApprovals(
+      this.collectionApprovals.map((x) => x.convert(BigIntify)),
+      true
+    );
   }
 
   /**
@@ -1112,7 +1097,7 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link getNonMintApprovals}.
    */
   getNonMintCollectionApprovals() {
-    return getNonMintApprovals(this.convert(BigIntify).collectionApprovals);
+    return getNonMintApprovals(this.collectionApprovals.map((x) => x.convert(BigIntify)));
   }
 
   /**
@@ -1121,7 +1106,7 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link getMintApprovals}.
    */
   getMintCollectionApprovals() {
-    return getMintApprovals(this.convert(BigIntify).collectionApprovals);
+    return getMintApprovals(this.collectionApprovals.map((x) => x.convert(BigIntify)));
   }
 
   /**
@@ -1301,6 +1286,20 @@ export function convertCollectionMap<T extends NumberType, U extends NumberType>
   );
 }
 
+function resolveViewDocs<D extends { _docId: string }>(ids: string[] | undefined, docs: D[] | undefined): (D | undefined)[] {
+  if (!ids || ids.length === 0) return [];
+  if (!docs || docs.length === 0) return ids.map(() => undefined);
+  if (ids.length <= 4 && docs.length <= 16) {
+    return ids.map((id) => docs.find((d) => d._docId === id));
+  }
+  const byId = new Map<string, D>();
+  for (let i = 0; i < docs.length; i++) {
+    const doc = docs[i];
+    if (!byId.has(doc._docId)) byId.set(doc._docId, doc);
+  }
+  return ids.map((id) => byId.get(id));
+}
+
 /**
  * Prunes the metadata to fetch based on the cached collection and the metadata fetch request
  */
@@ -1313,98 +1312,100 @@ const pruneMetadataToFetch = <T extends NumberType>(cachedCollection: BitBadgesC
     tokenIds: []
   };
 
-  const allTokenIdsInMetadata = UintRangeArray.From(
-    cachedCollection
-      .getTokenMetadata()
-      .map((x) => x.tokenIds)
-      .flat()
-  ).convert(BigIntify);
-  allTokenIdsInMetadata.sortAndMerge();
-  const allTokenIdsNotInMetadata = allTokenIdsInMetadata.toInverted({ start: 1n, end: GO_MAX_UINT_64 });
+  if (!metadataFetchReq) {
+    return {
+      ...metadataToFetch,
+      uris: metadataToFetch.uris ?? []
+    } as { doNotFetchCollectionMetadata: boolean; uris: string[] };
+  }
 
-  if (metadataFetchReq) {
-    const tokenMetadata = cachedCollection.getTokenMetadata();
+  const tokenMetadata = cachedCollection.getTokenMetadata();
 
-    //See if we already have the metadata corresponding to the uris
-    if (metadataFetchReq.uris) {
-      for (const uri of metadataFetchReq.uris) {
-        if (!uri) continue;
-
-        const currentTokenMetadata = cachedCollection.getTokenMetadata();
-        let hasMetadata = false;
-        for (const metadataDetails of currentTokenMetadata) {
-          if (metadataDetails.fetchedUri === uri && metadataDetails.metadata !== undefined) {
-            hasMetadata = true;
-            break;
-          }
-        }
-
-        if (!hasMetadata) {
-          metadataToFetch.uris.push(uri);
-        }
+  //See if we already have the metadata corresponding to the uris
+  if (metadataFetchReq.uris && metadataFetchReq.uris.length > 0) {
+    const fetchedUris = new Set<string>();
+    for (let i = 0; i < tokenMetadata.length; i++) {
+      const details = tokenMetadata[i];
+      if (details.fetchedUri && details.metadata !== undefined) {
+        fetchedUris.add(details.fetchedUri);
       }
     }
+    for (const uri of metadataFetchReq.uris) {
+      if (uri && !fetchedUris.has(uri)) {
+        metadataToFetch.uris.push(uri);
+      }
+    }
+  }
 
-    //Check if we have all metadata corresponding to the tokenIds
-    if (metadataFetchReq.tokenIds) {
-      for (const tokenId of metadataFetchReq.tokenIds) {
-        const tokenIdCastedAsUintRange = new UintRange(tokenId as iUintRange<NumberType>);
-        const tokenIdCastedAsNumber = tokenId as NumberType;
+  //Check if we have all metadata corresponding to the tokenIds
+  if (metadataFetchReq.tokenIds && metadataFetchReq.tokenIds.length > 0) {
+    const allTokenIdsInMetadata = new UintRangeArray<bigint>();
+    for (let i = 0; i < tokenMetadata.length; i++) {
+      const tIds = tokenMetadata[i].tokenIds;
+      for (let j = 0; j < tIds.length; j++) {
+        Array.prototype.push.call(allTokenIdsInMetadata, new UintRange<bigint>({ start: BigInt(tIds[j].start), end: BigInt(tIds[j].end) }));
+      }
+    }
+    allTokenIdsInMetadata.sortAndMerge();
+    const allTokenIdsNotInMetadata = allTokenIdsInMetadata.toInverted({ start: 1n, end: GO_MAX_UINT_64 });
 
-        let tokenIdsLeft: UintRangeArray<bigint>;
-        if (typeof tokenIdCastedAsNumber === 'object' && tokenIdCastedAsUintRange.start && tokenIdCastedAsUintRange.end) {
-          tokenIdsLeft = UintRangeArray.From([tokenIdCastedAsUintRange.convert(BigIntify)]);
-        } else {
-          tokenIdsLeft = UintRangeArray.From([{ start: BigInt(tokenIdCastedAsNumber), end: BigInt(tokenIdCastedAsNumber) }]);
-        }
+    for (const tokenId of metadataFetchReq.tokenIds) {
+      const tokenIdCastedAsUintRange = new UintRange(tokenId as iUintRange<NumberType>);
+      const tokenIdCastedAsNumber = tokenId as NumberType;
 
-        tokenIdsLeft.remove(allTokenIdsNotInMetadata);
-        tokenIdsLeft.sortAndMerge();
+      let tokenIdsLeft: UintRangeArray<bigint>;
+      if (typeof tokenIdCastedAsNumber === 'object' && tokenIdCastedAsUintRange.start && tokenIdCastedAsUintRange.end) {
+        tokenIdsLeft = UintRangeArray.From([tokenIdCastedAsUintRange.convert(BigIntify)]);
+      } else {
+        tokenIdsLeft = UintRangeArray.From([{ start: BigInt(tokenIdCastedAsNumber), end: BigInt(tokenIdCastedAsNumber) }]);
+      }
 
-        let infiniteLoopPreventer = 0;
-        //Intutition: check singular, starting token ID. If it is same as others, handle all together. Else, just handle that and continue
-        while (tokenIdsLeft.length > 0) {
-          const currBadgeUintRange = tokenIdsLeft[0];
-          if (infiniteLoopPreventer++ > 1000) throw new Error('Infinite loop detected'); //Should never happen
+      tokenIdsLeft.remove(allTokenIdsNotInMetadata);
+      tokenIdsLeft.sortAndMerge();
 
-          //At any point, we should only have one tokenId to check because we remove the others
-          //And, we should always have it because it will be there even if unpopulated
-          const allMatchingBadgeUintRanges = UintRangeArray.From({ start: currBadgeUintRange.start, end: currBadgeUintRange.start });
-          let handled = false;
-          for (const metadataDetails of tokenMetadata) {
-            if (UintRangeArray.From(metadataDetails.tokenIds).searchIfExists(BigInt(currBadgeUintRange.start))) {
-              handled = true;
+      let infiniteLoopPreventer = 0;
+      //Intutition: check singular, starting token ID. If it is same as others, handle all together. Else, just handle that and continue
+      while (tokenIdsLeft.length > 0) {
+        const currBadgeUintRange = tokenIdsLeft[0];
+        if (infiniteLoopPreventer++ > 1000) throw new Error('Infinite loop detected'); //Should never happen
 
-              if (metadataDetails.metadata == undefined) {
-                //We do not have metadata for this tokenId yet
-                //If it has a placeholder, the URI only applies to this tokenId. Else, we can apply it to all tokenIds that map to this metadataId
-                if (metadataDetails.uri.includes('{id}')) {
-                  metadataToFetch.uris.push(metadataDetails.uri.replace('{id}', currBadgeUintRange.start.toString()));
-                  tokenIdsLeft.remove(allMatchingBadgeUintRanges);
-                } else {
-                  metadataToFetch.uris.push(metadataDetails.uri);
-                  allMatchingBadgeUintRanges.push(...UintRangeArray.From(metadataDetails.tokenIds).convert(BigIntify));
-                  allMatchingBadgeUintRanges.sortAndMerge();
-                  tokenIdsLeft.remove(allMatchingBadgeUintRanges);
-                }
+        //At any point, we should only have one tokenId to check because we remove the others
+        //And, we should always have it because it will be there even if unpopulated
+        const allMatchingBadgeUintRanges = UintRangeArray.From({ start: currBadgeUintRange.start, end: currBadgeUintRange.start });
+        let handled = false;
+        for (const metadataDetails of tokenMetadata) {
+          if (metadataDetails.tokenIds.searchIfExists(currBadgeUintRange.start)) {
+            handled = true;
+
+            if (metadataDetails.metadata == undefined) {
+              //We do not have metadata for this tokenId yet
+              //If it has a placeholder, the URI only applies to this tokenId. Else, we can apply it to all tokenIds that map to this metadataId
+              if (metadataDetails.uri.includes('{id}')) {
+                metadataToFetch.uris.push(metadataDetails.uri.replace('{id}', currBadgeUintRange.start.toString()));
+                tokenIdsLeft.remove(allMatchingBadgeUintRanges);
               } else {
-                //We have metadata already and the fetchedUri applys to all these tokenIds so we can remove them all at once
-                allMatchingBadgeUintRanges.push(...UintRangeArray.From(metadataDetails.tokenIds).convert(BigIntify));
+                metadataToFetch.uris.push(metadataDetails.uri);
+                allMatchingBadgeUintRanges.push(...metadataDetails.tokenIds.convert(BigIntify));
                 allMatchingBadgeUintRanges.sortAndMerge();
                 tokenIdsLeft.remove(allMatchingBadgeUintRanges);
               }
-
-              //else we don't have a metadataId for this token which means its manually updated and thus doesn't need to be fetched
-              break; //First match only
+            } else {
+              //We have metadata already and the fetchedUri applys to all these tokenIds so we can remove them all at once
+              allMatchingBadgeUintRanges.push(...metadataDetails.tokenIds.convert(BigIntify));
+              allMatchingBadgeUintRanges.sortAndMerge();
+              tokenIdsLeft.remove(allMatchingBadgeUintRanges);
             }
-          }
 
-          if (!handled) {
-            throw new Error('Token ID not found in metadata'); //Shouldn't reach here since we handled above
+            //else we don't have a metadataId for this token which means its manually updated and thus doesn't need to be fetched
+            break; //First match only
           }
-
-          tokenIdsLeft.sortAndMerge();
         }
+
+        if (!handled) {
+          throw new Error('Token ID not found in metadata'); //Shouldn't reach here since we handled above
+        }
+
+        tokenIdsLeft.sortAndMerge();
       }
     }
   }
@@ -1540,10 +1541,8 @@ export class GetCollectionsSuccessResponse<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): GetCollectionsSuccessResponse<U> {
-    return new GetCollectionsSuccessResponse(
-      deepCopyPrimitives({
-        collections: this.collections.map((collection) => (collection ? collection.convert(convertFunction) : undefined))
-      })
-    );
+    const res = Object.create(GetCollectionsSuccessResponse.prototype) as GetCollectionsSuccessResponse<U>;
+    res.collections = this.collections.map((collection) => (collection ? collection.convert(convertFunction, options) : undefined));
+    return res;
   }
 }
