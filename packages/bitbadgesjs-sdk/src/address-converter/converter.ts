@@ -1,100 +1,99 @@
 import { SupportedChain } from '@/common/types.js';
 import { bech32 } from 'bech32';
-import { isValidChecksumAddress, stripHexPrefix, toChecksumAddress } from 'crypto-addr-codec';
-import { getBytes, ripemd160, sha256 } from 'ethers';
-import { isAddress } from 'web3-validator';
+import { getAddress, getBytes, ripemd160, sha256 } from 'ethers';
 
-const VALID_ACCOUNT_PAYLOAD_LENGTHS = new Set([20, 32]);
+const HEX_40_REGEX = /^[0-9a-fA-F]{40}$/;
 
-function makeBech32Decoder(currentPrefix: string, allowedByteLengths: ReadonlySet<number> = VALID_ACCOUNT_PAYLOAD_LENGTHS) {
-  return (data: string) => {
-    if (typeof data !== 'string' || data !== data.toLowerCase()) {
-      throw Error('Unrecognised address format');
-    }
-    const { prefix, words } = bech32.decode(data);
-    if (prefix !== currentPrefix) {
-      throw Error('Unrecognised address format');
-    }
-    const bytes = Buffer.from(bech32.fromWords(words));
-    if (!allowedByteLengths.has(bytes.length)) {
-      throw Error('Invalid address length');
-    }
-    if (bech32.encode(currentPrefix, bech32.toWords(bytes)) !== data) {
-      throw Error('Non-canonical bech32 address');
-    }
-    return bytes;
-  };
+function hexTo20Bytes(hexBody: string): Uint8Array {
+  const bytes = new Uint8Array(20);
+  for (let i = 0; i < 20; i++) {
+    bytes[i] = parseInt(hexBody.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
 }
 
-function makeBech32Encoder(prefix: string) {
-  return (data: Buffer) => {
-    const words = bech32.toWords(data);
-    const encodedAddress = bech32.encode(prefix, words);
-    return encodedAddress;
-  };
+function bytes20ToLowerHex(bytes: ArrayLike<number>): string {
+  let out = '0x';
+  for (let i = 0; i < 20; i++) {
+    const b = bytes[i];
+    out += (b < 16 ? '0' : '') + b.toString(16);
+  }
+  return out;
 }
 
-const bech32Chain = (name: string, prefix: string) => ({
-  decoder: makeBech32Decoder(prefix),
-  encoder: makeBech32Encoder(prefix),
-  name
-});
+/**
+ * Validates an EVM hex address (optional 0x/0X prefix, 40 hex chars, EIP-55 checksum enforced when mixed-case)
+ * without throw-driven control flow. Returns the 40-char hex body if valid, or null otherwise.
+ */
+function parseValidHexAddress(address: string): string | null {
+  if (typeof address !== 'string') return null;
+  let body: string;
+  if (address.length === 42) {
+    const c0 = address.charCodeAt(0);
+    const c1 = address.charCodeAt(1);
+    if (c0 !== 48 || (c1 !== 120 && c1 !== 88)) return null; // '0x' or '0X'
+    body = address.slice(2);
+  } else if (address.length === 40) {
+    body = address;
+  } else {
+    return null;
+  }
 
-const BITBADGES = bech32Chain('BITBADGES', 'bb');
+  if (!HEX_40_REGEX.test(body)) return null;
 
+  const lower = body.toLowerCase();
+  if (body === lower || body === body.toUpperCase()) {
+    return body;
+  }
+
+  // Mixed case: enforce EIP-55 checksum via ethers.getAddress (never throws on valid lowercase hex)
+  return getAddress('0x' + lower).slice(2) === body ? body : null;
+}
+
+/**
+ * Validates a canonical lowercase BitBadges account bech32 address (20-byte EOA or 32-byte module/escrow).
+ * 20 bytes -> 32 5-bit words (length 41); 32 bytes -> 52 5-bit words with 4 zero trailing bits (length 61).
+ */
+function isValidBitBadgesAccountAddress(address: string): boolean {
+  const len = address.length;
+  if (len !== 41 && len !== 61) return false;
+  if (!address.startsWith('bb1') || address !== address.toLowerCase()) return false;
+  const decoded = bech32.decodeUnsafe(address);
+  if (!decoded || decoded.prefix !== 'bb') return false;
+  const words = decoded.words;
+  return words.length === 32 || (words.length === 52 && (words[51] & 0x0f) === 0);
+}
+
+/**
+ * Validates a canonical lowercase 20-byte BitBadges validator operator bech32 address (`bbvaloper1...`).
+ * 20 bytes -> 32 5-bit words -> 9 ('bbvaloper') + 1 ('1') + 32 + 6 = 48 chars.
+ */
 function isValidValidatorOperatorAddress(address: string): boolean {
-  if (!address.startsWith('bbvaloper1') || address !== address.toLowerCase()) {
+  if (address.length !== 48 || !address.startsWith('bbvaloper1') || address !== address.toLowerCase()) {
     return false;
   }
-  try {
-    const { prefix, words } = bech32.decode(address);
-    if (prefix !== 'bbvaloper') {
-      return false;
-    }
-    const bytes = Buffer.from(bech32.fromWords(words));
-    if (bytes.length !== 20) {
-      return false;
-    }
-    return bech32.encode('bbvaloper', bech32.toWords(bytes)) === address;
-  } catch {
-    return false;
+  const decoded = bech32.decodeUnsafe(address);
+  return !!decoded && decoded.prefix === 'bbvaloper' && decoded.words.length === 32;
+}
+
+/**
+ * Decodes a canonical lowercase 20-byte `bb1...` address and returns its EIP-55 checksummed `0x...` address,
+ * or empty string if invalid or non-20-byte (e.g. 32-byte module/escrow address).
+ */
+function bitbadgesToEthSafe(bitbadgesAddress: string): string {
+  if (bitbadgesAddress.length !== 41 || !bitbadgesAddress.startsWith('bb1') || bitbadgesAddress !== bitbadgesAddress.toLowerCase()) {
+    return '';
   }
-}
-
-function makeChecksummedHexDecoder(chainId?: number) {
-  return (data: string) => {
-    const stripped = stripHexPrefix(data);
-    if (!isValidChecksumAddress(data, chainId || null) && stripped !== stripped.toLowerCase() && stripped !== stripped.toUpperCase()) {
-      throw Error('Invalid address checksum');
-    }
-    return Buffer.from(stripHexPrefix(data), 'hex');
-  };
-}
-
-function makeChecksummedHexEncoder(chainId?: number) {
-  return (data: Buffer) => toChecksumAddress(data.toString('hex'), chainId || null);
-}
-
-const hexChecksumChain = (name: string, chainId?: number) => ({
-  decoder: makeChecksummedHexDecoder(chainId),
-  encoder: makeChecksummedHexEncoder(chainId),
-  name
-});
-
-const ETH = hexChecksumChain('ETH');
-
-const ethToBitBadges = (ethAddress: string) => {
-  const data = ETH.decoder(ethAddress);
-  return BITBADGES.encoder(data);
-};
-
-const bitbadgesToEth = (bitbadgesAddress: string) => {
-  const data = BITBADGES.decoder(bitbadgesAddress);
-  if (data.length !== 20) {
-    throw Error('Ethereum addresses must be 20 bytes');
+  const decoded = bech32.decodeUnsafe(bitbadgesAddress);
+  if (!decoded || decoded.prefix !== 'bb' || decoded.words.length !== 32) {
+    return '';
   }
-  return ETH.encoder(data);
-};
+  const bytes = bech32.fromWords(decoded.words);
+  if (bytes.length !== 20) {
+    return '';
+  }
+  return getAddress(bytes20ToLowerHex(bytes));
+}
 
 /**
  * Derives a bech32 address from a compressed secp256k1 public key using standard Cosmos
@@ -143,25 +142,21 @@ export function convertToBitBadgesAddress(address: string) {
     return '';
   }
 
-  if (address.startsWith('bbvaloper')) {
-    return isValidValidatorOperatorAddress(address) ? address : '';
-  }
-
-  if (address.startsWith('bb1')) {
-    try {
-      BITBADGES.decoder(address);
-      return address;
-    } catch {
-      return '';
+  // Fast prefix dispatch (zero throw-driven control flow)
+  const c0 = address.charCodeAt(0);
+  if (c0 === 98) {
+    // 'b': bb1... or bbvaloper1...
+    if (address.startsWith('bb1')) {
+      return isValidBitBadgesAccountAddress(address) ? address : '';
+    }
+    if (address.startsWith('bbvaloper')) {
+      return isValidValidatorOperatorAddress(address) ? address : '';
     }
   }
 
-  if (isAddress(address, true)) {
-    try {
-      return ethToBitBadges(address);
-    } catch {
-      return '';
-    }
+  const hexBody = parseValidHexAddress(address);
+  if (hexBody !== null) {
+    return bech32.encode('bb', bech32.toWords(hexTo20Bytes(hexBody)));
   }
 
   return '';
@@ -225,11 +220,20 @@ export function mustConvertToEthAddress(address: string) {
  * @category Address Utils
  */
 export function convertToEthAddress(address: string) {
-  try {
-    return bitbadgesToEth(convertToBitBadgesAddress(address));
-  } catch {
+  if (typeof address !== 'string' || !address) {
     return '';
   }
+
+  if (address.startsWith('bb1')) {
+    return bitbadgesToEthSafe(address);
+  }
+
+  const hexBody = parseValidHexAddress(address);
+  if (hexBody !== null) {
+    return getAddress('0x' + hexBody.toLowerCase());
+  }
+
+  return '';
 }
 
 /**
@@ -283,15 +287,10 @@ export function isAddressValid(address: string, chain?: SupportedChain) {
   switch (chain) {
     case SupportedChain.ETH:
     case SupportedChain.UNKNOWN:
-      isValidAddress = isAddress(address);
+      isValidAddress = parseValidHexAddress(address) !== null;
       break;
     case SupportedChain.COSMOS:
-      try {
-        BITBADGES.decoder(address);
-        isValidAddress = true;
-      } catch {
-        isValidAddress = false;
-      }
+      isValidAddress = isValidBitBadgesAccountAddress(address);
       break;
     default:
       break;

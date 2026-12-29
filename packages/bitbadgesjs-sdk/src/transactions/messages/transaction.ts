@@ -6,8 +6,7 @@ import { AuthInfo, Fee, ModeInfo, ModeInfo_Single, SignDoc, SignerInfo, TxBody }
 import { convertProtoMessageToObject, ProtoTypeRegistry } from '@/transactions/amino/objectConverter.js';
 import { AminoTypes } from '@/transactions/amino/registry.js';
 import type { Any, FieldInfo, MessageType } from '@bufbuild/protobuf';
-import { getBytes, sha256 as sha256Hex } from 'ethers';
-import { Keccak } from 'sha3';
+import { getBytes, keccak256 as keccak256Hex, sha256 as sha256Hex } from 'ethers';
 import { toUint64, type SignHashAlgorithm, type SignerPubKeyType, type Uint64Like } from './common.js';
 import { makeSignDoc, serializeSignDoc, StdFee } from './signDoc.js';
 import type { MessageGenerated } from './utils.js';
@@ -18,12 +17,9 @@ export const SIGN_DIRECT = SignMode.DIRECT;
 export const LEGACY_AMINO = SignMode.LEGACY_AMINO_JSON;
 
 // Returns a base-64-encoded keccak256 hash of the
-// given content bytes.
+// given content bytes. Uses ethers (already a browser-safe dependency).
 export function keccak256ToBase64(content: Uint8Array) {
-  const hash = new Keccak(256);
-  hash.update(Buffer.from(content));
-  const bytes = hash.digest('binary');
-  return Buffer.from(bytes).toString('base64');
+  return Buffer.from(getBytes(keccak256Hex(content))).toString('base64');
 }
 
 /** Type URL written into AuthInfo for a cosmos secp256k1 signer. Verifies sha256(signDoc). */

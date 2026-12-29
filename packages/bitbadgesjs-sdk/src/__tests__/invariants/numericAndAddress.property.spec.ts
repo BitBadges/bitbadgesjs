@@ -5,7 +5,7 @@
 
 import * as fc from 'fast-check';
 import { bech32 } from 'bech32';
-import { toChecksumAddress } from 'crypto-addr-codec';
+import { getAddress } from 'ethers';
 import { BigIntify, NumberifyIfPossible, Stringify } from '@/common/string-numbers.js';
 import {
   GO_MAX_UINT_64,
@@ -167,7 +167,7 @@ describe('Address converter (0x <-> bb1) property-based invariants', () => {
     await fc.assert(
       fc.property(arb20Bytes, (rawBytes) => {
         const buf = Buffer.from(rawBytes);
-        const ethChecksum = toChecksumAddress(buf.toString('hex'), null);
+        const ethChecksum = getAddress('0x' + buf.toString('hex'));
         const ethLower = ethChecksum.toLowerCase();
         const ethUpper = '0x' + ethChecksum.slice(2).toUpperCase();
         const bbExpected = bech32.encode('bb', bech32.toWords(buf));
@@ -205,7 +205,7 @@ describe('Address converter (0x <-> bb1) property-based invariants', () => {
   it('rejects EIP-55 mixed-case corrupted checksums on 0x addresses', async () => {
     await fc.assert(
       fc.property(arb20Bytes, (rawBytes) => {
-        const ethChecksum = toChecksumAddress(Buffer.from(rawBytes).toString('hex'), null);
+        const ethChecksum = getAddress('0x' + Buffer.from(rawBytes).toString('hex'));
         const body = ethChecksum.slice(2);
         // Find all hex letter positions (a-f / A-F)
         const letterIdx: number[] = [];
