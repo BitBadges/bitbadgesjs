@@ -63,6 +63,32 @@ export interface Overlap {
   secondDetails: UniversalPermissionDetails;
 }
 
+const toBigIntFast = (v: bigint | number | string): bigint => (typeof v === 'bigint' ? v : BigInt(v));
+
+/**
+ * Zero-allocation 8D overlap predicate between two UniversalPermissionDetails.
+ * Checks the 4 cheap UintRange dimensions before any AddressList checks.
+ */
+export function universalPermissionDetailsOverlap(a: UniversalPermissionDetails, b: UniversalPermissionDetails): boolean {
+  if (toBigIntFast(b.timelineTime.end) < toBigIntFast(a.timelineTime.start) || toBigIntFast(b.timelineTime.start) > toBigIntFast(a.timelineTime.end)) {
+    return false;
+  }
+  if (toBigIntFast(b.tokenId.end) < toBigIntFast(a.tokenId.start) || toBigIntFast(b.tokenId.start) > toBigIntFast(a.tokenId.end)) {
+    return false;
+  }
+  if (toBigIntFast(b.transferTime.end) < toBigIntFast(a.transferTime.start) || toBigIntFast(b.transferTime.start) > toBigIntFast(a.transferTime.end)) {
+    return false;
+  }
+  if (toBigIntFast(b.ownershipTime.end) < toBigIntFast(a.ownershipTime.start) || toBigIntFast(b.ownershipTime.start) > toBigIntFast(a.ownershipTime.end)) {
+    return false;
+  }
+  if (!AddressList.hasOverlap(a.toList, b.toList)) return false;
+  if (!AddressList.hasOverlap(a.fromList, b.fromList)) return false;
+  if (!AddressList.hasOverlap(a.initiatedByList, b.initiatedByList)) return false;
+  if (!AddressList.hasOverlap(a.approvalIdList, b.approvalIdList)) return false;
+  return true;
+}
+
 export function getOverlapsAndNonOverlaps(
   firstDetails: UniversalPermissionDetails[],
   secondDetails: UniversalPermissionDetails[]
@@ -73,12 +99,15 @@ export function getOverlapsAndNonOverlaps(
 
   const allOverlaps: Overlap[] = [];
 
-  for (const oldPermission of firstDetails) {
-    for (const newPermission of secondDetails) {
+  for (let i = 0; i < firstDetails.length; i++) {
+    const oldPermission = firstDetails[i];
+    for (let j = 0; j < secondDetails.length; j++) {
+      const newPermission = secondDetails[j];
+      if (!universalPermissionDetailsOverlap(oldPermission, newPermission)) continue;
       const [, overlaps] = universalRemoveOverlaps(newPermission, oldPermission);
-      for (const overlap of overlaps) {
+      for (let k = 0; k < overlaps.length; k++) {
         allOverlaps.push({
-          overlap,
+          overlap: overlaps[k],
           firstDetails: oldPermission,
           secondDetails: newPermission
         });
@@ -86,63 +115,127 @@ export function getOverlapsAndNonOverlaps(
     }
   }
 
-  for (const overlap of allOverlaps) {
-    [inOldButNotNew] = universalRemoveOverlapFromValues(overlap.overlap, inOldButNotNew);
-    [inNewButNotOld] = universalRemoveOverlapFromValues(overlap.overlap, inNewButNotOld);
+  for (let i = 0; i < allOverlaps.length; i++) {
+    const ov = allOverlaps[i].overlap;
+    inOldButNotNew = universalRemoveOverlapFromValuesRemainingOnly(ov, inOldButNotNew);
+    inNewButNotOld = universalRemoveOverlapFromValuesRemainingOnly(ov, inNewButNotOld);
   }
 
   return [allOverlaps, inOldButNotNew, inNewButNotOld];
+}
+
+export function universalRemoveOverlapFromValuesRemainingOnly(
+  handled: UniversalPermissionDetails,
+  valuesToCheck: UniversalPermissionDetails[]
+): UniversalPermissionDetails[] {
+  const newValuesToCheck: UniversalPermissionDetails[] = [];
+  for (let i = 0; i < valuesToCheck.length; i++) {
+    const valueToCheck = valuesToCheck[i];
+    if (!universalPermissionDetailsOverlap(valueToCheck, handled)) {
+      newValuesToCheck.push(valueToCheck);
+      continue;
+    }
+    const [remaining] = universalRemoveOverlapsCore(handled, valueToCheck, false);
+    for (let j = 0; j < remaining.length; j++) {
+      newValuesToCheck.push(remaining[j]);
+    }
+  }
+  return newValuesToCheck;
 }
 
 export function universalRemoveOverlapFromValues(
   handled: UniversalPermissionDetails,
   valuesToCheck: UniversalPermissionDetails[]
 ): [UniversalPermissionDetails[], UniversalPermissionDetails[]] {
-  const newValuesToCheck = [];
-  const removed = [];
-  for (const valueToCheck of valuesToCheck) {
-    const [remaining, overlaps] = universalRemoveOverlaps(handled, valueToCheck);
-    newValuesToCheck.push(...remaining);
-    removed.push(...overlaps);
+  const newValuesToCheck: UniversalPermissionDetails[] = [];
+  const removed: UniversalPermissionDetails[] = [];
+  for (let i = 0; i < valuesToCheck.length; i++) {
+    const valueToCheck = valuesToCheck[i];
+    if (!universalPermissionDetailsOverlap(valueToCheck, handled)) {
+      newValuesToCheck.push(valueToCheck);
+      continue;
+    }
+    const [remaining, overlaps] = universalRemoveOverlapsCore(handled, valueToCheck, true);
+    for (let j = 0; j < remaining.length; j++) {
+      newValuesToCheck.push(remaining[j]);
+    }
+    for (let j = 0; j < overlaps.length; j++) {
+      removed.push(overlaps[j]);
+    }
   }
 
   return [newValuesToCheck, removed];
 }
 
-export function universalRemoveOverlaps(
+function universalRemoveOverlapsCore(
   handled: UniversalPermissionDetails,
-  valueToCheck: UniversalPermissionDetails
+  valueToCheck: UniversalPermissionDetails,
+  needRemoved: boolean
 ): [UniversalPermissionDetails[], UniversalPermissionDetails[]] {
-  // Short-circuit on the first non-overlapping dimension (cheap UintRange checks first)
-  // so disjoint pairs avoid allocating AddressList/UintRange overlap results.
-  const [timelineTimesAfterRemoval, removedTimelineTimes] = valueToCheck.timelineTime.getOverlapDetails(handled.timelineTime);
-  if (removedTimelineTimes.length === 0) return [[valueToCheck], []];
+  // Zero-allocation short-circuit across all 4 UintRange dims first, then all 4 AddressList dims.
+  const vTimS = toBigIntFast(valueToCheck.timelineTime.start);
+  const vTimE = toBigIntFast(valueToCheck.timelineTime.end);
+  const hTimS = toBigIntFast(handled.timelineTime.start);
+  const hTimE = toBigIntFast(handled.timelineTime.end);
+  if (hTimE < vTimS || hTimS > vTimE) return [[valueToCheck], []];
 
-  const [tokensAfterRemoval, removedTokens] = valueToCheck.tokenId.getOverlapDetails(handled.tokenId);
-  if (removedTokens.length === 0) return [[valueToCheck], []];
+  const vTokS = toBigIntFast(valueToCheck.tokenId.start);
+  const vTokE = toBigIntFast(valueToCheck.tokenId.end);
+  const hTokS = toBigIntFast(handled.tokenId.start);
+  const hTokE = toBigIntFast(handled.tokenId.end);
+  if (hTokE < vTokS || hTokS > vTokE) return [[valueToCheck], []];
 
-  const [transferTimesAfterRemoval, removedTransferTimes] = valueToCheck.transferTime.getOverlapDetails(handled.transferTime);
-  if (removedTransferTimes.length === 0) return [[valueToCheck], []];
+  const vTrfS = toBigIntFast(valueToCheck.transferTime.start);
+  const vTrfE = toBigIntFast(valueToCheck.transferTime.end);
+  const hTrfS = toBigIntFast(handled.transferTime.start);
+  const hTrfE = toBigIntFast(handled.transferTime.end);
+  if (hTrfE < vTrfS || hTrfS > vTrfE) return [[valueToCheck], []];
 
-  const [ownershipTimesAfterRemoval, removedOwnershipTimes] = valueToCheck.ownershipTime.getOverlapDetails(handled.ownershipTime);
-  if (removedOwnershipTimes.length === 0) return [[valueToCheck], []];
+  const vOwnS = toBigIntFast(valueToCheck.ownershipTime.start);
+  const vOwnE = toBigIntFast(valueToCheck.ownershipTime.end);
+  const hOwnS = toBigIntFast(handled.ownershipTime.start);
+  const hOwnE = toBigIntFast(handled.ownershipTime.end);
+  if (hOwnE < vOwnS || hOwnS > vOwnE) return [[valueToCheck], []];
 
-  const [toListAfterRemoval, removedToList] = valueToCheck.toList.getOverlapDetails(handled.toList);
+  if (!AddressList.hasOverlap(valueToCheck.toList, handled.toList)) return [[valueToCheck], []];
+  if (!AddressList.hasOverlap(valueToCheck.fromList, handled.fromList)) return [[valueToCheck], []];
+  if (!AddressList.hasOverlap(valueToCheck.initiatedByList, handled.initiatedByList)) return [[valueToCheck], []];
+  if (!AddressList.hasOverlap(valueToCheck.approvalIdList, handled.approvalIdList)) return [[valueToCheck], []];
+
+  // All 8 dimensions overlap: compute exact splits
+  const [toListAfterRemoval, removedToList] = AddressList.getOverlapDetails(valueToCheck.toList, handled.toList);
   if (removedToList.isEmpty()) return [[valueToCheck], []];
 
-  const [fromListAfterRemoval, removedFromList] = valueToCheck.fromList.getOverlapDetails(handled.fromList);
+  const [fromListAfterRemoval, removedFromList] = AddressList.getOverlapDetails(valueToCheck.fromList, handled.fromList);
   if (removedFromList.isEmpty()) return [[valueToCheck], []];
 
-  const [initiatedByListAfterRemoval, removedInitiatedByList] = valueToCheck.initiatedByList.getOverlapDetails(handled.initiatedByList);
+  const [initiatedByListAfterRemoval, removedInitiatedByList] = AddressList.getOverlapDetails(valueToCheck.initiatedByList, handled.initiatedByList);
   if (removedInitiatedByList.isEmpty()) return [[valueToCheck], []];
 
-  const [approvalIdListAfterRemoval, removedApprovalIdList] = valueToCheck.approvalIdList.getOverlapDetails(handled.approvalIdList);
+  const [approvalIdListAfterRemoval, removedApprovalIdList] = AddressList.getOverlapDetails(valueToCheck.approvalIdList, handled.approvalIdList);
   if (removedApprovalIdList.isEmpty()) return [[valueToCheck], []];
 
+  const ovTimS = vTimS > hTimS ? vTimS : hTimS;
+  const ovTimE = vTimE < hTimE ? vTimE : hTimE;
+  const removedTimelineTime = new UintRange<bigint>({ start: ovTimS, end: ovTimE });
+
+  const ovTokS = vTokS > hTokS ? vTokS : hTokS;
+  const ovTokE = vTokE < hTokE ? vTokE : hTokE;
+  const removedToken = new UintRange<bigint>({ start: ovTokS, end: ovTokE });
+
+  const ovTrfS = vTrfS > hTrfS ? vTrfS : hTrfS;
+  const ovTrfE = vTrfE < hTrfE ? vTrfE : hTrfE;
+  const removedTransferTime = new UintRange<bigint>({ start: ovTrfS, end: ovTrfE });
+
+  const ovOwnS = vOwnS > hOwnS ? vOwnS : hOwnS;
+  const ovOwnE = vOwnE < hOwnE ? vOwnE : hOwnE;
+  const removedOwnershipTime = new UintRange<bigint>({ start: ovOwnS, end: ovOwnE });
+
   const remaining: UniversalPermissionDetails[] = [];
-  for (const timelineTimeAfterRemoval of timelineTimesAfterRemoval) {
+
+  if (hTimS > vTimS) {
     remaining.push({
-      timelineTime: timelineTimeAfterRemoval,
+      timelineTime: new UintRange<bigint>({ start: vTimS, end: hTimS - 1n }),
       tokenId: valueToCheck.tokenId,
       transferTime: valueToCheck.transferTime,
       ownershipTime: valueToCheck.ownershipTime,
@@ -150,18 +243,31 @@ export function universalRemoveOverlaps(
       fromList: valueToCheck.fromList,
       initiatedByList: valueToCheck.initiatedByList,
       approvalIdList: valueToCheck.approvalIdList,
-
       arbitraryValue: valueToCheck.arbitraryValue,
-
-      permanentlyPermittedTimes: UintRangeArray.From([]),
-      permanentlyForbiddenTimes: UintRangeArray.From([])
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
+    });
+  }
+  if (hTimE < vTimE) {
+    remaining.push({
+      timelineTime: new UintRange<bigint>({ start: hTimE + 1n, end: vTimE }),
+      tokenId: valueToCheck.tokenId,
+      transferTime: valueToCheck.transferTime,
+      ownershipTime: valueToCheck.ownershipTime,
+      toList: valueToCheck.toList,
+      fromList: valueToCheck.fromList,
+      initiatedByList: valueToCheck.initiatedByList,
+      approvalIdList: valueToCheck.approvalIdList,
+      arbitraryValue: valueToCheck.arbitraryValue,
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
     });
   }
 
-  for (const tokenAfterRemoval of tokensAfterRemoval) {
+  if (hTokS > vTokS) {
     remaining.push({
-      timelineTime: removedTimelineTimes[0],
-      tokenId: tokenAfterRemoval,
+      timelineTime: removedTimelineTime,
+      tokenId: new UintRange<bigint>({ start: vTokS, end: hTokS - 1n }),
       transferTime: valueToCheck.transferTime,
       ownershipTime: valueToCheck.ownershipTime,
       toList: valueToCheck.toList,
@@ -169,139 +275,180 @@ export function universalRemoveOverlaps(
       initiatedByList: valueToCheck.initiatedByList,
       arbitraryValue: valueToCheck.arbitraryValue,
       approvalIdList: valueToCheck.approvalIdList,
-
-      permanentlyPermittedTimes: UintRangeArray.From([]),
-      permanentlyForbiddenTimes: UintRangeArray.From([])
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
     });
   }
-
-  for (const transferTimeAfterRemoval of transferTimesAfterRemoval) {
+  if (hTokE < vTokE) {
     remaining.push({
-      timelineTime: removedTimelineTimes[0],
-      tokenId: removedTokens[0],
-      transferTime: transferTimeAfterRemoval,
+      timelineTime: removedTimelineTime,
+      tokenId: new UintRange<bigint>({ start: hTokE + 1n, end: vTokE }),
+      transferTime: valueToCheck.transferTime,
       ownershipTime: valueToCheck.ownershipTime,
       toList: valueToCheck.toList,
       fromList: valueToCheck.fromList,
       initiatedByList: valueToCheck.initiatedByList,
       arbitraryValue: valueToCheck.arbitraryValue,
       approvalIdList: valueToCheck.approvalIdList,
-
-      permanentlyPermittedTimes: UintRangeArray.From([]),
-      permanentlyForbiddenTimes: UintRangeArray.From([])
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
     });
   }
 
-  for (const ownershipTimeAfterRemoval of ownershipTimesAfterRemoval) {
+  if (hTrfS > vTrfS) {
     remaining.push({
-      timelineTime: removedTimelineTimes[0],
-      tokenId: removedTokens[0],
-      transferTime: removedTransferTimes[0],
-      ownershipTime: ownershipTimeAfterRemoval,
+      timelineTime: removedTimelineTime,
+      tokenId: removedToken,
+      transferTime: new UintRange<bigint>({ start: vTrfS, end: hTrfS - 1n }),
+      ownershipTime: valueToCheck.ownershipTime,
       toList: valueToCheck.toList,
       fromList: valueToCheck.fromList,
       initiatedByList: valueToCheck.initiatedByList,
       arbitraryValue: valueToCheck.arbitraryValue,
       approvalIdList: valueToCheck.approvalIdList,
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
+    });
+  }
+  if (hTrfE < vTrfE) {
+    remaining.push({
+      timelineTime: removedTimelineTime,
+      tokenId: removedToken,
+      transferTime: new UintRange<bigint>({ start: hTrfE + 1n, end: vTrfE }),
+      ownershipTime: valueToCheck.ownershipTime,
+      toList: valueToCheck.toList,
+      fromList: valueToCheck.fromList,
+      initiatedByList: valueToCheck.initiatedByList,
+      arbitraryValue: valueToCheck.arbitraryValue,
+      approvalIdList: valueToCheck.approvalIdList,
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
+    });
+  }
 
-      permanentlyPermittedTimes: UintRangeArray.From([]),
-      permanentlyForbiddenTimes: UintRangeArray.From([])
+  if (hOwnS > vOwnS) {
+    remaining.push({
+      timelineTime: removedTimelineTime,
+      tokenId: removedToken,
+      transferTime: removedTransferTime,
+      ownershipTime: new UintRange<bigint>({ start: vOwnS, end: hOwnS - 1n }),
+      toList: valueToCheck.toList,
+      fromList: valueToCheck.fromList,
+      initiatedByList: valueToCheck.initiatedByList,
+      arbitraryValue: valueToCheck.arbitraryValue,
+      approvalIdList: valueToCheck.approvalIdList,
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
+    });
+  }
+  if (hOwnE < vOwnE) {
+    remaining.push({
+      timelineTime: removedTimelineTime,
+      tokenId: removedToken,
+      transferTime: removedTransferTime,
+      ownershipTime: new UintRange<bigint>({ start: hOwnE + 1n, end: vOwnE }),
+      toList: valueToCheck.toList,
+      fromList: valueToCheck.fromList,
+      initiatedByList: valueToCheck.initiatedByList,
+      arbitraryValue: valueToCheck.arbitraryValue,
+      approvalIdList: valueToCheck.approvalIdList,
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
     });
   }
 
   if (!toListAfterRemoval.isEmpty()) {
     remaining.push({
-      timelineTime: removedTimelineTimes[0],
-      tokenId: removedTokens[0],
-      transferTime: removedTransferTimes[0],
-      ownershipTime: removedOwnershipTimes[0],
+      timelineTime: removedTimelineTime,
+      tokenId: removedToken,
+      transferTime: removedTransferTime,
+      ownershipTime: removedOwnershipTime,
       toList: toListAfterRemoval,
       fromList: valueToCheck.fromList,
       initiatedByList: valueToCheck.initiatedByList,
       approvalIdList: valueToCheck.approvalIdList,
-
       arbitraryValue: valueToCheck.arbitraryValue,
-      permanentlyPermittedTimes: UintRangeArray.From([]),
-      permanentlyForbiddenTimes: UintRangeArray.From([])
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
     });
   }
   if (!fromListAfterRemoval.isEmpty()) {
     remaining.push({
-      timelineTime: removedTimelineTimes[0],
-      tokenId: removedTokens[0],
-      transferTime: removedTransferTimes[0],
-      ownershipTime: removedOwnershipTimes[0],
+      timelineTime: removedTimelineTime,
+      tokenId: removedToken,
+      transferTime: removedTransferTime,
+      ownershipTime: removedOwnershipTime,
       toList: removedToList,
       fromList: fromListAfterRemoval,
       initiatedByList: valueToCheck.initiatedByList,
       approvalIdList: valueToCheck.approvalIdList,
-
       arbitraryValue: valueToCheck.arbitraryValue,
-      permanentlyPermittedTimes: UintRangeArray.From([]),
-      permanentlyForbiddenTimes: UintRangeArray.From([])
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
     });
   }
 
   if (!initiatedByListAfterRemoval.isEmpty()) {
     remaining.push({
-      timelineTime: removedTimelineTimes[0],
-      tokenId: removedTokens[0],
-      transferTime: removedTransferTimes[0],
-      ownershipTime: removedOwnershipTimes[0],
+      timelineTime: removedTimelineTime,
+      tokenId: removedToken,
+      transferTime: removedTransferTime,
+      ownershipTime: removedOwnershipTime,
       toList: removedToList,
       fromList: removedFromList,
       initiatedByList: initiatedByListAfterRemoval,
       approvalIdList: valueToCheck.approvalIdList,
-
       arbitraryValue: valueToCheck.arbitraryValue,
-      permanentlyPermittedTimes: UintRangeArray.From([]),
-      permanentlyForbiddenTimes: UintRangeArray.From([])
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
     });
   }
 
   if (!approvalIdListAfterRemoval.isEmpty()) {
     remaining.push({
-      timelineTime: removedTimelineTimes[0],
-      tokenId: removedTokens[0],
-      transferTime: removedTransferTimes[0],
-      ownershipTime: removedOwnershipTimes[0],
+      timelineTime: removedTimelineTime,
+      tokenId: removedToken,
+      transferTime: removedTransferTime,
+      ownershipTime: removedOwnershipTime,
       toList: removedToList,
       fromList: removedFromList,
       initiatedByList: removedInitiatedByList,
       approvalIdList: approvalIdListAfterRemoval,
-
       arbitraryValue: valueToCheck.arbitraryValue,
-      permanentlyPermittedTimes: UintRangeArray.From([]),
-      permanentlyForbiddenTimes: UintRangeArray.From([])
+      permanentlyPermittedTimes: new UintRangeArray<bigint>(),
+      permanentlyForbiddenTimes: new UintRangeArray<bigint>()
     });
   }
 
-  const removed: UniversalPermissionDetails[] = [];
-  for (const removedTimelineTime of removedTimelineTimes) {
-    for (const removedToken of removedTokens) {
-      for (const removedTransferTime of removedTransferTimes) {
-        for (const removedOwnershipTime of removedOwnershipTimes) {
-          removed.push({
-            timelineTime: removedTimelineTime,
-            tokenId: removedToken,
-            transferTime: removedTransferTime,
-            ownershipTime: removedOwnershipTime,
-            toList: removedToList,
-            fromList: removedFromList,
-            initiatedByList: removedInitiatedByList,
-            approvalIdList: removedApprovalIdList,
-
-            arbitraryValue: valueToCheck.arbitraryValue,
-
-            permanentlyForbiddenTimes: UintRangeArray.From([]),
-            permanentlyPermittedTimes: UintRangeArray.From([])
-          });
-        }
-      }
-    }
+  if (!needRemoved) {
+    return [remaining, []];
   }
 
-  return [remaining, removed];
+  return [
+    remaining,
+    [
+      {
+        timelineTime: removedTimelineTime,
+        tokenId: removedToken,
+        transferTime: removedTransferTime,
+        ownershipTime: removedOwnershipTime,
+        toList: removedToList,
+        fromList: removedFromList,
+        initiatedByList: removedInitiatedByList,
+        approvalIdList: removedApprovalIdList,
+        arbitraryValue: valueToCheck.arbitraryValue,
+        permanentlyForbiddenTimes: new UintRangeArray<bigint>(),
+        permanentlyPermittedTimes: new UintRangeArray<bigint>()
+      }
+    ]
+  ];
+}
+
+export function universalRemoveOverlaps(
+  handled: UniversalPermissionDetails,
+  valueToCheck: UniversalPermissionDetails
+): [UniversalPermissionDetails[], UniversalPermissionDetails[]] {
+  return universalRemoveOverlapsCore(handled, valueToCheck, true);
 }
 
 export function GetUintRangesWithOptions(_ranges: UintRangeArray<bigint>, uses: boolean): UintRangeArray<bigint> {
@@ -416,29 +563,32 @@ export function GetFirstMatchOnly(
 
   if (handleAllPossibleCombinations && !usesFlags) throw new Error('handleAllPossibleCombinations is true but usesFlags is null');
 
+  let permissionsToProcess = permissions;
   if (handleAllPossibleCombinations && usesFlags) {
-    //Littel hack but we append a permission with empty permitted, forbidden times but ALL criteria to the end of the array.
-    //This is to ensure we always handle all values when we call GetFirstMatchOnly.
-    permissions.push({
-      timelineTimes: UintRangeArray.FullRanges(),
-      fromList: AddressList.AllAddresses(),
-      toList: AddressList.AllAddresses(),
-      initiatedByList: AddressList.AllAddresses(),
-      approvalIdList: getReservedTrackerList('All') as AddressList,
-      transferTimes: UintRangeArray.FullRanges(),
-      tokenIds: UintRangeArray.FullRanges(),
-      ownershipTimes: UintRangeArray.FullRanges(),
+    // Append a catch-all permission without mutating the caller's array.
+    permissionsToProcess = [
+      ...permissions,
+      {
+        timelineTimes: UintRangeArray.FullRanges(),
+        fromList: AddressList.AllAddresses(),
+        toList: AddressList.AllAddresses(),
+        initiatedByList: AddressList.AllAddresses(),
+        approvalIdList: getReservedTrackerList('All') as AddressList,
+        transferTimes: UintRangeArray.FullRanges(),
+        tokenIds: UintRangeArray.FullRanges(),
+        ownershipTimes: UintRangeArray.FullRanges(),
 
-      permanentlyPermittedTimes: UintRangeArray.From([]),
-      permanentlyForbiddenTimes: UintRangeArray.From([]),
+        permanentlyPermittedTimes: UintRangeArray.From([]),
+        permanentlyForbiddenTimes: UintRangeArray.From([]),
 
-      ...usesFlags,
+        ...usesFlags,
 
-      arbitraryValue: {}
-    });
+        arbitraryValue: {}
+      }
+    ];
   }
 
-  for (const permission of permissions) {
+  for (const permission of permissionsToProcess) {
     const tokenIds = GetUintRangesWithOptions(permission.tokenIds, permission.usesTokenIds);
     const timelineTimes = GetUintRangesWithOptions(permission.timelineTimes, permission.usesTimelineTimes);
     const transferTimes = GetUintRangesWithOptions(permission.transferTimes, permission.usesTransferTimes);
@@ -477,9 +627,10 @@ export function GetFirstMatchOnly(
             let remainingAfterHandledIsRemoved = brokenDown;
             for (let hi = 0; hi < handled.length; hi++) {
               if (remainingAfterHandledIsRemoved.length === 0) break;
-              [remainingAfterHandledIsRemoved] = universalRemoveOverlapFromValues(handled[hi], remainingAfterHandledIsRemoved);
+              remainingAfterHandledIsRemoved = universalRemoveOverlapFromValuesRemainingOnly(handled[hi], remainingAfterHandledIsRemoved);
             }
-            for (const remaining of remainingAfterHandledIsRemoved) {
+            for (let ri = 0; ri < remainingAfterHandledIsRemoved.length; ri++) {
+              const remaining = remainingAfterHandledIsRemoved[ri];
               handled.push({
                 timelineTime: remaining.timelineTime,
                 tokenId: remaining.tokenId,
@@ -520,29 +671,10 @@ export interface MergedUniversalPermissionDetails {
   arbitraryValue: any;
 }
 
-function areUintRangeArraysEqual(a: UintRangeArray<bigint> | undefined, b: UintRangeArray<bigint> | undefined): boolean {
-  if (a === b) return true;
-  if (!a || !b || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (BigInt(a[i].start) !== BigInt(b[i].start) || BigInt(a[i].end) !== BigInt(b[i].end)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 function unionUintRangeArrays(a: UintRangeArray<bigint>, b: UintRangeArray<bigint>): UintRangeArray<bigint> {
   const combined = UintRangeArray.From([...a.clone(), ...b.clone()]);
   combined.sortAndMerge();
   return combined;
-}
-
-function areAddressListsEqual(a: AddressList, b: AddressList): boolean {
-  if (a.whitelist !== b.whitelist || a.addresses.length !== b.addresses.length) return false;
-  for (let i = 0; i < a.addresses.length; i++) {
-    if (a.addresses[i] !== b.addresses[i]) return false;
-  }
-  return true;
 }
 
 function areArbitraryValuesEqual(a: unknown, b: unknown): boolean {
@@ -576,10 +708,111 @@ function areArbitraryValuesEqual(a: unknown, b: unknown): boolean {
   return true;
 }
 
+function encodeUintRangeArrayKey(arr: UintRangeArray<bigint> | undefined): string {
+  if (!arr) return 'U';
+  if (arr.length === 0) return '';
+  let out = `${toBigIntFast(arr[0].start)}-${toBigIntFast(arr[0].end)}`;
+  for (let i = 1; i < arr.length; i++) {
+    out += `,${toBigIntFast(arr[i].start)}-${toBigIntFast(arr[i].end)}`;
+  }
+  return out;
+}
+
+function encodeAddressListKey(list: AddressList): string {
+  const addrs = list.addresses;
+  const prefix = list.whitelist ? 'W' : 'B';
+  if (addrs.length === 0) return prefix;
+  let out = `${prefix}:${addrs.length}`;
+  for (let i = 0; i < addrs.length; i++) {
+    const a = addrs[i];
+    out += `|${a.length}:${a}`;
+  }
+  return out;
+}
+
+function hashArbitraryValue(val: unknown): string {
+  if (val === undefined) return 'u';
+  if (val === null) return 'n';
+  const t = typeof val;
+  if (t === 'boolean') return val ? 't' : 'f';
+  if (t === 'number') return Object.is(val, -0) ? 'd:-0' : `d:${val}`;
+  if (t === 'bigint') return `b:${val}`;
+  if (t === 'string') return `s:${(val as string).length}:${val}`;
+  if (t !== 'object') return `o:${t}`;
+  if (Array.isArray(val)) {
+    let out = `[${val.length}:`;
+    for (let i = 0; i < val.length; i++) {
+      if (i > 0) out += ',';
+      out += hashArbitraryValue(val[i]);
+    }
+    return out + ']';
+  }
+  if (val instanceof Uint8Array) {
+    let out = `U:${val.length}:`;
+    const limit = val.length < 16 ? val.length : 16;
+    for (let i = 0; i < limit; i++) {
+      out += val[i].toString(16);
+    }
+    return out;
+  }
+  const obj = val as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  const definedKeys: string[] = [];
+  for (let i = 0; i < keys.length; i++) {
+    if (obj[keys[i]] !== undefined) definedKeys.push(keys[i]);
+  }
+  definedKeys.sort();
+  let out = `{${definedKeys.length}:`;
+  for (let i = 0; i < definedKeys.length; i++) {
+    const k = definedKeys[i];
+    if (i > 0) out += ',';
+    out += `${k.length}:${k}=${hashArbitraryValue(obj[k])}`;
+  }
+  return out + '}';
+}
+
+interface MergeItem {
+  detail: MergedUniversalPermissionDetails;
+  keys: [string, string, string, string, string, string, string, string];
+  staticKey: string;
+}
+
+function unionMultipleUintRangeArrays(
+  items: MergeItem[],
+  field: 'tokenIds' | 'timelineTimes' | 'transferTimes' | 'ownershipTimes'
+): UintRangeArray<bigint> {
+  const combined = new UintRangeArray<bigint>();
+  for (let i = 0; i < items.length; i++) {
+    const arr = items[i].detail[field];
+    for (let j = 0; j < arr.length; j++) {
+      const r = arr[j];
+      Array.prototype.push.call(combined, new UintRange<bigint>({ start: r.start, end: r.end }));
+    }
+  }
+  combined.sortAndMerge();
+  return combined;
+}
+
+const RANGE_DIM_FIELDS: ReadonlyArray<'tokenIds' | 'timelineTimes' | 'transferTimes' | 'ownershipTimes'> = [
+  'tokenIds',
+  'timelineTimes',
+  'transferTimes',
+  'ownershipTimes'
+];
+
+const LIST_DIM_FIELDS: ReadonlyArray<'toList' | 'fromList' | 'initiatedByList' | 'approvalIdList'> = [
+  'toList',
+  'fromList',
+  'initiatedByList',
+  'approvalIdList'
+];
+
 export function MergeUniversalPermissionDetails(permissions: UniversalPermissionDetails[], doNotMerge?: boolean): MergedUniversalPermissionDetails[] {
-  //We can merge two values if N - 1 fields are the same (note currently we only merge uint ranges)
-  let merged: MergedUniversalPermissionDetails[] = permissions.map((permission) => {
-    return {
+  const len = permissions.length;
+  const merged: MergedUniversalPermissionDetails[] = new Array(len);
+  for (let i = 0; i < len; i++) {
+    const permission = permissions[i];
+    merged[i] = {
       tokenIds: UintRangeArray.From([permission.tokenId]),
       timelineTimes: UintRangeArray.From([permission.timelineTime]),
       transferTimes: UintRangeArray.From([permission.transferTime]),
@@ -594,121 +827,246 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
 
       arbitraryValue: permission.arbitraryValue
     };
-  });
+  }
 
-  if (doNotMerge) {
+  if (doNotMerge || len <= 1) {
     return merged;
   }
 
-  let unhandledLeft = true;
-
-  while (unhandledLeft) {
-    unhandledLeft = false;
-
-    outer: for (let i = 0; i < merged.length; i++) {
-      const first = merged[i];
-      for (let j = i + 1; j < merged.length; j++) {
-        const second = merged[j];
-
-        const tokenIdsAreSame = areUintRangeArraysEqual(first.tokenIds, second.tokenIds);
-        const timelineTimesAreSame = areUintRangeArraysEqual(first.timelineTimes, second.timelineTimes);
-        const transferTimesAreSame = areUintRangeArraysEqual(first.transferTimes, second.transferTimes);
-        const ownershipTimesAreSame = areUintRangeArraysEqual(first.ownershipTimes, second.ownershipTimes);
-
-        const sameCount =
-          (tokenIdsAreSame ? 1 : 0) +
-          (timelineTimesAreSame ? 1 : 0) +
-          (transferTimesAreSame ? 1 : 0) +
-          (ownershipTimesAreSame ? 1 : 0);
-
-        if (sameCount < 3) continue;
-
-        if (sameCount === 3) {
-          if (
-            !areAddressListsEqual(first.toList, second.toList) ||
-            !areAddressListsEqual(first.fromList, second.fromList) ||
-            !areAddressListsEqual(first.initiatedByList, second.initiatedByList) ||
-            !areAddressListsEqual(first.approvalIdList, second.approvalIdList) ||
-            !areUintRangeArraysEqual(first.permanentlyPermittedTimes, second.permanentlyPermittedTimes) ||
-            !areUintRangeArraysEqual(first.permanentlyForbiddenTimes, second.permanentlyForbiddenTimes) ||
-            !areArbitraryValuesEqual(first.arbitraryValue, second.arbitraryValue)
-          ) {
-            continue;
-          }
-
-          const combined: MergedUniversalPermissionDetails = {
-            tokenIds: !tokenIdsAreSame ? unionUintRangeArrays(first.tokenIds, second.tokenIds) : first.tokenIds.clone(),
-            timelineTimes: !timelineTimesAreSame ? unionUintRangeArrays(first.timelineTimes, second.timelineTimes) : first.timelineTimes.clone(),
-            transferTimes: !transferTimesAreSame ? unionUintRangeArrays(first.transferTimes, second.transferTimes) : first.transferTimes.clone(),
-            ownershipTimes: !ownershipTimesAreSame ? unionUintRangeArrays(first.ownershipTimes, second.ownershipTimes) : first.ownershipTimes.clone(),
-            toList: first.toList,
-            fromList: first.fromList,
-            initiatedByList: first.initiatedByList,
-            approvalIdList: first.approvalIdList,
-            permanentlyPermittedTimes: first.permanentlyPermittedTimes,
-            permanentlyForbiddenTimes: first.permanentlyForbiddenTimes,
-            arbitraryValue: first.arbitraryValue
-          };
-
-          merged.splice(j, 1);
-          merged.splice(i, 1);
-          merged.push(combined);
-
-          unhandledLeft = true;
-          break outer;
-        } else {
-          // sameCount === 4
-          const toListsAreSame = areAddressListsEqual(first.toList, second.toList);
-          const fromListsAreSame = areAddressListsEqual(first.fromList, second.fromList);
-          if (!toListsAreSame && !fromListsAreSame) continue;
-          const initiatedByListsAreSame = areAddressListsEqual(first.initiatedByList, second.initiatedByList);
-          const approvalIdListsAreSame = areAddressListsEqual(first.approvalIdList, second.approvalIdList);
-
-          const addressSameCount =
-            (toListsAreSame ? 1 : 0) +
-            (fromListsAreSame ? 1 : 0) +
-            (initiatedByListsAreSame ? 1 : 0) +
-            (approvalIdListsAreSame ? 1 : 0);
-
-          if (
-            addressSameCount !== 3 ||
-            !areUintRangeArraysEqual(first.permanentlyPermittedTimes, second.permanentlyPermittedTimes) ||
-            !areUintRangeArraysEqual(first.permanentlyForbiddenTimes, second.permanentlyForbiddenTimes) ||
-            !areArbitraryValuesEqual(first.arbitraryValue, second.arbitraryValue)
-          ) {
-            continue;
-          }
-
-          // Merge address lists using union (handles both same and different whitelist flags)
-          const combined: MergedUniversalPermissionDetails = {
-            tokenIds: first.tokenIds.clone(),
-            timelineTimes: first.timelineTimes.clone(),
-            transferTimes: first.transferTimes.clone(),
-            ownershipTimes: first.ownershipTimes.clone(),
-            toList: !toListsAreSame ? AddressList.computeUnion(first.toList, second.toList) : first.toList,
-            fromList: !fromListsAreSame ? AddressList.computeUnion(first.fromList, second.fromList) : first.fromList,
-            initiatedByList: !initiatedByListsAreSame
-              ? AddressList.computeUnion(first.initiatedByList, second.initiatedByList)
-              : first.initiatedByList,
-            approvalIdList: !approvalIdListsAreSame
-              ? AddressList.computeUnion(first.approvalIdList, second.approvalIdList)
-              : first.approvalIdList,
-            permanentlyPermittedTimes: first.permanentlyPermittedTimes,
-            permanentlyForbiddenTimes: first.permanentlyForbiddenTimes,
-            arbitraryValue: first.arbitraryValue
-          };
-
-          merged.splice(j, 1);
-          merged.splice(i, 1);
-          merged.push(combined);
-
-          unhandledLeft = true;
-          break outer;
+  // Assign exact equivalence-class IDs for arbitraryValue using structural hash + exact verification
+  const arbBuckets = new Map<string, Array<{ val: unknown; id: number }>>();
+  let nextArbId = 0;
+  const getArbId = (val: unknown): number => {
+    const h = hashArbitraryValue(val);
+    const list = arbBuckets.get(h);
+    if (list) {
+      for (let i = 0; i < list.length; i++) {
+        if (areArbitraryValuesEqual(list[i].val, val)) {
+          return list[i].id;
         }
+      }
+      const id = nextArbId++;
+      list.push({ val, id });
+      return id;
+    }
+    const id = nextArbId++;
+    arbBuckets.set(h, [{ val, id }]);
+    return id;
+  };
+
+  let items: MergeItem[] = new Array(len);
+  for (let i = 0; i < len; i++) {
+    const d = merged[i];
+    const staticKey = `${encodeUintRangeArrayKey(d.permanentlyPermittedTimes)}|${encodeUintRangeArrayKey(d.permanentlyForbiddenTimes)}|${getArbId(d.arbitraryValue)}`;
+    items[i] = {
+      detail: d,
+      keys: [
+        encodeUintRangeArrayKey(d.tokenIds),
+        encodeUintRangeArrayKey(d.timelineTimes),
+        encodeUintRangeArrayKey(d.transferTimes),
+        encodeUintRangeArrayKey(d.ownershipTimes),
+        encodeAddressListKey(d.toList),
+        encodeAddressListKey(d.fromList),
+        encodeAddressListKey(d.initiatedByList),
+        encodeAddressListKey(d.approvalIdList)
+      ],
+      staticKey
+    };
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+
+    for (let dim = 0; dim < 8; dim++) {
+      if (items.length <= 1) break;
+
+      // O(N) pre-check: if all items share the same key on `dim`, no merge can happen on `dim`
+      const firstKeyOnDim = items[0].keys[dim];
+      let hasVarianceOnDim = false;
+      for (let i = 1; i < items.length; i++) {
+        if (items[i].keys[dim] !== firstKeyOnDim) {
+          hasVarianceOnDim = true;
+          break;
+        }
+      }
+      if (!hasVarianceOnDim) continue;
+
+      const buckets = new Map<string, MergeItem[]>();
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const k = it.keys;
+        let bucketKey = it.staticKey;
+        for (let d = 0; d < 8; d++) {
+          if (d !== dim) {
+            bucketKey += `\x1f${k[d]}`;
+          }
+        }
+        const b = buckets.get(bucketKey);
+        if (b) {
+          b.push(it);
+        } else {
+          buckets.set(bucketKey, [it]);
+        }
+      }
+
+      if (buckets.size === items.length) continue;
+
+      const nextItems: MergeItem[] = [];
+      let dimChanged = false;
+
+      for (const bucket of buckets.values()) {
+        if (bucket.length === 1) {
+          nextItems.push(bucket[0]);
+          continue;
+        }
+
+        // Check whether at least two items differ on `dim` (identical 8-tuples must not merge)
+        const firstDimKey = bucket[0].keys[dim];
+        let hasDiff = false;
+        const seenDimKeys = new Set<string>([firstDimKey]);
+        let hasDuplicate = false;
+        for (let i = 1; i < bucket.length; i++) {
+          const dk = bucket[i].keys[dim];
+          if (dk !== firstDimKey) hasDiff = true;
+          if (seenDimKeys.has(dk)) hasDuplicate = true;
+          else seenDimKeys.add(dk);
+        }
+
+        if (!hasDiff) {
+          for (let i = 0; i < bucket.length; i++) nextItems.push(bucket[i]);
+          continue;
+        }
+
+        dimChanged = true;
+        if (dim < 4) {
+          const field = RANGE_DIM_FIELDS[dim];
+          if (!hasDuplicate) {
+            const base = bucket[0];
+            const unionRanges = unionMultipleUintRangeArrays(bucket, field);
+            const newDetail: MergedUniversalPermissionDetails = {
+              tokenIds: field === 'tokenIds' ? unionRanges : base.detail.tokenIds.clone(),
+              timelineTimes: field === 'timelineTimes' ? unionRanges : base.detail.timelineTimes.clone(),
+              transferTimes: field === 'transferTimes' ? unionRanges : base.detail.transferTimes.clone(),
+              ownershipTimes: field === 'ownershipTimes' ? unionRanges : base.detail.ownershipTimes.clone(),
+              toList: base.detail.toList,
+              fromList: base.detail.fromList,
+              initiatedByList: base.detail.initiatedByList,
+              approvalIdList: base.detail.approvalIdList,
+              permanentlyPermittedTimes: base.detail.permanentlyPermittedTimes,
+              permanentlyForbiddenTimes: base.detail.permanentlyForbiddenTimes,
+              arbitraryValue: base.detail.arbitraryValue
+            };
+            const newKeys: MergeItem['keys'] = [...base.keys];
+            newKeys[dim] = encodeUintRangeArrayKey(unionRanges);
+            nextItems.push({ detail: newDetail, keys: newKeys, staticKey: base.staticKey });
+          } else {
+            const work = bucket.slice();
+            let mergedPair = true;
+            while (mergedPair) {
+              mergedPair = false;
+              outerDup: for (let a = 0; a < work.length; a++) {
+                for (let b = a + 1; b < work.length; b++) {
+                  if (work[a].keys[dim] !== work[b].keys[dim]) {
+                    const unionRanges = unionUintRangeArrays(work[a].detail[field], work[b].detail[field]);
+                    const base = work[a];
+                    const newDetail: MergedUniversalPermissionDetails = {
+                      tokenIds: field === 'tokenIds' ? unionRanges : base.detail.tokenIds.clone(),
+                      timelineTimes: field === 'timelineTimes' ? unionRanges : base.detail.timelineTimes.clone(),
+                      transferTimes: field === 'transferTimes' ? unionRanges : base.detail.transferTimes.clone(),
+                      ownershipTimes: field === 'ownershipTimes' ? unionRanges : base.detail.ownershipTimes.clone(),
+                      toList: base.detail.toList,
+                      fromList: base.detail.fromList,
+                      initiatedByList: base.detail.initiatedByList,
+                      approvalIdList: base.detail.approvalIdList,
+                      permanentlyPermittedTimes: base.detail.permanentlyPermittedTimes,
+                      permanentlyForbiddenTimes: base.detail.permanentlyForbiddenTimes,
+                      arbitraryValue: base.detail.arbitraryValue
+                    };
+                    const newKeys: MergeItem['keys'] = [...base.keys];
+                    newKeys[dim] = encodeUintRangeArrayKey(unionRanges);
+                    work.splice(b, 1);
+                    work.splice(a, 1);
+                    work.push({ detail: newDetail, keys: newKeys, staticKey: base.staticKey });
+                    mergedPair = true;
+                    break outerDup;
+                  }
+                }
+              }
+            }
+            for (let i = 0; i < work.length; i++) nextItems.push(work[i]);
+          }
+        } else {
+          const field = LIST_DIM_FIELDS[dim - 4];
+          if (!hasDuplicate) {
+            const base = bucket[0];
+            let unionList = base.detail[field];
+            for (let i = 1; i < bucket.length; i++) {
+              unionList = AddressList.computeUnion(unionList, bucket[i].detail[field]);
+            }
+            const newDetail: MergedUniversalPermissionDetails = {
+              tokenIds: base.detail.tokenIds.clone(),
+              timelineTimes: base.detail.timelineTimes.clone(),
+              transferTimes: base.detail.transferTimes.clone(),
+              ownershipTimes: base.detail.ownershipTimes.clone(),
+              toList: field === 'toList' ? unionList : base.detail.toList,
+              fromList: field === 'fromList' ? unionList : base.detail.fromList,
+              initiatedByList: field === 'initiatedByList' ? unionList : base.detail.initiatedByList,
+              approvalIdList: field === 'approvalIdList' ? unionList : base.detail.approvalIdList,
+              permanentlyPermittedTimes: base.detail.permanentlyPermittedTimes,
+              permanentlyForbiddenTimes: base.detail.permanentlyForbiddenTimes,
+              arbitraryValue: base.detail.arbitraryValue
+            };
+            const newKeys: MergeItem['keys'] = [...base.keys];
+            newKeys[dim] = encodeAddressListKey(unionList);
+            nextItems.push({ detail: newDetail, keys: newKeys, staticKey: base.staticKey });
+          } else {
+            const work = bucket.slice();
+            let mergedPair = true;
+            while (mergedPair) {
+              mergedPair = false;
+              outerDupList: for (let a = 0; a < work.length; a++) {
+                for (let b = a + 1; b < work.length; b++) {
+                  if (work[a].keys[dim] !== work[b].keys[dim]) {
+                    const unionList = AddressList.computeUnion(work[a].detail[field], work[b].detail[field]);
+                    const base = work[a];
+                    const newDetail: MergedUniversalPermissionDetails = {
+                      tokenIds: base.detail.tokenIds.clone(),
+                      timelineTimes: base.detail.timelineTimes.clone(),
+                      transferTimes: base.detail.transferTimes.clone(),
+                      ownershipTimes: base.detail.ownershipTimes.clone(),
+                      toList: field === 'toList' ? unionList : base.detail.toList,
+                      fromList: field === 'fromList' ? unionList : base.detail.fromList,
+                      initiatedByList: field === 'initiatedByList' ? unionList : base.detail.initiatedByList,
+                      approvalIdList: field === 'approvalIdList' ? unionList : base.detail.approvalIdList,
+                      permanentlyPermittedTimes: base.detail.permanentlyPermittedTimes,
+                      permanentlyForbiddenTimes: base.detail.permanentlyForbiddenTimes,
+                      arbitraryValue: base.detail.arbitraryValue
+                    };
+                    const newKeys: MergeItem['keys'] = [...base.keys];
+                    newKeys[dim] = encodeAddressListKey(unionList);
+                    work.splice(b, 1);
+                    work.splice(a, 1);
+                    work.push({ detail: newDetail, keys: newKeys, staticKey: base.staticKey });
+                    mergedPair = true;
+                    break outerDupList;
+                  }
+                }
+              }
+            }
+            for (let i = 0; i < work.length; i++) nextItems.push(work[i]);
+          }
+        }
+      }
+
+      if (dimChanged) {
+        items = nextItems;
+        changed = true;
       }
     }
   }
-  return merged;
+
+  return items.map((it) => it.detail);
 }
 
 function GetPermissionString(permission: UniversalPermissionDetails): string {

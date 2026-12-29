@@ -232,16 +232,22 @@ function canonicalizeBalancesForDigest<T extends NumberType>(
   const reduced = addBalances<bigint>(cleaned, []);
 
   const entriesByAmount = new Map<bigint, CanonicalBalance[]>();
-  for (const b of reduced) {
+  for (let i = 0; i < reduced.length; i++) {
+    const b = reduced[i];
     if (!b || b.amount === 0n || b.tokenIds.length === 0 || b.ownershipTimes.length === 0) {
       continue;
     }
-    const amount = BigInt(b.amount);
-    const norm: CanonicalBalance = {
-      amount,
-      tokenIds: sortAndMergeRanges(b.tokenIds.map((r) => ({ start: BigInt(r.start), end: BigInt(r.end) }))),
-      ownershipTimes: sortAndMergeRanges(b.ownershipTimes.map((t) => ({ start: BigInt(t.start), end: BigInt(t.end) })))
-    };
+    const amount = b.amount;
+    // `addBalances` already returns canonical sorted & merged bigint ranges
+    const tokenIds: CanonicalRange[] = new Array(b.tokenIds.length);
+    for (let j = 0; j < b.tokenIds.length; j++) {
+      tokenIds[j] = { start: b.tokenIds[j].start, end: b.tokenIds[j].end };
+    }
+    const ownershipTimes: CanonicalRange[] = new Array(b.ownershipTimes.length);
+    for (let j = 0; j < b.ownershipTimes.length; j++) {
+      ownershipTimes[j] = { start: b.ownershipTimes[j].start, end: b.ownershipTimes[j].end };
+    }
+    const norm: CanonicalBalance = { amount, tokenIds, ownershipTimes };
     const group = entriesByAmount.get(amount);
     if (group) {
       group.push(norm);
@@ -255,48 +261,94 @@ function canonicalizeBalancesForDigest<T extends NumberType>(
   }
 
   // Partition each distinct amount group into a mathematically unique 2D axis-aligned slab
-  // representation: elementary disjoint time intervals Y_k -> merged TokenIds X(Y_k) -> coalesce by X.
+  // representation using a 1D Y-sweep with O(1) active-set maintenance and active.length === 1 fast path.
   const canonical: CanonicalBalance[] = [];
   for (const [amount, group] of entriesByAmount.entries()) {
-    const boundarySet = new Set<bigint>();
-    for (const entry of group) {
-      for (const t of entry.ownershipTimes) {
-        boundarySet.add(t.start);
-        boundarySet.add(t.end + 1n);
+    if (group.length === 1) {
+      canonical.push(group[0]);
+      continue;
+    }
+
+    const events: Array<{ y: bigint; entryIdx: number; add: boolean }> = [];
+    for (let idx = 0; idx < group.length; idx++) {
+      const ot = group[idx].ownershipTimes;
+      for (let j = 0; j < ot.length; j++) {
+        events.push({ y: ot[j].start, entryIdx: idx, add: true });
+        events.push({ y: ot[j].end + 1n, entryIdx: idx, add: false });
       }
     }
-    const boundaries = Array.from(boundarySet).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    events.sort((a, b) => (a.y < b.y ? -1 : a.y > b.y ? 1 : 0));
 
+    const activeEntries: number[] = [];
+    const activePos = new Int32Array(group.length).fill(-1);
+    const entryXKeys: Array<string | undefined> = new Array(group.length);
     const slabsByX = new Map<string, { tokenIds: CanonicalRange[]; ownershipTimes: CanonicalRange[] }>();
-    for (let i = 0; i + 1 < boundaries.length; i++) {
-      const yStart = boundaries[i];
-      const yEnd = boundaries[i + 1] - 1n;
-      if (yStart > yEnd) {
-        continue;
-      }
 
-      const coveredTokenIds: CanonicalRange[] = [];
-      for (const entry of group) {
-        const covers = entry.ownershipTimes.some((t) => t.start <= yStart && t.end >= yEnd);
-        if (covers) {
-          for (const r of entry.tokenIds) {
-            coveredTokenIds.push({ start: r.start, end: r.end });
+    const evLen = events.length;
+    let ei = 0;
+    while (ei < evLen) {
+      const yCurr = events[ei].y;
+      while (ei < evLen && events[ei].y === yCurr) {
+        const ev = events[ei];
+        const idx = ev.entryIdx;
+        if (ev.add) {
+          if (activePos[idx] === -1) {
+            activePos[idx] = activeEntries.length;
+            activeEntries.push(idx);
+          }
+        } else {
+          const pos = activePos[idx];
+          if (pos !== -1) {
+            const lastIdx = activeEntries[activeEntries.length - 1];
+            activeEntries[pos] = lastIdx;
+            activePos[lastIdx] = pos;
+            activeEntries.pop();
+            activePos[idx] = -1;
           }
         }
+        ei++;
       }
-      if (coveredTokenIds.length === 0) {
+
+      if (ei >= evLen || activeEntries.length === 0) {
         continue;
       }
 
-      const mergedX = sortAndMergeRanges(coveredTokenIds);
-      const xKey = encodeCanonicalRangesKey(mergedX);
+      const yEnd = events[ei].y - 1n;
+      if (yCurr > yEnd) {
+        continue;
+      }
+
+      let mergedX: CanonicalRange[];
+      let xKey: string;
+      if (activeEntries.length === 1) {
+        const idx = activeEntries[0];
+        mergedX = group[idx].tokenIds;
+        xKey = entryXKeys[idx] ?? (entryXKeys[idx] = encodeCanonicalRangesKey(mergedX));
+      } else {
+        const coveredTokenIds: CanonicalRange[] = [];
+        for (let a = 0; a < activeEntries.length; a++) {
+          const tIds = group[activeEntries[a]].tokenIds;
+          for (let r = 0; r < tIds.length; r++) {
+            coveredTokenIds.push({ start: tIds[r].start, end: tIds[r].end });
+          }
+        }
+        mergedX = sortAndMergeRanges(coveredTokenIds);
+        xKey = encodeCanonicalRangesKey(mergedX);
+      }
+
       const existing = slabsByX.get(xKey);
       if (existing) {
-        existing.ownershipTimes.push({ start: yStart, end: yEnd });
+        const times = existing.ownershipTimes;
+        const last = times[times.length - 1];
+        if (yCurr <= last.end + 1n) {
+          if (yEnd > last.end) last.end = yEnd;
+        } else {
+          times.push({ start: yCurr, end: yEnd });
+        }
       } else {
         slabsByX.set(xKey, {
           tokenIds: mergedX,
-          ownershipTimes: [{ start: yStart, end: yEnd }]
+          ownershipTimes: [{ start: yCurr, end: yEnd }]
         });
       }
     }
@@ -305,7 +357,7 @@ function canonicalizeBalancesForDigest<T extends NumberType>(
       canonical.push({
         amount,
         tokenIds: slab.tokenIds,
-        ownershipTimes: sortAndMergeRanges(slab.ownershipTimes)
+        ownershipTimes: slab.ownershipTimes
       });
     }
   }
