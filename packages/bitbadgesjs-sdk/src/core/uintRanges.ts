@@ -1151,43 +1151,45 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
     const first = this[0];
     const allBigIntFirst = typeof first.start === 'bigint' && typeof first.end === 'bigint';
 
-    // Single O(N) zero-allocation pass: verifies canonicality (sorted, disjoint, non-adjacent)
-    // while simultaneously recording the unique matching index if `this` is canonical.
-    let isCanonical = true;
+    // Single O(N) zero-allocation pass: verifies canonicality (sorted, disjoint, non-adjacent,
+    // non-inverted) while simultaneously recording the unique matching index if `this` is canonical.
     let foundIdx = -1;
-    let s0 = allBigIntFirst ? (first.start as unknown as bigint) : BigInt(first.start);
+    const s0 = allBigIntFirst ? (first.start as unknown as bigint) : BigInt(first.start);
     let prevEnd = allBigIntFirst ? (first.end as unknown as bigint) : BigInt(first.end);
-    if (s0 <= target && target <= prevEnd) {
+    let isCanonical = s0 <= prevEnd;
+    if (isCanonical && s0 <= target && target <= prevEnd) {
       foundIdx = 0;
     }
 
-    if (allBigIntFirst) {
-      for (let i = 1; i < len; i++) {
-        const r = this[i];
-        const s = typeof r.start === 'bigint' ? (r.start as unknown as bigint) : BigInt(r.start);
-        const e = typeof r.end === 'bigint' ? (r.end as unknown as bigint) : BigInt(r.end);
-        if (s <= prevEnd + 1n) {
-          isCanonical = false;
-          break;
+    if (isCanonical) {
+      if (allBigIntFirst) {
+        for (let i = 1; i < len; i++) {
+          const r = this[i];
+          const s = typeof r.start === 'bigint' ? (r.start as unknown as bigint) : BigInt(r.start);
+          const e = typeof r.end === 'bigint' ? (r.end as unknown as bigint) : BigInt(r.end);
+          if (s > e || s <= prevEnd + 1n) {
+            isCanonical = false;
+            break;
+          }
+          if (foundIdx === -1 && s <= target && target <= e) {
+            foundIdx = i;
+          }
+          prevEnd = e;
         }
-        if (foundIdx === -1 && s <= target && target <= e) {
-          foundIdx = i;
+      } else {
+        for (let i = 1; i < len; i++) {
+          const r = this[i];
+          const s = BigInt(r.start);
+          const e = BigInt(r.end);
+          if (s > e || s <= prevEnd + 1n) {
+            isCanonical = false;
+            break;
+          }
+          if (foundIdx === -1 && s <= target && target <= e) {
+            foundIdx = i;
+          }
+          prevEnd = e;
         }
-        prevEnd = e;
-      }
-    } else {
-      for (let i = 1; i < len; i++) {
-        const r = this[i];
-        const s = BigInt(r.start);
-        const e = BigInt(r.end);
-        if (s <= prevEnd + 1n) {
-          isCanonical = false;
-          break;
-        }
-        if (foundIdx === -1 && s <= target && target <= e) {
-          foundIdx = i;
-        }
-        prevEnd = e;
       }
     }
 

@@ -11,7 +11,6 @@ import { parseInlineCustomData } from '../api-indexer/metadata/inlineCustomData.
 import { generateAliasAddressForIBCBackedDenom } from './aliases.js';
 import {
   evaluatePermissionState,
-  hasCollectionApprovalBlanketLock,
   hasScopedAddressApprovalLock,
   hasScopedMintApprovalLock,
   isExplicitNonMintWhitelist
@@ -373,7 +372,7 @@ export function auditNormalizedCollection(colInput: unknown, contextInput?: stri
     // transferTimes, tokenIds, ownershipTimes, approvalId) is set to its
     // wildcard value AND permanentlyForbiddenTimes covers forever, under
     // first-match-wins ordering.
-    const hasBlanketLock = approvalPermState === 'FORBIDDEN' || hasCollectionApprovalBlanketLock(approvalPerms);
+    const hasBlanketLock = approvalPermState === 'FORBIDDEN';
     // Backing lock: BOTH fromListId: backingAddress (deposits) and
     // toListId: backingAddress (withdrawals) — or 'All' — must be
     // permanently forbidden across all remaining scope dimensions under

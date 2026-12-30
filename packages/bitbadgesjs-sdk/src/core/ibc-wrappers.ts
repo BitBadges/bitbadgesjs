@@ -749,7 +749,20 @@ export class InvariantsAddObject<T extends NumberType> extends BaseNumberTypeCla
     out.noForcefulPostMintTransfers = this.noForcefulPostMintTransfers;
     out.disablePoolCreation = this.disablePoolCreation;
     out.evmQueryChallenges =
-      this.evmQueryChallenges !== undefined ? (clonePlainForConvert(this.evmQueryChallenges) as unknown as iEVMQueryChallenge<U>[]) : undefined;
+      this.evmQueryChallenges !== undefined
+        ? this.evmQueryChallenges.map((c: any) => {
+            if (c && typeof c === 'object') {
+              if (typeof c.convert === 'function') {
+                return c.convert(convertFunction);
+              }
+              if (typeof c.getNumberFieldNames === 'function') {
+                return convertClassPropertiesAndMaintainNumberTypes(c, convertFunction);
+              }
+              return clonePlainForConvert(c);
+            }
+            return c;
+          })
+        : undefined;
     return out;
   }
 

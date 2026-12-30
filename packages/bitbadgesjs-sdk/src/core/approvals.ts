@@ -372,10 +372,9 @@ export class OutgoingApprovalCriteria<T extends NumberType>
   predeterminedBalances?: PredeterminedBalances<T>;
   approvalAmounts?: ApprovalAmounts<T>;
   maxNumTransfers?: MaxNumTransfers<T>;
-  autoDeletionOptions?: AutoDeletionOptions<T>;
-
   requireToEqualsInitiatedBy?: boolean;
   requireToDoesNotEqualInitiatedBy?: boolean;
+  autoDeletionOptions?: AutoDeletionOptions<T>;
   coinTransfers?: CoinTransfer<T>[] | undefined;
   dynamicStoreChallenges?: DynamicStoreChallenge<T>[];
   ethSignatureChallenges?: ETHSignatureChallenge[];

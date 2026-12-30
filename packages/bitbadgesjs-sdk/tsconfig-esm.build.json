@@ -6,6 +6,7 @@
     },
     "target": "ESNext",
     "module": "ESNext",
+    "useDefineForClassFields": false,
     "moduleResolution": "node",
     "outDir": "dist/esm",
     "lib": ["DOM", "es2019", "es2021", "es2022", "es2023"],

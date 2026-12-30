@@ -53,6 +53,7 @@ import {
 import {
   AliasPath,
   AliasPathWithDetails,
+  ApprovalIdentifierDetails,
   CoinTransfer,
   CollectionInvariants,
   CollectionInvariantsWithDetails,
@@ -72,11 +73,16 @@ import {
 } from './misc.js';
 import {
   ActionPermission,
+  CollectionApprovalPermissionWithDetails,
   CollectionPermissions,
+  CollectionPermissionsWithDetails,
   TokenIdsActionPermission,
   UserIncomingApprovalPermission,
+  UserIncomingApprovalPermissionWithDetails,
   UserOutgoingApprovalPermission,
-  UserPermissions
+  UserOutgoingApprovalPermissionWithDetails,
+  UserPermissions,
+  UserPermissionsWithDetails
 } from './permissions.js';
 import { normalizeForReview } from './review-normalize.js';
 import { reviewCollection } from './review.js';
@@ -406,7 +412,66 @@ describe('Hot-path Pass #2 functional & serialization parity', () => {
         ['UserPermissions', new UserPermissions(userPermsData)],
         ['UserOutgoingApprovalPermission', new UserOutgoingApprovalPermission(userPermsData.canUpdateOutgoingApprovals[0])],
         ['UserIncomingApprovalPermission', new UserIncomingApprovalPermission(userPermsData.canUpdateIncomingApprovals[0])],
+        [
+          'UserOutgoingApprovalPermissionWithDetails',
+          new UserOutgoingApprovalPermissionWithDetails({
+            ...userPermsData.canUpdateOutgoingApprovals[0],
+            toList: AddressList.Reserved('All'),
+            initiatedByList: AddressList.Reserved('All')
+          })
+        ],
+        [
+          'UserIncomingApprovalPermissionWithDetails',
+          new UserIncomingApprovalPermissionWithDetails({
+            ...userPermsData.canUpdateIncomingApprovals[0],
+            fromList: AddressList.Reserved('All'),
+            initiatedByList: AddressList.Reserved('All')
+          })
+        ],
+        [
+          'UserPermissionsWithDetails',
+          new UserPermissionsWithDetails({
+            ...userPermsData,
+            canUpdateOutgoingApprovals: [
+              {
+                ...userPermsData.canUpdateOutgoingApprovals[0],
+                toList: AddressList.Reserved('All'),
+                initiatedByList: AddressList.Reserved('All')
+              }
+            ],
+            canUpdateIncomingApprovals: [
+              {
+                ...userPermsData.canUpdateIncomingApprovals[0],
+                fromList: AddressList.Reserved('All'),
+                initiatedByList: AddressList.Reserved('All')
+              }
+            ]
+          })
+        ],
         ['CollectionPermissions', new CollectionPermissions(basePerms)],
+        [
+          'CollectionApprovalPermissionWithDetails',
+          new CollectionApprovalPermissionWithDetails({
+            ...basePerms.canUpdateCollectionApprovals[0],
+            fromList: AddressList.Reserved('Mint'),
+            toList: AddressList.Reserved('All'),
+            initiatedByList: AddressList.Reserved('All')
+          })
+        ],
+        [
+          'CollectionPermissionsWithDetails',
+          new CollectionPermissionsWithDetails({
+            ...basePerms,
+            canUpdateCollectionApprovals: [
+              {
+                ...basePerms.canUpdateCollectionApprovals[0],
+                fromList: AddressList.Reserved('Mint'),
+                toList: AddressList.Reserved('All'),
+                initiatedByList: AddressList.Reserved('All')
+              }
+            ]
+          })
+        ],
         ['ActionPermission', new ActionPermission(basePerms.canDeleteCollection[0])],
         ['TokenIdsActionPermission', new TokenIdsActionPermission(basePerms.canUpdateValidTokenIds[0])],
         ['ConversionSideAWithDenom', new ConversionSideAWithDenom({ amount: '100', denom: 'ubadge' })],
@@ -458,9 +523,38 @@ describe('Hot-path Pass #2 functional & serialization parity', () => {
         ['EVMQueryChallengeWithDetails', new EVMQueryChallengeWithDetails({ ...fullCriteriaData.evmQueryChallenges[0], metadata: { name: 'Check' } as any })],
         ['CollectionInvariants', new CollectionInvariants({ noCustomOwnershipTimes: true, maxSupplyPerId: '1', cosmosCoinBackedPath: { address: 'bb1py4mfpg6uf59qkyzg0nmau322c5873eeysp5ue', conversion: backedAddData.conversion }, noForcefulPostMintTransfers: true, disablePoolCreation: false, evmQueryChallenges: fullCriteriaData.evmQueryChallenges })],
         ['CollectionInvariantsWithDetails', new CollectionInvariantsWithDetails({ noCustomOwnershipTimes: true, maxSupplyPerId: '1', cosmosCoinBackedPath: { address: 'bb1py4mfpg6uf59qkyzg0nmau322c5873eeysp5ue', conversion: backedAddData.conversion }, noForcefulPostMintTransfers: true, disablePoolCreation: false, evmQueryChallenges: fullCriteriaData.evmQueryChallenges })],
+        ['ApprovalIdentifierDetails', new ApprovalIdentifierDetails({ approvalId: 'a1', approvalLevel: 'collection', approverAddress: '', version: '3' })],
         ['ActivityDoc', new ActivityDoc({ timestamp: '1700000000000', block: '100', _docId: 'a1' })],
         ['CoinTransferItem', new CoinTransferItem({ amount: '500', denom: 'ubadge', from: 'bb1a', to: 'bb1b', isProtocolFee: false })],
-        ['TransferActivityDoc', new TransferActivityDoc({ _docId: 't1', timestamp: '1700000000000', block: '100', to: ['bb1b'], from: 'Mint', initiatedBy: 'bb1a', collectionId: '1', balances: [{ amount: '1', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: FULL_TIME_STR }], coinTransfers: [{ amount: '500', denom: 'ubadge', from: 'bb1a', to: 'bb1b', isProtocolFee: false }], tokenId: '1', price: '500', volume: '500', denom: 'ubadge' })],
+        [
+          'TransferActivityDoc',
+          new TransferActivityDoc({
+            _docId: 't1',
+            timestamp: '1700000000000',
+            block: '100',
+            to: ['bb1b'],
+            from: 'Mint',
+            initiatedBy: 'bb1a',
+            collectionId: '1',
+            balances: [{ amount: '1', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: FULL_TIME_STR }],
+            memo: 'hello',
+            precalculateBalancesFromApproval: {
+              approvalId: 'pub-mint',
+              approvalLevel: 'collection',
+              approverAddress: '',
+              version: '2',
+              precalculationOptions: { overrideTimestamp: '1234', tokenIdsOverride: [{ start: '1', end: '2' }], scalingMultiplier: '3' }
+            },
+            prioritizedApprovals: [{ approvalId: 'pub-mint', approvalLevel: 'collection', approverAddress: '', version: '3' }],
+            precalculationOptions: { overrideTimestamp: '5678', tokenIdsOverride: [{ start: '2', end: '4' }], scalingMultiplier: '4' },
+            coinTransfers: [{ amount: '500', denom: 'ubadge', from: 'bb1a', to: 'bb1b', isProtocolFee: false }],
+            approvalsUsed: [{ approvalId: 'pub-mint', approvalLevel: 'collection', approverAddress: '', version: '7' }],
+            tokenId: '1',
+            price: '500',
+            volume: '500',
+            denom: 'ubadge'
+          })
+        ],
         ['ApprovalTrackerDoc', new ApprovalTrackerDoc({ _docId: 'trk1', numTransfers: '5', amounts: [{ amount: '5', tokenIds: [{ start: '1', end: '5' }], ownershipTimes: FULL_TIME_STR }], collectionId: '1', approvalId: 'a1', amountTrackerId: 'at1', approvalLevel: 'collection', approverAddress: '', trackerType: 'overall', approvedAddress: 'Total', lastUpdatedAt: '1700000000000' })],
         ['UsedLeafStatus', new UsedLeafStatus({ leafIndex: '3', usedBy: 'bb1a' })],
         ['MerkleChallengeTrackerDoc', new MerkleChallengeTrackerDoc({ _docId: 'm1', collectionId: '1', challengeTrackerId: 'c1', approvalLevel: 'collection', approverAddress: '', usedLeafIndices: [{ leafIndex: '0', usedBy: 'bb1a' }], approvalId: 'a1' })],
@@ -558,6 +652,56 @@ describe('Hot-path Pass #2 functional & serialization parity', () => {
       for (const [label, inst] of instances) {
         assertExactCloneAndConvertParity(label, inst);
       }
+
+      // Explicit conversion checks for nested version / gasLimit fields
+      const act = new TransferActivityDoc<string>({
+        _docId: 't-ver',
+        timestamp: '1700000000000',
+        block: '100',
+        to: ['bb1b'],
+        from: 'Mint',
+        initiatedBy: 'bb1a',
+        collectionId: '1',
+        balances: [{ amount: '1', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: FULL_TIME_STR }],
+        prioritizedApprovals: [{ approvalId: 'pub-mint', approvalLevel: 'collection', approverAddress: '', version: '3' }],
+        approvalsUsed: [{ approvalId: 'pub-mint', approvalLevel: 'collection', approverAddress: '', version: '7' }],
+        precalculateBalancesFromApproval: {
+          approvalId: 'pub-mint',
+          approvalLevel: 'collection',
+          approverAddress: '',
+          version: '2',
+          precalculationOptions: { overrideTimestamp: '1234', tokenIdsOverride: [{ start: '1', end: '2' }], scalingMultiplier: '3' }
+        },
+        precalculationOptions: { overrideTimestamp: '5678', tokenIdsOverride: [{ start: '2', end: '4' }], scalingMultiplier: '4' }
+      });
+      const actBig = act.convert(BigIntify);
+      expect(typeof actBig.prioritizedApprovals![0].version).toBe('bigint');
+      expect(actBig.prioritizedApprovals![0].version).toBe(3n);
+      expect(typeof actBig.approvalsUsed![0].version).toBe('bigint');
+      expect(actBig.approvalsUsed![0].version).toBe(7n);
+      expect(actBig.precalculateBalancesFromApproval!.version).toBe(2n);
+      expect(actBig.precalculationOptions!.overrideTimestamp).toBe(5678n);
+
+      const invWithClass = new InvariantsAddObject<string>({
+        noCustomOwnershipTimes: true,
+        maxSupplyPerId: '1',
+        noForcefulPostMintTransfers: true,
+        disablePoolCreation: false,
+        evmQueryChallenges: [
+          new EVMQueryChallenge<string>({
+            contractAddress: '0x0000000000000000000000000000000000000001',
+            calldata: '0x1234',
+            expectedResult: '0x01',
+            comparisonOperator: 'eq',
+            gasLimit: '100000',
+            uri: '',
+            customData: ''
+          })
+        ]
+      });
+      const invWithClassBig = invWithClass.convert(BigIntify);
+      expect(invWithClassBig.evmQueryChallenges![0].gasLimit).toBe(100000n);
+      expect(invWithClassBig.toJsonString()).toBe(legacyConvert(invWithClass, BigIntify).toJsonString());
     });
   });
 
@@ -633,6 +777,20 @@ describe('Hot-path Pass #2 functional & serialization parity', () => {
           expect(idx).toBe(BigInt(expectedIdx));
           expect(arr.searchIfExists(q)).toBe(expectedIdx !== -1);
         }
+      }
+
+      // Inverted-range counterexample: [{ start: 10n, end: 5n }, { start: 8n, end: 12n }]
+      // Must NOT falsely pass canonicality; must match sortAndMerge() + binary search
+      const invertedArr = UintRangeArray.From<bigint>([
+        { start: 10n, end: 5n },
+        { start: 8n, end: 12n }
+      ]);
+      const invertedCanonical = invertedArr.clone().sortAndMerge();
+      for (const q of [4n, 5n, 7n, 8n, 9n, 10n, 12n, 13n]) {
+        const [idx, found] = invertedArr.search(q);
+        const expectedIdx = invertedCanonical.findIndex((r) => r.start <= q && q <= r.end);
+        expect(found).toBe(expectedIdx !== -1);
+        expect(idx).toBe(BigInt(expectedIdx));
       }
     });
   });

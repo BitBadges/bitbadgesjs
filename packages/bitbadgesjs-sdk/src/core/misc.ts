@@ -428,6 +428,20 @@ export class ApprovalIdentifierDetails<T extends NumberType>
     return new ApprovalIdentifierDetails<T>({ ...this });
   }
 
+  convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ApprovalIdentifierDetails<U> {
+    if (this.constructor !== ApprovalIdentifierDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ApprovalIdentifierDetails<U>;
+    }
+    const out = Object.create(ApprovalIdentifierDetails.prototype) as ApprovalIdentifierDetails<U>;
+    out.approvalId = this.approvalId;
+    out.approvalLevel = this.approvalLevel;
+    out.approverAddress = this.approverAddress;
+    const v = this.version;
+    const vt = typeof v;
+    out.version = vt === 'bigint' || vt === 'number' || vt === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    return out;
+  }
+
   static fromJson<U extends NumberType>(
     jsonValue: JsonValue,
     convertFunction: (item: NumberType) => U,

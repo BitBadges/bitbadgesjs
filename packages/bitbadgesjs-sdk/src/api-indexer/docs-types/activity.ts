@@ -123,13 +123,11 @@ export class TransferActivityDoc<T extends NumberType> extends ActivityDoc<T> im
   from: BitBadgesAddress;
   balances: BalanceArray<T>;
   collectionId: CollectionId;
-  initiatedBy: BitBadgesAddress;
-  txHash?: string;
-
   memo?: string;
   precalculateBalancesFromApproval?: PrecalculateBalancesFromApprovalDetails<T>;
   prioritizedApprovals?: ApprovalIdentifierDetails<T>[];
-
+  initiatedBy: BitBadgesAddress;
+  txHash?: string;
   private?: boolean | undefined;
   precalculationOptions?: PrecalculationOptions<T>;
   coinTransfers?: CoinTransferItem<T>[];
@@ -237,8 +235,8 @@ export class TransferActivityDoc<T extends NumberType> extends ActivityDoc<T> im
         ).convert(convertFunction)
       : undefined;
     out.prioritizedApprovals = this.prioritizedApprovals
-      ? this.prioritizedApprovals.map((x) =>
-          (x?.constructor === ApprovalIdentifierDetails ? x.clone() : new ApprovalIdentifierDetails(deepCopyPrimitives(x))) as unknown as ApprovalIdentifierDetails<U>
+      ? this.prioritizedApprovals.map(
+          (x) => (x?.constructor === ApprovalIdentifierDetails ? x : new ApprovalIdentifierDetails(x)).convert(convertFunction) as ApprovalIdentifierDetails<U>
         )
       : undefined;
     out.initiatedBy = this.initiatedBy;
@@ -254,8 +252,8 @@ export class TransferActivityDoc<T extends NumberType> extends ActivityDoc<T> im
       ? this.coinTransfers.map((x) => (x?.constructor === CoinTransferItem ? x : new CoinTransferItem(x)).convert(convertFunction))
       : undefined;
     out.approvalsUsed = this.approvalsUsed
-      ? this.approvalsUsed.map((x) =>
-          (x?.constructor === ApprovalIdentifierDetails ? x.clone() : new ApprovalIdentifierDetails(deepCopyPrimitives(x))) as unknown as ApprovalIdentifierDetails<U>
+      ? this.approvalsUsed.map(
+          (x) => (x?.constructor === ApprovalIdentifierDetails ? x : new ApprovalIdentifierDetails(x)).convert(convertFunction) as ApprovalIdentifierDetails<U>
         )
       : undefined;
     out.tokenId = this.tokenId !== undefined ? convNum(this.tokenId) : undefined;

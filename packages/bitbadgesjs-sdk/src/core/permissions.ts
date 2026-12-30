@@ -364,10 +364,10 @@ export class UserIncomingApprovalPermission<T extends NumberType>
 {
   fromListId: string;
   initiatedByListId: string;
+  approvalId: string;
   transferTimes: UintRangeArray<T>;
   tokenIds: UintRangeArray<T>;
   ownershipTimes: UintRangeArray<T>;
-  approvalId: string;
   permanentlyPermittedTimes: UintRangeArray<T>;
   permanentlyForbiddenTimes: UintRangeArray<T>;
 
@@ -379,7 +379,6 @@ export class UserIncomingApprovalPermission<T extends NumberType>
     this.transferTimes = UintRangeArray.From(msg.transferTimes);
     this.tokenIds = UintRangeArray.From(msg.tokenIds);
     this.ownershipTimes = UintRangeArray.From(msg.ownershipTimes);
-    this.approvalId = msg.approvalId;
     this.permanentlyPermittedTimes = UintRangeArray.From(msg.permanentlyPermittedTimes);
     this.permanentlyForbiddenTimes = UintRangeArray.From(msg.permanentlyForbiddenTimes);
   }

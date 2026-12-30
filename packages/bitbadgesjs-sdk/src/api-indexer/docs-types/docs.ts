@@ -334,10 +334,10 @@ export class FloorPriceHistory<T extends NumberType> extends BaseNumberTypeClass
  * @category Approvals
  */
 export class TokenFloorPriceDoc<T extends NumberType> extends BaseNumberTypeClass<TokenFloorPriceDoc<T>> implements iTokenFloorPriceDoc<T> {
-  collectionId: CollectionId;
-  tokenId: T;
   _docId: string;
   _id?: string | undefined;
+  collectionId: CollectionId;
+  tokenId: T;
   floorPrices?: CosmosCoin<T>[];
   floorPriceHistory?: iFloorPriceHistory<T>[] | undefined;
 
@@ -484,8 +484,8 @@ export class CollectionDoc<T extends NumberType>
   createdBlock: T;
   createdTimestamp: UNIXMilliTimestamp<T>;
   updateHistory: UpdateHistory<T>[];
-  validTokenIds: UintRangeArray<T>;
   mintEscrowAddress: string;
+  validTokenIds: UintRangeArray<T>;
   cosmosCoinWrapperPaths: CosmosCoinWrapperPath<T>[];
   aliasPaths: AliasPath<T>[];
   invariants: CollectionInvariants<T>;
@@ -1728,12 +1728,12 @@ export class ClaimBuilderDoc<T extends NumberType> extends BaseNumberTypeClass<C
  * @category Approvals / Transferability
  */
 export class ApprovalTrackerDoc<T extends NumberType> extends BaseNumberTypeClass<ApprovalTrackerDoc<T>> implements iApprovalTrackerDoc<T> {
-  _docId: string;
-  _id?: string;
   numTransfers: T;
   amounts: BalanceArray<T>;
-  collectionId: CollectionId;
+  _docId: string;
+  _id?: string;
   approvalId: string;
+  collectionId: CollectionId;
   amountTrackerId: string;
   approvalLevel: string;
   approverAddress: BitBadgesAddress;
