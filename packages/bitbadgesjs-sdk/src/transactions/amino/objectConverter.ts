@@ -108,6 +108,7 @@ import {
   MsgExitSwapExternAmountOutResponse
 } from '@/proto/gamm/v1beta1/tx_pb.js';
 import { MsgCreateBalancerPool, MsgCreateBalancerPoolResponse } from '@/proto/gamm/poolmodels/balancer/tx_pb.js';
+import { createProtoAnyResolver, type ProtoAnyResolver } from '@/core/protocolVersion.js';
 
 export const ProtoTypeRegistry: ReturnType<typeof createRegistry> = createRegistry(
   MsgSendWithAliasRouting,
@@ -222,6 +223,12 @@ export const ProtoTypeRegistry: ReturnType<typeof createRegistry> = createRegist
   ThresholdDecisionPolicy,
   PercentageDecisionPolicy
 );
+
+/**
+ * Side-effect-free `ProtoAnyResolver` backed by the full `ProtoTypeRegistry`.
+ * Passed explicitly by transaction and EIP-712 entrypoints (no module-load side effects).
+ */
+export const PROTO_REGISTRY_ANY_RESOLVER: ProtoAnyResolver = createProtoAnyResolver(ProtoTypeRegistry);
 
 /**
  * Set of utilities to convert between wrapped Protobuf Messages, Protobuf-

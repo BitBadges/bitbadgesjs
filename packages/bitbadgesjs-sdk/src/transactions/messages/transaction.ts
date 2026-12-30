@@ -3,7 +3,7 @@ import { PubKey as SECP256k1 } from '@/proto/cosmos/crypto/secp256k1/keys_pb.js'
 import { PubKey as ETHSECP256k1 } from '@/proto/cosmos/evm/crypto/v1/ethsecp256k1/keys_pb.js';
 import { SignMode } from '@/proto/cosmos/tx/signing/v1beta1/signing_pb.js';
 import { AuthInfo, Fee, ModeInfo, ModeInfo_Single, SignDoc, SignerInfo, TxBody } from '@/proto/cosmos/tx/v1beta1/tx_pb.js';
-import { convertProtoMessageToObject, ProtoTypeRegistry } from '@/transactions/amino/objectConverter.js';
+import { convertProtoMessageToObject, PROTO_REGISTRY_ANY_RESOLVER, ProtoTypeRegistry } from '@/transactions/amino/objectConverter.js';
 import { AminoTypes } from '@/transactions/amino/registry.js';
 import type { Any, FieldInfo, MessageType } from '@bufbuild/protobuf';
 import { getBytes, keccak256 as keccak256Hex, sha256 as sha256Hex } from 'ethers';
@@ -12,6 +12,7 @@ import { makeSignDoc, serializeSignDoc, StdFee } from './signDoc.js';
 import type { MessageGenerated } from './utils.js';
 import { createAnyMessage } from './utils.js';
 import { CUSTOMTYPE_FIELDS_BY_MESSAGE } from './customtype-fields.generated.js';
+import { applyProtocolCompatibility, type ProtocolCompatOptions } from '@/core/protocolVersion.js';
 
 export const SIGN_DIRECT = SignMode.DIRECT;
 export const LEGACY_AMINO = SignMode.LEGACY_AMINO_JSON;
@@ -372,15 +373,22 @@ export function createTransactionWithMultipleMessages(
   // (cosmos.crypto.secp256k1.PubKey). That verifier checks sha256(signDoc).
   // Pass 'ethsecp256k1' to keep the keccak digest and the eth pubkey type.
   // EIP-712 / browser / EVM signing do not read these signBytes.
-  pubKeyType: SignerPubKeyType = 'secp256k1'
+  pubKeyType: SignerPubKeyType = 'secp256k1',
+  protocolCompat?: ProtocolCompatOptions
 ) {
-  const body = createBodyWithMultipleMessages(messages, memo);
+  const checkedMessages = applyProtocolCompatibility(
+    messages,
+    protocolCompat
+      ? { anyResolver: PROTO_REGISTRY_ANY_RESOLVER, ...protocolCompat }
+      : undefined
+  );
+  const body = createBodyWithMultipleMessages(checkedMessages, memo);
   const feeMessage = createFee(fee, denom, gasLimit);
   const pubKeyDecoded = Buffer.from(pubKey, 'base64');
   const hashAlgorithm = signHashAlgorithmForPubKey(pubKeyType);
   const makeSignerInfo = pubKeyType === 'ethsecp256k1' ? createSignerInfoEthsecp256k1 : createSignerInfo;
 
-  const aminoRaw = aminoSignDocBytes(messages, memo, fee, denom, gasLimit, sequence, accountNumber, chainId);
+  const aminoRaw = aminoSignDocBytes(checkedMessages, memo, fee, denom, gasLimit, sequence, accountNumber, chainId);
   const aminoSignDocBytesOut = aminoRaw ?? new Uint8Array();
   const aminoSignDigest = aminoRaw ? digestForPubKeyType(aminoRaw, pubKeyType) : '';
 
@@ -423,7 +431,20 @@ export function createTransaction(
   sequence: Uint64Like,
   accountNumber: Uint64Like,
   chainId: string,
-  pubKeyType: SignerPubKeyType = 'secp256k1'
+  pubKeyType: SignerPubKeyType = 'secp256k1',
+  protocolCompat?: ProtocolCompatOptions
 ) {
-  return createTransactionWithMultipleMessages([message], memo, fee, denom, gasLimit, pubKey, sequence, accountNumber, chainId, pubKeyType);
+  return createTransactionWithMultipleMessages(
+    [message],
+    memo,
+    fee,
+    denom,
+    gasLimit,
+    pubKey,
+    sequence,
+    accountNumber,
+    chainId,
+    pubKeyType,
+    protocolCompat
+  );
 }

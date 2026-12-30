@@ -6,6 +6,13 @@ import { createProtoMsg } from '../transactions/messages/utils.js';
 import type { MessageGenerated } from '../transactions/messages/utils.js';
 import { wrapTxToTypedData } from './wrap.js';
 import type { EIP712TypedData } from './types.js';
+import {
+  applyProtocolCompatibility,
+  type ChainProtocolVersion,
+  type ProtoAnyResolver,
+  type ProtocolCompatMode
+} from '../core/protocolVersion.js';
+import { PROTO_REGISTRY_ANY_RESOLVER } from '../transactions/amino/objectConverter.js';
 
 /**
  * High-level helper that mirrors the inputs `createTransactionWithMultipleMessages`
@@ -26,17 +33,39 @@ export interface BuildEIP712Args {
   memo?: string;
   sequence: Uint64Like;
   accountNumber: Uint64Like;
+  /** Target chain protocol version (e.g. `36` for mainnet v36, `37` for v37+). */
+  protocolVersion?: ChainProtocolVersion;
+  /** Protocol compatibility mode (`'strict' | 'strip' | 'off'`). Defaults to `'strict'` when `protocolVersion` is passed. */
+  protocolCompatMode?: ProtocolCompatMode;
+  /** Optional custom `google.protobuf.Any` resolver (defaults to `PROTO_REGISTRY_ANY_RESOLVER`). */
+  anyResolver?: ProtoAnyResolver | null;
 }
 
 export function buildEIP712TypedData(args: BuildEIP712Args): EIP712TypedData {
-  const generated: MessageGenerated[] = args.messages.map((m) =>
+  const protocolCompat =
+    args.protocolVersion !== undefined || args.protocolCompatMode !== undefined
+      ? {
+          protocolVersion: args.protocolVersion,
+          protocolCompatMode: args.protocolCompatMode,
+          anyResolver: args.anyResolver !== undefined ? args.anyResolver : PROTO_REGISTRY_ANY_RESOLVER
+        }
+      : undefined;
+  const checkedMessages = applyProtocolCompatibility(args.messages, protocolCompat);
+  const generated: MessageGenerated[] = checkedMessages.map((m) => {
     // Already a wrapped { message, path } envelope?
-    m && typeof m === 'object' && 'path' in m && 'message' in m ? (m as MessageGenerated) : createProtoMsg(m)
-  );
+    if (m && typeof m === 'object' && 'path' in m && 'message' in m) {
+      return m as MessageGenerated;
+    }
+    // SDK message with toProto()?
+    const protoMsg = m && typeof (m as any).toProto === 'function' ? (m as any).toProto() : m;
+    return createProtoMsg(protoMsg);
+  });
   const aminoMsgs = convertProtoMessagesToAmino(generated);
   const stdFee = createStdFee(args.fee.amount, args.fee.denom, args.fee.gas);
   const signDoc = makeSignDoc(aminoMsgs, stdFee, args.cosmosChainId, args.memo ?? '', args.accountNumber, args.sequence);
-  return wrapTxToTypedData(signDoc as unknown as Record<string, unknown>, args.eip155ChainId);
+  // Defense-in-depth: also enforce/strip on the flattened Amino SignDoc so unpacked Any
+  // messages or explicit zero-value higher-version fields never leak into EIP-712 types.
+  return wrapTxToTypedData(signDoc as unknown as Record<string, unknown>, args.eip155ChainId, protocolCompat);
 }
 
 /**

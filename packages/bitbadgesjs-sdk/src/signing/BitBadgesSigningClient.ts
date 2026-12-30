@@ -24,6 +24,7 @@ import {
   type TransactionMessage
 } from './types.js';
 import { parseSimulationEvents, calculateNetChanges, type SimulationEvent, type TxMessageInfo } from '@/core/simulation.js';
+import { ProtocolVersionError, type ChainProtocolVersion, type ProtocolCompatMode } from '@/core/protocolVersion.js';
 
 /** Default gas limit for Cosmos transactions */
 const DEFAULT_GAS_LIMIT = 400000;
@@ -96,6 +97,8 @@ export class BitBadgesSigningClient {
   private readonly defaultGasLimit: number;
   private readonly evmPrecompileGasLimit: number;
   private readonly apiKey?: string;
+  private readonly protocolVersion?: ChainProtocolVersion;
+  private readonly protocolCompatMode?: ProtocolCompatMode;
   private readonly axiosInstance: AxiosInstance;
 
   // Cached account info
@@ -132,6 +135,8 @@ export class BitBadgesSigningClient {
     this.evmPrecompileGasLimit = validateGasLimit(options.evmPrecompileGasLimit ?? DEFAULT_EVM_PRECOMPILE_GAS_LIMIT);
 
     this.apiKey = options.apiKey || (typeof process !== 'undefined' ? process.env?.BITBADGES_API_KEY : undefined);
+    this.protocolVersion = options.protocolVersion;
+    this.protocolCompatMode = options.protocolCompatMode;
 
     // The default header still carries the key. A request interceptor keeps it
     // only when the resolved host matches apiUrl, and drops it for LCD, RPC,
@@ -332,7 +337,15 @@ export class BitBadgesSigningClient {
    * @param options - Optional memo
    * @returns Simulation result with gas estimates
    */
-  async simulate(messages: TransactionMessage[], options?: { memo?: string; gasMultiplier?: number }): Promise<SimulateResult> {
+  async simulate(
+    messages: TransactionMessage[],
+    options?: {
+      memo?: string;
+      gasMultiplier?: number;
+      protocolVersion?: ChainProtocolVersion;
+      protocolCompatMode?: ProtocolCompatMode;
+    }
+  ): Promise<SimulateResult> {
     // EVM path: use eth_estimateGas via the adapter's provider
     if (this.adapter.chainType === 'evm') {
       return this.simulateEvm(messages, options);
@@ -347,7 +360,12 @@ export class BitBadgesSigningClient {
    */
   private async simulateCosmos(
     messages: TransactionMessage[],
-    options?: { memo?: string; gasMultiplier?: number },
+    options?: {
+      memo?: string;
+      gasMultiplier?: number;
+      protocolVersion?: ChainProtocolVersion;
+      protocolCompatMode?: ProtocolCompatMode;
+    },
     eip712 = false
   ): Promise<SimulateResult> {
     const accountInfo = await this.getAccountInfo();
@@ -361,6 +379,8 @@ export class BitBadgesSigningClient {
 
     // Create a dummy signature for simulation
     const dummySignature = '0'.repeat(128);
+    const protocolVersion = options?.protocolVersion ?? this.protocolVersion;
+    const protocolCompatMode = options?.protocolCompatMode ?? this.protocolCompatMode;
 
     const txContext: TxContext = {
       chainIdOverride: this.chainId,
@@ -372,7 +392,9 @@ export class BitBadgesSigningClient {
       },
       // Simulation skips the fee floor; a guessed fee can falsely reject balance sweeps.
       fee: { ...this.calculateFee(this.defaultGasLimit), amount: '0' },
-      memo: options?.memo || ''
+      memo: options?.memo || '',
+      protocolVersion,
+      protocolCompatMode
     };
 
     const broadcastBody = eip712
@@ -384,7 +406,9 @@ export class BitBadgesSigningClient {
           sequence: accountInfo.sequence,
           fee: { ...txContext.fee!, gas: Number(txContext.fee!.gas) },
           memo: options?.memo,
-          signatureHex: '0x' + '00'.repeat(65)
+          signatureHex: '0x' + '00'.repeat(65),
+          protocolVersion,
+          protocolCompatMode
         })
       : createTxBroadcastBody(txContext, protoMessages, dummySignature);
 
@@ -416,7 +440,15 @@ export class BitBadgesSigningClient {
   /**
    * Simulate via EVM eth_estimateGas.
    */
-  private async simulateEvm(messages: TransactionMessage[], options?: { memo?: string; gasMultiplier?: number }): Promise<SimulateResult> {
+  private async simulateEvm(
+    messages: TransactionMessage[],
+    options?: {
+      memo?: string;
+      gasMultiplier?: number;
+      protocolVersion?: ChainProtocolVersion;
+      protocolCompatMode?: ProtocolCompatMode;
+    }
+  ): Promise<SimulateResult> {
     if (!this.adapter.estimateEvmGas) {
       throw new Error('EVM adapter does not support gas estimation. Ensure a provider is connected.');
     }
@@ -428,7 +460,9 @@ export class BitBadgesSigningClient {
       chainIdOverride: this.chainId,
       evmAddress: this.adapter.address,
       fee: this.calculateFee(this.evmPrecompileGasLimit),
-      memo: options?.memo || ''
+      memo: options?.memo || '',
+      protocolVersion: options?.protocolVersion ?? this.protocolVersion,
+      protocolCompatMode: options?.protocolCompatMode ?? this.protocolCompatMode
     };
 
     const payload = createTransactionPayload(txContext, protoMessages);
@@ -459,7 +493,14 @@ export class BitBadgesSigningClient {
    * Used internally by simulateAndReview when the primary path is EVM
    * (since EVM estimateGas does not return events).
    */
-  private async simulateCosmosForEvents(messages: TransactionMessage[], options?: { memo?: string }): Promise<SimulationEvent[]> {
+  private async simulateCosmosForEvents(
+    messages: TransactionMessage[],
+    options?: {
+      memo?: string;
+      protocolVersion?: ChainProtocolVersion;
+      protocolCompatMode?: ProtocolCompatMode;
+    }
+  ): Promise<SimulationEvent[]> {
     try {
       const accountInfo = await this.getAccountInfo();
       const protoMessages = this.normalizeMessages(messages);
@@ -486,13 +527,18 @@ export class BitBadgesSigningClient {
           publicKey
         },
         fee: this.calculateFee(this.defaultGasLimit),
-        memo: options?.memo || ''
+        memo: options?.memo || '',
+        protocolVersion: options?.protocolVersion ?? this.protocolVersion,
+        protocolCompatMode: options?.protocolCompatMode ?? this.protocolCompatMode
       };
 
       const broadcastBody = createTxBroadcastBody(txContext, protoMessages, dummySignature);
       const response = await this.axiosInstance.post(`${this.apiUrl}/api/v0/simulate`, JSON.parse(broadcastBody));
       return response.data.result?.events || [];
-    } catch {
+    } catch (err) {
+      if (err instanceof ProtocolVersionError) {
+        throw err;
+      }
       // If Cosmos simulation fails for EVM path, return empty events
       return [];
     }
@@ -527,11 +573,24 @@ export class BitBadgesSigningClient {
    * console.log('Badge changes:', review.netChanges.badgeChanges);
    * ```
    */
-  async simulateAndReview(messages: TransactionMessage[], options?: { memo?: string; txsInfo?: TxMessageInfo[] }): Promise<SimulateAndReviewResult> {
+  async simulateAndReview(
+    messages: TransactionMessage[],
+    options?: {
+      memo?: string;
+      txsInfo?: TxMessageInfo[];
+      protocolVersion?: ChainProtocolVersion;
+      protocolCompatMode?: ProtocolCompatMode;
+    }
+  ): Promise<SimulateAndReviewResult> {
     const txsInfo = options?.txsInfo || [];
+    const simOpts = {
+      memo: options?.memo,
+      protocolVersion: options?.protocolVersion,
+      protocolCompatMode: options?.protocolCompatMode
+    };
 
     // Get gas estimation via the standard path
-    const simResult = await this.simulate(messages, { memo: options?.memo });
+    const simResult = await this.simulate(messages, simOpts);
 
     // Get events — for Cosmos path they come from simulate(), for EVM we need a separate Cosmos sim
     let events: SimulationEvent[];
@@ -539,7 +598,7 @@ export class BitBadgesSigningClient {
       events = simResult.events;
     } else {
       // EVM path or Cosmos path that returned no events — run Cosmos simulation for events
-      events = await this.simulateCosmosForEvents(messages, { memo: options?.memo });
+      events = await this.simulateCosmosForEvents(messages, simOpts);
     }
 
     // Parse events into structured transfer data
@@ -646,7 +705,9 @@ export class BitBadgesSigningClient {
         publicKey: accountInfo.publicKey
       },
       fee,
-      memo: options?.memo || ''
+      memo: options?.memo || '',
+      protocolVersion: options?.protocolVersion ?? this.protocolVersion,
+      protocolCompatMode: options?.protocolCompatMode ?? this.protocolCompatMode
     };
 
     // Create transaction payload
@@ -754,6 +815,8 @@ export class BitBadgesSigningClient {
     const fee = await this.resolveCosmosFee(messages, options, true);
 
     // Build the EIP-712 typed-data the wallet will sign.
+    const protocolVersion = options?.protocolVersion ?? this.protocolVersion;
+    const protocolCompatMode = options?.protocolCompatMode ?? this.protocolCompatMode;
     const typed = buildEIP712TypedData({
       messages: generated,
       cosmosChainId: this.chainId,
@@ -761,7 +824,9 @@ export class BitBadgesSigningClient {
       fee: { amount: fee.amount, denom: fee.denom, gas: parseInt(fee.gas, 10) },
       memo: options?.memo,
       sequence: accountInfo.sequence,
-      accountNumber: accountInfo.accountNumber
+      accountNumber: accountInfo.accountNumber,
+      protocolVersion,
+      protocolCompatMode
     });
 
     // Sign via the EVM wallet (eth_signTypedData_v4 / Signer.signTypedData).
@@ -787,7 +852,9 @@ export class BitBadgesSigningClient {
       sequence: accountInfo.sequence,
       fee: { amount: fee.amount, denom: fee.denom, gas: parseInt(fee.gas, 10) },
       memo: options?.memo,
-      signatureHex
+      signatureHex,
+      protocolVersion,
+      protocolCompatMode
     });
 
     try {
@@ -849,7 +916,9 @@ export class BitBadgesSigningClient {
       chainIdOverride: this.chainId,
       evmAddress,
       fee: this.calculateFee(this.evmPrecompileGasLimit),
-      memo: options?.memo || ''
+      memo: options?.memo || '',
+      protocolVersion: options?.protocolVersion ?? this.protocolVersion,
+      protocolCompatMode: options?.protocolCompatMode ?? this.protocolCompatMode
     };
 
     const payload = createTransactionPayload(txContext, protoMessages);

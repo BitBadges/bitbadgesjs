@@ -91,3 +91,4 @@ export * from './handoff-telemetry.js';
 export * from './vaults.js';
 export * from './ibc-tokens.js';
 export * from './issuer-controlled.js';
+export * from './protocolVersion.js';

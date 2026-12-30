@@ -14,6 +14,14 @@ import { normalizeMessagesIfNecessary, createProtoMsg } from './utils.js';
 import { convertMessageToPrecompileCall, convertMessagesToExecuteMultiple, areAllTokenizationMessages, type SupportedSdkMessage, detectMessageType, evmToCosmosAddress } from '../precompile/index.js';
 import { buildEIP712TypedData, eip155ChainIdFromCosmosChainId } from '@/eip712/build.js';
 import type { EIP712TypedData } from '@/eip712/types.js';
+import {
+  ProtocolVersionError,
+  applyProtocolCompatibility,
+  type ChainProtocolVersion,
+  type ProtocolCompatMode,
+  type ProtocolCompatOptions
+} from '@/core/protocolVersion.js';
+import { PROTO_REGISTRY_ANY_RESOLVER } from '../amino/objectConverter.js';
 
 interface LegacyTxContext {
   chain: Chain;
@@ -83,6 +91,20 @@ export interface TxContext {
    * devnet) since they don't match the default mapping.
    */
   eip155ChainIdOverride?: number;
+  /**
+   * Target chain protocol version (e.g. `36` for mainnet v36, `37` for v37+).
+   * When explicitly provided, messages are validated (or stripped if
+   * `protocolCompatMode: 'strip'`) BEFORE Protobuf, Amino, EIP-712, and EVM
+   * precompile encoding.
+   */
+  protocolVersion?: ChainProtocolVersion;
+  /**
+   * Compatibility mode for fields requiring a higher chain protocol version:
+   * - `'strict'`: throw `ProtocolVersionError` before encoding (default when `protocolVersion` is set)
+   * - `'strip'`: return a clean clone with unsupported fields stripped before encoding
+   * - `'off'`: bypass protocol compatibility checks (default when neither option is set)
+   */
+  protocolCompatMode?: ProtocolCompatMode;
 }
 
 /**
@@ -265,8 +287,23 @@ export const createTransactionPayload = (
   }
 
   const txContext: LegacyTxContext | null = wrapExternalTxContext(context);
+  const protocolCompat: ProtocolCompatOptions | undefined =
+    context.protocolVersion !== undefined || context.protocolCompatMode !== undefined
+      ? {
+          protocolVersion: context.protocolVersion,
+          protocolCompatMode: context.protocolCompatMode,
+          anyResolver: PROTO_REGISTRY_ANY_RESOLVER
+        }
+      : undefined;
 
-  return createTransactionPayloadFromTxContext(txContext, messages, context.evmAddress, context.eip155ChainIdOverride, context.testnet);
+  return createTransactionPayloadFromTxContext(
+    txContext,
+    messages,
+    context.evmAddress,
+    context.eip155ChainIdOverride,
+    context.testnet,
+    protocolCompat
+  );
 };
 
 const createTransactionPayloadFromTxContext = (
@@ -274,9 +311,10 @@ const createTransactionPayloadFromTxContext = (
   messages: Message | Message[],
   evmAddress?: string,
   eip155ChainIdOverride?: number,
-  testnet?: boolean
+  testnet?: boolean,
+  protocolCompat?: ProtocolCompatOptions
 ): TransactionPayload => {
-  messages = wrapTypeToArray(messages);
+  messages = applyProtocolCompatibility(wrapTypeToArray(messages), protocolCompat);
 
   // Generate Cosmos payloads only if sender is provided
   let cosmosPayload: { signDirect?: TransactionPayload['signDirect']; legacyAmino?: TransactionPayload['legacyAmino'] } = {};
@@ -324,9 +362,14 @@ const createTransactionPayloadFromTxContext = (
         fee: { amount: txContext.fee.amount, denom: txContext.fee.denom, gas: toUint64(txContext.fee.gas, 'fee.gas') },
         memo: txContext.memo,
         sequence: txContext.sender.sequence,
-        accountNumber: txContext.sender.accountNumber
+        accountNumber: txContext.sender.accountNumber,
+        protocolVersion: protocolCompat?.protocolVersion,
+        protocolCompatMode: protocolCompat?.protocolCompatMode
       });
     } catch (err) {
+      if (err instanceof ProtocolVersionError) {
+        throw err;
+      }
       // Surface in dev — silent failure here would leak into hard-to-debug
       // signing failures downstream — but don't block payload creation.
       // testnet flag isn't directly available here; reuse the param if set.
