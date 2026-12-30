@@ -343,9 +343,9 @@ export class OutgoingApprovalCriteria<T extends NumberType>
     this.predeterminedBalances = msg.predeterminedBalances ? new PredeterminedBalances(msg.predeterminedBalances) : undefined;
     this.approvalAmounts = msg.approvalAmounts ? new ApprovalAmounts(msg.approvalAmounts) : undefined;
     this.maxNumTransfers = msg.maxNumTransfers ? new MaxNumTransfers(msg.maxNumTransfers) : undefined;
+    this.autoDeletionOptions = msg.autoDeletionOptions ? new AutoDeletionOptions(msg.autoDeletionOptions) : undefined;
     this.requireToEqualsInitiatedBy = msg.requireToEqualsInitiatedBy;
     this.requireToDoesNotEqualInitiatedBy = msg.requireToDoesNotEqualInitiatedBy;
-    this.autoDeletionOptions = msg.autoDeletionOptions ? new AutoDeletionOptions(msg.autoDeletionOptions) : undefined;
     this.coinTransfers = msg.coinTransfers ? msg.coinTransfers.map((x) => new CoinTransfer(x)) : undefined;
     this.dynamicStoreChallenges = msg.dynamicStoreChallenges?.map((x) => new DynamicStoreChallenge(x));
     this.ethSignatureChallenges = msg.ethSignatureChallenges?.map((x) => new ETHSignatureChallenge(x));
@@ -2053,20 +2053,26 @@ export class UserOutgoingApprovalWithDetails<T extends NumberType> extends UserO
     out.toListId = this.toListId;
     out.initiatedByListId = this.initiatedByListId;
     out.transferTimes =
-      this.transferTimes instanceof UintRangeArray
+      this.transferTimes?.constructor === UintRangeArray
         ? this.transferTimes.convert(convertFunction)
         : UintRangeArray.From(this.transferTimes).convert(convertFunction);
     out.tokenIds =
-      this.tokenIds instanceof UintRangeArray
+      this.tokenIds?.constructor === UintRangeArray
         ? this.tokenIds.convert(convertFunction)
         : UintRangeArray.From(this.tokenIds).convert(convertFunction);
     out.ownershipTimes =
-      this.ownershipTimes instanceof UintRangeArray
+      this.ownershipTimes?.constructor === UintRangeArray
         ? this.ownershipTimes.convert(convertFunction)
         : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
     out.approvalId = this.approvalId;
     out.uri = this.uri;
     out.customData = this.customData;
+    out.approvalCriteria = this.approvalCriteria
+      ? (this.approvalCriteria.constructor === OutgoingApprovalCriteriaWithDetails
+          ? this.approvalCriteria
+          : new OutgoingApprovalCriteriaWithDetails(this.approvalCriteria)
+        ).convert(convertFunction)
+      : undefined;
     out.version =
       typeof this.version === 'bigint' || typeof this.version === 'number' || typeof this.version === 'string'
         ? convertFunction(this.version)
@@ -2074,12 +2080,6 @@ export class UserOutgoingApprovalWithDetails<T extends NumberType> extends UserO
     out.toList = this.toList?.constructor === AddressList ? this.toList.clone() : new AddressList(deepCopyPrimitives(this.toList));
     out.initiatedByList =
       this.initiatedByList?.constructor === AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
-    out.approvalCriteria = this.approvalCriteria
-      ? (this.approvalCriteria.constructor === OutgoingApprovalCriteriaWithDetails
-          ? this.approvalCriteria
-          : new OutgoingApprovalCriteriaWithDetails(this.approvalCriteria)
-        ).convert(convertFunction)
-      : undefined;
     out.details = this.details
       ? this.details.constructor === ApprovalInfoDetails
         ? (this.details as ApprovalInfoDetails<T>).clone()
@@ -2101,15 +2101,15 @@ export class UserOutgoingApprovalWithDetails<T extends NumberType> extends UserO
     out.approvalId = this.approvalId;
     out.uri = this.uri;
     out.customData = this.customData;
-    out.version = this.version;
-    out.toList = this.toList?.constructor === AddressList ? this.toList.clone() : new AddressList(deepCopyPrimitives(this.toList));
-    out.initiatedByList =
-      this.initiatedByList?.constructor === AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
     out.approvalCriteria = this.approvalCriteria
       ? this.approvalCriteria.constructor === OutgoingApprovalCriteriaWithDetails
         ? this.approvalCriteria.clone()
         : new OutgoingApprovalCriteriaWithDetails(deepCopyPrimitives(this.approvalCriteria))
       : undefined;
+    out.version = this.version;
+    out.toList = this.toList?.constructor === AddressList ? this.toList.clone() : new AddressList(deepCopyPrimitives(this.toList));
+    out.initiatedByList =
+      this.initiatedByList?.constructor === AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
     out.details = this.details
       ? this.details.constructor === ApprovalInfoDetails
         ? (this.details as ApprovalInfoDetails<T>).clone()
@@ -2162,6 +2162,11 @@ export class UserIncomingApprovalWithDetails<T extends NumberType> extends UserI
     out.approvalId = this.approvalId;
     out.uri = this.uri;
     out.customData = this.customData;
+    out.approvalCriteria = this.approvalCriteria
+      ? this.approvalCriteria.constructor === IncomingApprovalCriteriaWithDetails
+        ? this.approvalCriteria.clone()
+        : new IncomingApprovalCriteriaWithDetails(deepCopyPrimitives(this.approvalCriteria))
+      : undefined;
     out.version = this.version;
     out.details = this.details
       ? this.details.constructor === ApprovalInfoDetails
@@ -2171,11 +2176,6 @@ export class UserIncomingApprovalWithDetails<T extends NumberType> extends UserI
     out.fromList = this.fromList?.constructor === AddressList ? this.fromList.clone() : new AddressList(deepCopyPrimitives(this.fromList));
     out.initiatedByList =
       this.initiatedByList?.constructor === AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
-    out.approvalCriteria = this.approvalCriteria
-      ? this.approvalCriteria.constructor === IncomingApprovalCriteriaWithDetails
-        ? this.approvalCriteria.clone()
-        : new IncomingApprovalCriteriaWithDetails(deepCopyPrimitives(this.approvalCriteria))
-      : undefined;
     return out;
   }
 
@@ -2187,20 +2187,26 @@ export class UserIncomingApprovalWithDetails<T extends NumberType> extends UserI
     out.fromListId = this.fromListId;
     out.initiatedByListId = this.initiatedByListId;
     out.transferTimes =
-      this.transferTimes instanceof UintRangeArray
+      this.transferTimes?.constructor === UintRangeArray
         ? this.transferTimes.convert(convertFunction)
         : UintRangeArray.From(this.transferTimes).convert(convertFunction);
     out.tokenIds =
-      this.tokenIds instanceof UintRangeArray
+      this.tokenIds?.constructor === UintRangeArray
         ? this.tokenIds.convert(convertFunction)
         : UintRangeArray.From(this.tokenIds).convert(convertFunction);
     out.ownershipTimes =
-      this.ownershipTimes instanceof UintRangeArray
+      this.ownershipTimes?.constructor === UintRangeArray
         ? this.ownershipTimes.convert(convertFunction)
         : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
     out.approvalId = this.approvalId;
     out.uri = this.uri;
     out.customData = this.customData;
+    out.approvalCriteria = this.approvalCriteria
+      ? (this.approvalCriteria.constructor === IncomingApprovalCriteriaWithDetails
+          ? this.approvalCriteria
+          : new IncomingApprovalCriteriaWithDetails(this.approvalCriteria)
+        ).convert(convertFunction)
+      : undefined;
     out.version =
       typeof this.version === 'bigint' || typeof this.version === 'number' || typeof this.version === 'string'
         ? convertFunction(this.version)
@@ -2213,12 +2219,6 @@ export class UserIncomingApprovalWithDetails<T extends NumberType> extends UserI
     out.fromList = this.fromList?.constructor === AddressList ? this.fromList.clone() : new AddressList(deepCopyPrimitives(this.fromList));
     out.initiatedByList =
       this.initiatedByList?.constructor === AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
-    out.approvalCriteria = this.approvalCriteria
-      ? (this.approvalCriteria.constructor === IncomingApprovalCriteriaWithDetails
-          ? this.approvalCriteria
-          : new IncomingApprovalCriteriaWithDetails(this.approvalCriteria)
-        ).convert(convertFunction)
-      : undefined;
     return out;
   }
 
@@ -2860,14 +2860,14 @@ export class OutgoingApprovalCriteriaWithDetails<T extends NumberType>
           convertFunction
         )
       : undefined;
-    out.requireToEqualsInitiatedBy = this.requireToEqualsInitiatedBy;
-    out.requireToDoesNotEqualInitiatedBy = this.requireToDoesNotEqualInitiatedBy;
     out.autoDeletionOptions = this.autoDeletionOptions
       ? (this.autoDeletionOptions.constructor === AutoDeletionOptions
           ? this.autoDeletionOptions
           : new AutoDeletionOptions(this.autoDeletionOptions)
         ).convert(convertFunction)
       : undefined;
+    out.requireToEqualsInitiatedBy = this.requireToEqualsInitiatedBy;
+    out.requireToDoesNotEqualInitiatedBy = this.requireToDoesNotEqualInitiatedBy;
     out.coinTransfers = this.coinTransfers
       ? this.coinTransfers.map((x) => (x?.constructor === CoinTransfer ? x : new CoinTransfer(x)).convert(convertFunction))
       : undefined;
@@ -2928,13 +2928,13 @@ export class OutgoingApprovalCriteriaWithDetails<T extends NumberType>
         ? this.maxNumTransfers.clone()
         : new MaxNumTransfers(deepCopyPrimitives(this.maxNumTransfers))
       : undefined;
-    out.requireToEqualsInitiatedBy = this.requireToEqualsInitiatedBy;
-    out.requireToDoesNotEqualInitiatedBy = this.requireToDoesNotEqualInitiatedBy;
     out.autoDeletionOptions = this.autoDeletionOptions
       ? this.autoDeletionOptions.constructor === AutoDeletionOptions
         ? this.autoDeletionOptions.clone()
         : new AutoDeletionOptions(deepCopyPrimitives(this.autoDeletionOptions))
       : undefined;
+    out.requireToEqualsInitiatedBy = this.requireToEqualsInitiatedBy;
+    out.requireToDoesNotEqualInitiatedBy = this.requireToDoesNotEqualInitiatedBy;
     out.coinTransfers = this.coinTransfers
       ? this.coinTransfers.map((x) => (x?.constructor === CoinTransfer ? x.clone() : new CoinTransfer(deepCopyPrimitives(x))))
       : undefined;

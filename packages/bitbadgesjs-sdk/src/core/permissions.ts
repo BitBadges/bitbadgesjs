@@ -288,7 +288,6 @@ export class UserIncomingApprovalPermission<T extends NumberType>
     super();
     this.fromListId = msg.fromListId;
     this.initiatedByListId = msg.initiatedByListId;
-    this.approvalId = msg.approvalId;
     this.transferTimes = UintRangeArray.From(msg.transferTimes);
     this.tokenIds = UintRangeArray.From(msg.tokenIds);
     this.ownershipTimes = UintRangeArray.From(msg.ownershipTimes);
@@ -1060,10 +1059,10 @@ export class UserIncomingApprovalPermissionWithDetails<T extends NumberType>
     const out = Object.create(UserIncomingApprovalPermissionWithDetails.prototype) as UserIncomingApprovalPermissionWithDetails<T>;
     out.fromListId = this.fromListId;
     out.initiatedByListId = this.initiatedByListId;
-    out.approvalId = this.approvalId;
     out.transferTimes = this.transferTimes?.constructor === UintRangeArray ? this.transferTimes.clone() : UintRangeArray.From(this.transferTimes);
     out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
     out.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.approvalId = this.approvalId;
     out.permanentlyPermittedTimes =
       this.permanentlyPermittedTimes?.constructor === UintRangeArray
         ? this.permanentlyPermittedTimes.clone()
@@ -1085,7 +1084,6 @@ export class UserIncomingApprovalPermissionWithDetails<T extends NumberType>
     const out = Object.create(UserIncomingApprovalPermissionWithDetails.prototype) as UserIncomingApprovalPermissionWithDetails<U>;
     out.fromListId = this.fromListId;
     out.initiatedByListId = this.initiatedByListId;
-    out.approvalId = this.approvalId;
     out.transferTimes =
       this.transferTimes?.constructor === UintRangeArray
         ? this.transferTimes.convert(convertFunction)
@@ -1098,6 +1096,7 @@ export class UserIncomingApprovalPermissionWithDetails<T extends NumberType>
       this.ownershipTimes?.constructor === UintRangeArray
         ? this.ownershipTimes.convert(convertFunction)
         : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.approvalId = this.approvalId;
     out.permanentlyPermittedTimes =
       this.permanentlyPermittedTimes?.constructor === UintRangeArray
         ? this.permanentlyPermittedTimes.convert(convertFunction)

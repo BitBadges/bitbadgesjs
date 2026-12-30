@@ -172,6 +172,14 @@ describe('Hot-path polish functional parity', () => {
             { start: 101n, end: GO_MAX_UINT_64 }
           ],
           false
+        ],
+        [
+          [
+            { start: 1n, end: 10n },
+            { start: 12n, end: 1n },
+            { start: 3n, end: GO_MAX_UINT_64 }
+          ],
+          true
         ]
       ];
 
@@ -431,11 +439,18 @@ describe('Hot-path polish functional parity', () => {
 
   describe('Direct clone() and convert() parity for permission, approval, and balance store classes', () => {
     function verifyCloneAndConvert(instance: any, Ctor: Function) {
+      const serializeOrdered = (obj: any): string =>
+        typeof (BigInt.prototype as any).toJSON === 'function'
+          ? obj.toJsonString()
+          : JSON.stringify(obj.toJson(), (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
+
       const cloned = instance.clone();
       const expectedClone = legacyClone(instance);
       expect(cloned).not.toBe(instance);
       expect(cloned).toBeInstanceOf(Ctor);
       expect(cloned.constructor).toBe(instance.constructor);
+      expect(Object.keys(cloned)).toEqual(Object.keys(expectedClone));
+      expect(serializeOrdered(cloned)).toBe(serializeOrdered(expectedClone));
       expect(cloned.toJson()).toEqual(expectedClone.toJson());
       expect(cloned.equals(expectedClone, false)).toBe(true);
 
@@ -444,6 +459,11 @@ describe('Hot-path polish functional parity', () => {
         const expectedConvert = legacyConvert(instance, fn);
         expect(converted).not.toBe(instance);
         expect(converted).toBeInstanceOf(Ctor);
+        expect(Object.keys(converted)).toEqual(Object.keys(expectedConvert));
+        expect(serializeOrdered(converted)).toBe(serializeOrdered(expectedConvert));
+        if (fn !== BigIntify) {
+          expect(converted.toJsonString()).toBe(expectedConvert.toJsonString());
+        }
         expect(converted.toJson()).toEqual(expectedConvert.toJson());
         expect(converted.equals(expectedConvert, false)).toBe(true);
       }

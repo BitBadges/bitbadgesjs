@@ -332,7 +332,7 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
     // O(N) zero-allocation boundary check: must start at 1 (no element < 1) and reach GO_MAX_UINT_64
     let minStart = typeof this[0].start === 'bigint' ? (this[0].start as unknown as bigint) : BigInt(this[0].start);
     let maxEnd = typeof this[0].end === 'bigint' ? (this[0].end as unknown as bigint) : BigInt(this[0].end);
-    let isCanonical = true;
+    let isCanonical = minStart <= maxEnd;
     let prevEnd = maxEnd;
     for (let i = 1; i < len; i++) {
       const r = this[i];
@@ -341,7 +341,7 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
       if (s < minStart) minStart = s;
       if (e > maxEnd) maxEnd = e;
       if (isCanonical) {
-        if (s <= prevEnd + 1n) {
+        if (e < s || s <= prevEnd + 1n) {
           isCanonical = false;
         } else {
           prevEnd = e;

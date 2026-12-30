@@ -259,6 +259,8 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
   /**
    * Fast overlap existence check equivalent to `!AddressList.getOverlapDetails(firstList, secondList)[1].isEmpty()`,
    * avoiding intermediate AddressList/array allocations and short-circuiting on the first match.
+   *
+   * @param secondSet - Optional internal prebuilt-set optimization; when provided, MUST contain the exact elements of `secondList.addresses`.
    */
   static hasOverlap(firstList: iAddressList, secondList: iAddressList, secondSet?: Set<string>): boolean {
     const firstWhitelist = firstList.whitelist;
@@ -507,6 +509,8 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
   /**
    * Computes `[inFirstButNotSecond, overlaps]` with exact parity to the first two elements
    * of `getOverlapDetails(firstList, secondList)`, avoiding allocation of the unused third list.
+   *
+   * @param prebuiltSecondSet - Optional internal prebuilt-set optimization; when provided, MUST contain the exact elements of `secondList.addresses`.
    */
   static getOverlapPair(firstList: iAddressList, secondList: iAddressList, prebuiltSecondSet?: Set<string>): [AddressList, AddressList] {
     const makeList = AddressList.makeEmptyMetaList;
