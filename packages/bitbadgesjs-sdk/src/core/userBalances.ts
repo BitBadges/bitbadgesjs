@@ -34,7 +34,47 @@ export class UserBalanceStore<T extends NumberType> extends BaseNumberTypeClass<
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserBalanceStore<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserBalanceStore<U>;
+    if (this.constructor !== UserBalanceStore || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserBalanceStore<U>;
+    }
+    const out = Object.create(UserBalanceStore.prototype) as UserBalanceStore<U>;
+    out.balances =
+      this.balances?.constructor === BalanceArray ? this.balances.convert(convertFunction) : BalanceArray.From(this.balances).convert(convertFunction);
+    out.incomingApprovals = this.incomingApprovals.map((x) =>
+      (x?.constructor === UserIncomingApproval ? x : new UserIncomingApproval(x)).convert(convertFunction)
+    );
+    out.outgoingApprovals = this.outgoingApprovals.map((x) =>
+      (x?.constructor === UserOutgoingApproval ? x : new UserOutgoingApproval(x)).convert(convertFunction)
+    );
+    out.userPermissions = (
+      this.userPermissions?.constructor === UserPermissions ? this.userPermissions : new UserPermissions(this.userPermissions)
+    ).convert(convertFunction);
+    out.autoApproveSelfInitiatedOutgoingTransfers = this.autoApproveSelfInitiatedOutgoingTransfers;
+    out.autoApproveSelfInitiatedIncomingTransfers = this.autoApproveSelfInitiatedIncomingTransfers;
+    out.autoApproveAllIncomingTransfers = this.autoApproveAllIncomingTransfers;
+    return out;
+  }
+
+  clone(): UserBalanceStore<T> {
+    if (this.constructor !== UserBalanceStore) {
+      return super.clone() as UserBalanceStore<T>;
+    }
+    const out = Object.create(UserBalanceStore.prototype) as UserBalanceStore<T>;
+    out.balances = this.balances?.constructor === BalanceArray ? this.balances.clone() : BalanceArray.From(this.balances);
+    out.incomingApprovals = this.incomingApprovals.map((x) =>
+      x?.constructor === UserIncomingApproval ? x.clone() : new UserIncomingApproval(deepCopyPrimitives(x))
+    );
+    out.outgoingApprovals = this.outgoingApprovals.map((x) =>
+      x?.constructor === UserOutgoingApproval ? x.clone() : new UserOutgoingApproval(deepCopyPrimitives(x))
+    );
+    out.userPermissions =
+      this.userPermissions?.constructor === UserPermissions
+        ? this.userPermissions.clone()
+        : new UserPermissions(deepCopyPrimitives(this.userPermissions));
+    out.autoApproveSelfInitiatedOutgoingTransfers = this.autoApproveSelfInitiatedOutgoingTransfers;
+    out.autoApproveSelfInitiatedIncomingTransfers = this.autoApproveSelfInitiatedIncomingTransfers;
+    out.autoApproveAllIncomingTransfers = this.autoApproveAllIncomingTransfers;
+    return out;
   }
 
   toProto(): ProtoUserBalanceStore {

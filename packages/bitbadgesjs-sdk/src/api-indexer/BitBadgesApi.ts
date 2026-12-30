@@ -2387,7 +2387,7 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    *
    * @remarks
    * - **API Route**: `POST /api/v0/swap/estimate`
-   * - **SDK Function Call**: `await api.estimateSwap({ tokenIn: '1000000ubadge', tokenOutDenom: 'uusdc', chainIdsToAddresses: { 'bitbadges-1': 'bb1...' }, slippageTolerancePercent: 1 });`
+   * - **SDK Function Call**: `await api.estimateSwap({ tokenIn: '1000000ubadge', tokenOutDenom: 'ibc/E1116484B327AEE59CDC3DA73D319834781A13DB2A7DFC1F38A30CD45ABF58B8', chainIdsToAddresses: { 'bitbadges-1': 'bb1...' }, slippageTolerancePercent: 1 });`
    * - Honors a `--local-only` flag to restrict the route to BitBadges native pools (no Skip:Go rerouting).
    */
   public async estimateSwap(payload: iEstimateSwapPayload): Promise<iEstimateSwapSuccessResponse> {

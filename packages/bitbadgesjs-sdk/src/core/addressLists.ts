@@ -86,19 +86,36 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
    */
   remove(addresses: string | iAddressList): this {
     if (typeof addresses === 'string') {
-      return this.remove(
-        new AddressList({
-          listId: '',
-          addresses: [addresses],
-          whitelist: true,
-          uri: '',
-          customData: '',
-          createdBy: ''
-        })
-      );
+      const addrs = this.addresses;
+      const len = addrs.length;
+      if (this.whitelist) {
+        if (len === 0) return this;
+        const out: string[] = [];
+        for (let i = 0; i < len; i++) {
+          const a = addrs[i];
+          if (a !== addresses) out.push(a);
+        }
+        this.addresses = out;
+        return this;
+      }
+      // Blacklist minus single-address whitelist:
+      // Exact parity with getOverlapDetails Case 3: [...onlyInFirst, ...onlyInSecond, ...commonInSecond]
+      // which keeps every element of `this.addresses` != `addresses` in order, then appends `addresses`.
+      if (len === 0) {
+        this.addresses = [addresses];
+        return this;
+      }
+      const out: string[] = [];
+      for (let i = 0; i < len; i++) {
+        const a = addrs[i];
+        if (a !== addresses) out.push(a);
+      }
+      out.push(addresses);
+      this.addresses = out;
+      return this;
     }
 
-    const [remaining] = AddressList.getOverlapDetails(this, addresses);
+    const remaining = AddressList.subtractAddressLists(this, addresses);
     this.addresses = remaining.addresses;
     this.whitelist = remaining.whitelist;
     return this;
@@ -215,8 +232,7 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
    * For example, all addresses except Bob (blacklist) overlap or just Bob (whitelist) overlap.
    */
   getOverlaps(addressList: iAddressList): AddressList {
-    const [, removed] = AddressList.getOverlapDetails(this, addressList);
-    return removed;
+    return AddressList.computeOverlapOnly(this, addressList);
   }
 
   /**
@@ -244,7 +260,7 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
    * Fast overlap existence check equivalent to `!AddressList.getOverlapDetails(firstList, secondList)[1].isEmpty()`,
    * avoiding intermediate AddressList/array allocations and short-circuiting on the first match.
    */
-  static hasOverlap(firstList: iAddressList, secondList: iAddressList): boolean {
+  static hasOverlap(firstList: iAddressList, secondList: iAddressList, secondSet?: Set<string>): boolean {
     const firstWhitelist = firstList.whitelist;
     const secondWhitelist = secondList.whitelist;
 
@@ -258,6 +274,12 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
 
     if (firstWhitelist && secondWhitelist) {
       if (firstAddrs.length === 0 || secondAddrs.length === 0) return false;
+      if (secondSet) {
+        for (let i = 0; i < firstAddrs.length; i++) {
+          if (secondSet.has(firstAddrs[i])) return true;
+        }
+        return false;
+      }
       if (firstAddrs.length * secondAddrs.length <= 64) {
         for (let i = 0; i < firstAddrs.length; i++) {
           const a = firstAddrs[i];
@@ -280,6 +302,12 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
     const blAddrs = firstWhitelist ? secondAddrs : firstAddrs;
     if (wlAddrs.length === 0) return false;
     if (blAddrs.length === 0) return true;
+    if (firstWhitelist && secondSet) {
+      for (let i = 0; i < wlAddrs.length; i++) {
+        if (!secondSet.has(wlAddrs[i])) return true;
+      }
+      return false;
+    }
     if (blAddrs.length <= 8) {
       for (let i = 0; i < wlAddrs.length; i++) {
         // complexity-ok: bounded small blacklist fast path (blAddrs.length <= 8)
@@ -292,6 +320,256 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
       if (!blSet.has(wlAddrs[i])) return true;
     }
     return false;
+  }
+
+  private static makeEmptyMetaList(addresses: string[], whitelist: boolean): AddressList {
+    return new AddressList({
+      addresses,
+      whitelist,
+      listId: '',
+      uri: '',
+      customData: '',
+      createdBy: ''
+    });
+  }
+
+  /**
+   * Computes only `inFirstButNotSecond` (`first \ second`) with exact parity to `getOverlapDetails(first, second)[0]`,
+   * avoiding unnecessary Set builds and discarded AddressList allocations.
+   */
+  private static subtractAddressLists(firstList: iAddressList, secondList: iAddressList): AddressList {
+    const firstAddrs = firstList.addresses;
+    const secondAddrs = secondList.addresses;
+    const firstWhitelist = firstList.whitelist;
+    const secondWhitelist = secondList.whitelist;
+
+    if (firstList === secondList) {
+      return AddressList.makeEmptyMetaList([], true);
+    }
+
+    if (firstAddrs.length === 0) {
+      if (secondAddrs.length === 0) {
+        return AddressList.makeEmptyMetaList([], !(!firstWhitelist && secondWhitelist));
+      }
+      if (firstWhitelist) {
+        return AddressList.makeEmptyMetaList([], true);
+      }
+      return AddressList.makeEmptyMetaList(secondAddrs.slice(), !secondWhitelist);
+    }
+
+    if (secondAddrs.length === 0) {
+      if (firstWhitelist && !secondWhitelist) {
+        return AddressList.makeEmptyMetaList([], true);
+      }
+      if (!firstWhitelist && !secondWhitelist) {
+        return AddressList.makeEmptyMetaList([], true);
+      }
+      return AddressList.makeEmptyMetaList(firstAddrs.slice(), firstWhitelist);
+    }
+
+    if (firstWhitelist && secondWhitelist) {
+      // Case 1: onlyInFirst
+      const secondSet = new Set(secondAddrs);
+      const onlyInFirst: string[] = [];
+      for (let i = 0; i < firstAddrs.length; i++) {
+        const addr = firstAddrs[i];
+        if (!secondSet.has(addr)) onlyInFirst.push(addr);
+      }
+      return AddressList.makeEmptyMetaList(onlyInFirst, true);
+    }
+
+    if (firstWhitelist && !secondWhitelist) {
+      // Case 2: commonInSecond
+      const firstSet = new Set(firstAddrs);
+      const commonInSecond: string[] = [];
+      for (let i = 0; i < secondAddrs.length; i++) {
+        const addr = secondAddrs[i];
+        if (firstSet.has(addr)) commonInSecond.push(addr);
+      }
+      return AddressList.makeEmptyMetaList(commonInSecond, true);
+    }
+
+    if (!firstWhitelist && secondWhitelist) {
+      // Case 3: [...onlyInFirst, ...onlyInSecond, ...commonInSecond] (blacklist)
+      const secondSet = new Set(secondAddrs);
+      const firstSet = new Set(firstAddrs);
+      const out: string[] = [];
+      for (let i = 0; i < firstAddrs.length; i++) {
+        const addr = firstAddrs[i];
+        if (!secondSet.has(addr)) out.push(addr);
+      }
+      const commonInSecond: string[] = [];
+      for (let i = 0; i < secondAddrs.length; i++) {
+        const addr = secondAddrs[i];
+        if (firstSet.has(addr)) commonInSecond.push(addr);
+        else out.push(addr);
+      }
+      for (let i = 0; i < commonInSecond.length; i++) {
+        out.push(commonInSecond[i]);
+      }
+      return AddressList.makeEmptyMetaList(out, false);
+    }
+
+    // Case 4: BL vs BL -> onlyInSecond (whitelist)
+    const firstSet = new Set(firstAddrs);
+    const onlyInSecond: string[] = [];
+    for (let i = 0; i < secondAddrs.length; i++) {
+      const addr = secondAddrs[i];
+      if (!firstSet.has(addr)) onlyInSecond.push(addr);
+    }
+    return AddressList.makeEmptyMetaList(onlyInSecond, true);
+  }
+
+  /**
+   * Computes only `inBothLists` (`first ∩ second`) with exact parity to `getOverlapDetails(first, second)[1]`,
+   * avoiding unnecessary Set builds and discarded AddressList allocations.
+   */
+  private static computeOverlapOnly(firstList: iAddressList, secondList: iAddressList): AddressList {
+    const firstAddrs = firstList.addresses;
+    const secondAddrs = secondList.addresses;
+    const firstWhitelist = firstList.whitelist;
+    const secondWhitelist = secondList.whitelist;
+
+    if (firstList === secondList) {
+      return AddressList.makeEmptyMetaList(firstAddrs.slice(), firstWhitelist);
+    }
+
+    if (firstAddrs.length === 0) {
+      if (secondAddrs.length === 0) {
+        return AddressList.makeEmptyMetaList([], firstWhitelist || secondWhitelist);
+      }
+      if (firstWhitelist) {
+        return AddressList.makeEmptyMetaList([], true);
+      }
+      return AddressList.makeEmptyMetaList(secondAddrs.slice(), secondWhitelist);
+    }
+
+    if (secondAddrs.length === 0) {
+      if (secondWhitelist) {
+        return AddressList.makeEmptyMetaList([], true);
+      }
+      return AddressList.makeEmptyMetaList(firstAddrs.slice(), firstWhitelist);
+    }
+
+    if (firstWhitelist && secondWhitelist) {
+      // Case 1: commonInSecond
+      const firstSet = new Set(firstAddrs);
+      const commonInSecond: string[] = [];
+      for (let i = 0; i < secondAddrs.length; i++) {
+        const addr = secondAddrs[i];
+        if (firstSet.has(addr)) commonInSecond.push(addr);
+      }
+      return AddressList.makeEmptyMetaList(commonInSecond, true);
+    }
+
+    if (firstWhitelist && !secondWhitelist) {
+      // Case 2: onlyInFirst
+      const secondSet = new Set(secondAddrs);
+      const onlyInFirst: string[] = [];
+      for (let i = 0; i < firstAddrs.length; i++) {
+        const addr = firstAddrs[i];
+        if (!secondSet.has(addr)) onlyInFirst.push(addr);
+      }
+      return AddressList.makeEmptyMetaList(onlyInFirst, true);
+    }
+
+    if (!firstWhitelist && secondWhitelist) {
+      // Case 3: onlyInSecond
+      const firstSet = new Set(firstAddrs);
+      const onlyInSecond: string[] = [];
+      for (let i = 0; i < secondAddrs.length; i++) {
+        const addr = secondAddrs[i];
+        if (!firstSet.has(addr)) onlyInSecond.push(addr);
+      }
+      return AddressList.makeEmptyMetaList(onlyInSecond, true);
+    }
+
+    // Case 4: BL vs BL -> [...onlyInFirst, ...onlyInSecond, ...commonInSecond] (blacklist)
+    const secondSet = new Set(secondAddrs);
+    const firstSet = new Set(firstAddrs);
+    const out: string[] = [];
+    for (let i = 0; i < firstAddrs.length; i++) {
+      const addr = firstAddrs[i];
+      if (!secondSet.has(addr)) out.push(addr);
+    }
+    const commonInSecond: string[] = [];
+    for (let i = 0; i < secondAddrs.length; i++) {
+      const addr = secondAddrs[i];
+      if (firstSet.has(addr)) commonInSecond.push(addr);
+      else out.push(addr);
+    }
+    for (let i = 0; i < commonInSecond.length; i++) {
+      out.push(commonInSecond[i]);
+    }
+    return AddressList.makeEmptyMetaList(out, false);
+  }
+
+  /**
+   * Computes `[inFirstButNotSecond, overlaps]` with exact parity to the first two elements
+   * of `getOverlapDetails(firstList, secondList)`, avoiding allocation of the unused third list.
+   */
+  static getOverlapPair(firstList: iAddressList, secondList: iAddressList, prebuiltSecondSet?: Set<string>): [AddressList, AddressList] {
+    const makeList = AddressList.makeEmptyMetaList;
+    const firstAddrs = firstList.addresses;
+    const secondAddrs = secondList.addresses;
+    const firstWhitelist = firstList.whitelist;
+    const secondWhitelist = secondList.whitelist;
+
+    if (firstList === secondList) {
+      return [makeList([], true), makeList(firstAddrs.slice(), firstWhitelist)];
+    }
+
+    if (firstAddrs.length === 0) {
+      if (secondAddrs.length === 0) {
+        if (firstWhitelist && secondWhitelist) return [makeList([], true), makeList([], true)];
+        if (firstWhitelist && !secondWhitelist) return [makeList([], true), makeList([], true)];
+        if (!firstWhitelist && secondWhitelist) return [makeList([], false), makeList([], true)];
+        return [makeList([], true), makeList([], false)];
+      }
+      if (firstWhitelist) return [makeList([], true), makeList([], true)];
+      if (secondWhitelist) return [makeList(secondAddrs.slice(), false), makeList(secondAddrs.slice(), true)];
+      return [makeList(secondAddrs.slice(), true), makeList(secondAddrs.slice(), false)];
+    }
+
+    if (secondAddrs.length === 0) {
+      if (firstWhitelist && secondWhitelist) return [makeList(firstAddrs.slice(), true), makeList([], true)];
+      if (firstWhitelist && !secondWhitelist) return [makeList([], true), makeList(firstAddrs.slice(), true)];
+      if (!firstWhitelist && secondWhitelist) return [makeList(firstAddrs.slice(), false), makeList([], true)];
+      return [makeList([], true), makeList(firstAddrs.slice(), false)];
+    }
+
+    const firstSet = new Set(firstAddrs);
+    const secondSet = prebuiltSecondSet ?? new Set(secondAddrs);
+
+    const onlyInFirst: string[] = [];
+    for (let i = 0; i < firstAddrs.length; i++) {
+      const addr = firstAddrs[i];
+      if (!secondSet.has(addr)) onlyInFirst.push(addr);
+    }
+
+    if (firstWhitelist) {
+      const commonInSecond: string[] = [];
+      for (let i = 0; i < secondAddrs.length; i++) {
+        const addr = secondAddrs[i];
+        if (firstSet.has(addr)) commonInSecond.push(addr);
+      }
+      return secondWhitelist
+        ? [makeList(onlyInFirst, true), makeList(commonInSecond, true)]
+        : [makeList(commonInSecond, true), makeList(onlyInFirst, true)];
+    }
+
+    const onlyInSecond: string[] = [];
+    const commonInSecond: string[] = [];
+    for (let i = 0; i < secondAddrs.length; i++) {
+      const addr = secondAddrs[i];
+      if (firstSet.has(addr)) commonInSecond.push(addr);
+      else onlyInSecond.push(addr);
+    }
+
+    if (secondWhitelist) {
+      return [makeList([...onlyInFirst, ...onlyInSecond, ...commonInSecond], false), makeList(onlyInSecond, true)];
+    }
+    return [makeList(onlyInSecond, true), makeList([...onlyInFirst, ...onlyInSecond, ...commonInSecond], false)];
   }
 
   /**

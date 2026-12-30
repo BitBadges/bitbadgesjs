@@ -185,7 +185,7 @@ export interface AuctionBidArgs {
   tokenId: bigint;
   /** Number of tokens (almost always 1 for auctions). */
   tokenAmount: bigint;
-  /** Denom of payment (e.g. 'uusdc', 'ubadge'). */
+  /** Denom of payment (e.g. 'ibc/E1116484B327AEE59CDC3DA73D319834781A13DB2A7DFC1F38A30CD45ABF58B8', 'ubadge'). */
   paymentDenom: string;
   /** Amount of payment in base units. */
   paymentAmount: bigint;
