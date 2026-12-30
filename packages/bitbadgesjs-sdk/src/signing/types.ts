@@ -1,5 +1,6 @@
 import type { Message } from '@bufbuild/protobuf';
 import type { SimulationEvent, ParsedSimulationEvents, NetBalanceChanges } from '@/core/simulation.js';
+import type { ChainProtocolVersion, ProtocolCompatMode } from '@/core/protocolVersion.js';
 
 // Note: TransactionPayload and Fee are imported from transactions module when needed.
 // They are NOT re-exported here to avoid conflicts with the main SDK exports.
@@ -208,6 +209,10 @@ export interface SigningClientOptions {
   evmPrecompileGasLimit?: number;
   /** BitBadges API key for authenticated requests. Defaults to `BITBADGES_API_KEY`. */
   apiKey?: string;
+  /** Target chain protocol version (e.g. `36` for mainnet v36, `37` for v37+). */
+  protocolVersion?: ChainProtocolVersion;
+  /** Protocol compatibility mode (`'strict' | 'strip' | 'off'`). Defaults to `'strict'` when `protocolVersion` is passed. */
+  protocolCompatMode?: ProtocolCompatMode;
 }
 
 /**
@@ -236,6 +241,10 @@ export interface SignAndBroadcastOptions {
    * precompile path doesn't cover, or for off-chain proofs.
    */
   mode?: 'cosmos' | 'precompile' | 'eip712';
+  /** Override target chain protocol version for this transaction. */
+  protocolVersion?: ChainProtocolVersion;
+  /** Override protocol compatibility mode for this transaction. */
+  protocolCompatMode?: ProtocolCompatMode;
 }
 
 /**

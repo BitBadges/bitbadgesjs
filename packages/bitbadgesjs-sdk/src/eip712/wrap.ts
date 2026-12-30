@@ -2,6 +2,7 @@ import { createEIP712Domain } from './domain.js';
 import { flattenPayloadMessages, isPlainObject } from './message.js';
 import { buildEIP712Types } from './types-builder.js';
 import type { EIP712TypedData } from './types.js';
+import { applyProtocolCompatibility, type ProtocolCompatOptions } from '../core/protocolVersion.js';
 
 /**
  * Wraps an Amino StdSignDoc-shaped object into an EIP-712 TypedData object
@@ -17,12 +18,17 @@ import type { EIP712TypedData } from './types.js';
  *   chain id (e.g. 50025 for BitBadges testnet), NOT the Cosmos chain-id
  *   string.
  */
-export function wrapTxToTypedData(signDoc: Record<string, unknown>, eip155ChainId: number | bigint): EIP712TypedData {
+export function wrapTxToTypedData(
+  signDoc: Record<string, unknown>,
+  eip155ChainId: number | bigint,
+  protocolCompat?: ProtocolCompatOptions
+): EIP712TypedData {
   if (!isPlainObject(signDoc)) {
     throw new Error('eip712: signDoc must be a JSON object');
   }
 
-  const { payload, numPayloadMsgs } = flattenPayloadMessages(signDoc);
+  const checkedSignDoc = applyProtocolCompatibility(signDoc, protocolCompat);
+  const { payload, numPayloadMsgs } = flattenPayloadMessages(checkedSignDoc);
   const types = buildEIP712Types(payload, numPayloadMsgs);
   const domain = createEIP712Domain(eip155ChainId);
 

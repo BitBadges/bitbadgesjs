@@ -24,6 +24,7 @@ import {
   type TransactionMessage
 } from './types.js';
 import { parseSimulationEvents, calculateNetChanges, type SimulationEvent, type TxMessageInfo } from '@/core/simulation.js';
+import type { ChainProtocolVersion, ProtocolCompatMode } from '@/core/protocolVersion.js';
 
 /** Default gas limit for Cosmos transactions */
 const DEFAULT_GAS_LIMIT = 400000;
@@ -96,6 +97,8 @@ export class BitBadgesSigningClient {
   private readonly defaultGasLimit: number;
   private readonly evmPrecompileGasLimit: number;
   private readonly apiKey?: string;
+  private readonly protocolVersion?: ChainProtocolVersion;
+  private readonly protocolCompatMode?: ProtocolCompatMode;
   private readonly axiosInstance: AxiosInstance;
 
   // Cached account info
@@ -132,6 +135,8 @@ export class BitBadgesSigningClient {
     this.evmPrecompileGasLimit = validateGasLimit(options.evmPrecompileGasLimit ?? DEFAULT_EVM_PRECOMPILE_GAS_LIMIT);
 
     this.apiKey = options.apiKey || (typeof process !== 'undefined' ? process.env?.BITBADGES_API_KEY : undefined);
+    this.protocolVersion = options.protocolVersion;
+    this.protocolCompatMode = options.protocolCompatMode;
 
     // The default header still carries the key. A request interceptor keeps it
     // only when the resolved host matches apiUrl, and drops it for LCD, RPC,
@@ -372,7 +377,9 @@ export class BitBadgesSigningClient {
       },
       // Simulation skips the fee floor; a guessed fee can falsely reject balance sweeps.
       fee: { ...this.calculateFee(this.defaultGasLimit), amount: '0' },
-      memo: options?.memo || ''
+      memo: options?.memo || '',
+      protocolVersion: this.protocolVersion,
+      protocolCompatMode: this.protocolCompatMode
     };
 
     const broadcastBody = eip712
@@ -384,7 +391,9 @@ export class BitBadgesSigningClient {
           sequence: accountInfo.sequence,
           fee: { ...txContext.fee!, gas: Number(txContext.fee!.gas) },
           memo: options?.memo,
-          signatureHex: '0x' + '00'.repeat(65)
+          signatureHex: '0x' + '00'.repeat(65),
+          protocolVersion: this.protocolVersion,
+          protocolCompatMode: this.protocolCompatMode
         })
       : createTxBroadcastBody(txContext, protoMessages, dummySignature);
 
@@ -428,7 +437,9 @@ export class BitBadgesSigningClient {
       chainIdOverride: this.chainId,
       evmAddress: this.adapter.address,
       fee: this.calculateFee(this.evmPrecompileGasLimit),
-      memo: options?.memo || ''
+      memo: options?.memo || '',
+      protocolVersion: this.protocolVersion,
+      protocolCompatMode: this.protocolCompatMode
     };
 
     const payload = createTransactionPayload(txContext, protoMessages);
@@ -486,7 +497,9 @@ export class BitBadgesSigningClient {
           publicKey
         },
         fee: this.calculateFee(this.defaultGasLimit),
-        memo: options?.memo || ''
+        memo: options?.memo || '',
+        protocolVersion: this.protocolVersion,
+        protocolCompatMode: this.protocolCompatMode
       };
 
       const broadcastBody = createTxBroadcastBody(txContext, protoMessages, dummySignature);
@@ -646,7 +659,9 @@ export class BitBadgesSigningClient {
         publicKey: accountInfo.publicKey
       },
       fee,
-      memo: options?.memo || ''
+      memo: options?.memo || '',
+      protocolVersion: options?.protocolVersion ?? this.protocolVersion,
+      protocolCompatMode: options?.protocolCompatMode ?? this.protocolCompatMode
     };
 
     // Create transaction payload
@@ -754,6 +769,8 @@ export class BitBadgesSigningClient {
     const fee = await this.resolveCosmosFee(messages, options, true);
 
     // Build the EIP-712 typed-data the wallet will sign.
+    const protocolVersion = options?.protocolVersion ?? this.protocolVersion;
+    const protocolCompatMode = options?.protocolCompatMode ?? this.protocolCompatMode;
     const typed = buildEIP712TypedData({
       messages: generated,
       cosmosChainId: this.chainId,
@@ -761,7 +778,9 @@ export class BitBadgesSigningClient {
       fee: { amount: fee.amount, denom: fee.denom, gas: parseInt(fee.gas, 10) },
       memo: options?.memo,
       sequence: accountInfo.sequence,
-      accountNumber: accountInfo.accountNumber
+      accountNumber: accountInfo.accountNumber,
+      protocolVersion,
+      protocolCompatMode
     });
 
     // Sign via the EVM wallet (eth_signTypedData_v4 / Signer.signTypedData).
@@ -787,7 +806,9 @@ export class BitBadgesSigningClient {
       sequence: accountInfo.sequence,
       fee: { amount: fee.amount, denom: fee.denom, gas: parseInt(fee.gas, 10) },
       memo: options?.memo,
-      signatureHex
+      signatureHex,
+      protocolVersion,
+      protocolCompatMode
     });
 
     try {
@@ -849,7 +870,9 @@ export class BitBadgesSigningClient {
       chainIdOverride: this.chainId,
       evmAddress,
       fee: this.calculateFee(this.evmPrecompileGasLimit),
-      memo: options?.memo || ''
+      memo: options?.memo || '',
+      protocolVersion: options?.protocolVersion ?? this.protocolVersion,
+      protocolCompatMode: options?.protocolCompatMode ?? this.protocolCompatMode
     };
 
     const payload = createTransactionPayload(txContext, protoMessages);
