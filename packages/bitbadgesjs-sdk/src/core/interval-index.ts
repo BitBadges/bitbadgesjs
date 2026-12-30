@@ -106,22 +106,24 @@ export class StaticIntervalTree<Item> {
     const stack = this.stack;
     stack.length = 0;
     stack.push(this.root);
-    while (stack.length > 0) {
-      const node = stack.pop()!;
-      if (node.maxEnd < qStart) continue;
-      if (node.right && node.start <= qEnd && node.right.maxEnd >= qStart) {
-        stack.push(node.right);
+    try {
+      while (stack.length > 0) {
+        const node = stack.pop()!;
+        if (node.maxEnd < qStart) continue;
+        if (node.right && node.start <= qEnd && node.right.maxEnd >= qStart) {
+          stack.push(node.right);
+        }
+        if (node.start <= qEnd && node.end >= qStart && predicate(node.item)) {
+          return true;
+        }
+        if (node.left && node.left.maxEnd >= qStart) {
+          stack.push(node.left);
+        }
       }
-      if (node.start <= qEnd && node.end >= qStart && predicate(node.item)) {
-        stack.length = 0;
-        return true;
-      }
-      if (node.left && node.left.maxEnd >= qStart) {
-        stack.push(node.left);
-      }
+      return false;
+    } finally {
+      stack.length = 0;
     }
-
-    return false;
   }
 }
 
