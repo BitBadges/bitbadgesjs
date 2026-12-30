@@ -19,9 +19,9 @@ import {
 import { bridgeSign, resolveFrontendUrl } from '../auth/browser-bridge.js';
 import { tryBb1Address } from '../utils/address.js';
 import {
-  AuthSession,
-  Network,
-  ParsedCookie,
+  type AuthSession,
+  type Network,
+  type ParsedCookie,
   clearPendingChallenge,
   extractSetCookies,
   formatCookieHeader,
@@ -108,11 +108,15 @@ interface ChallengeResponse {
 
 async function fetchChallenge(
   baseUrl: string,
-  apiKey: string,
+  apiKey: string | undefined,
   chain: 'Cosmos' | 'ETH',
   address: string,
 ): Promise<ChallengeResponse> {
-  const r = await rawPost(`${baseUrl}/auth/getChallenge`, { 'x-api-key': apiKey }, { chain, address });
+  const r = await rawPost(
+    `${baseUrl}/auth/getChallenge`,
+    apiKey ? { 'x-api-key': apiKey } : {},
+    { chain, address },
+  );
   if (r.status !== 200) {
     const msg = r.body?.errorMessage || r.body?.error || `HTTP ${r.status}`;
     throw new Error(`getChallenge failed: ${msg}`);
@@ -129,13 +133,13 @@ interface VerifyResult {
 
 async function postVerify(
   baseUrl: string,
-  apiKey: string,
+  apiKey: string | undefined,
   cookieHeader: string,
   payload: { message: string; signature: string; publicKey?: string },
 ): Promise<VerifyResult> {
   const r = await rawPost(
     `${baseUrl}/auth/verify`,
-    { 'x-api-key': apiKey, Cookie: cookieHeader },
+    { ...(apiKey ? { 'x-api-key': apiKey } : {}), Cookie: cookieHeader },
     payload,
   );
   if (r.status !== 200) {
@@ -487,9 +491,10 @@ addNetworkOptions(authCommand.command('logout'))
     for (const { network, session } of targets) {
       let serverError: string | null = null;
       try {
+        const logoutApiKey = resolveApiKey(undefined, network);
         await rawPost(
           `${normalizeApiBaseUrl(session.indexerUrl)}/auth/logout`,
-          { Cookie: formatCookieHeader(session), 'x-api-key': resolveApiKey(undefined, network) },
+          { Cookie: formatCookieHeader(session), ...(logoutApiKey ? { 'x-api-key': logoutApiKey } : {}) },
           { signOutBlockin: true, signOutEmail: true },
         );
       } catch (err: any) {

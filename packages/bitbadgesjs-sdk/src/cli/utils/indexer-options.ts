@@ -31,7 +31,8 @@
  * of scope for this sweep, which is purely about flag consistency.
  */
 import type { Command } from 'commander';
-import { apiRequest, resolveApiKey, resolveBaseUrl } from './api-client.js';
+import { apiRequest, inferNetworkFromUrl, resolveApiKey, resolveBaseUrl } from './api-client.js';
+import { loadConfig } from './config.js';
 import { emit, emitError } from './envelope.js';
 import { addUnifiedNetworkOptions } from './network-options.js';
 
@@ -120,7 +121,10 @@ export function resolveIndexerNetwork(opts: IndexerNetworkFlags): 'mainnet' | 't
   if (opts.network) return opts.network;
   if (opts.testnet) return 'testnet';
   if (opts.local) return 'local';
-  return 'mainnet';
+  if (opts.mainnet) return 'mainnet';
+  const inferred = inferNetworkFromUrl(opts.url ?? process.env.BITBADGES_API_URL);
+  if (inferred) return inferred;
+  return loadConfig().network ?? 'mainnet';
 }
 
 /**

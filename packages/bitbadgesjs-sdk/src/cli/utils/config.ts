@@ -80,13 +80,16 @@ export function getConfigPath(): string {
 }
 
 /**
- * Returns config apiKey (used as fallback after env var).
- * If a network is specified, returns the network-specific key first, then the default.
+ * Returns the configured API key for a network without leaking keys across networks.
+ * Mainnet uses `config.apiKey`; testnet uses `config.apiKeyTestnet`; local uses
+ * `config.apiKeyLocal`. When `network` is omitted, respects `config.network`
+ * (defaulting to `'mainnet'`).
  */
 export function getConfigApiKey(network?: 'mainnet' | 'testnet' | 'local'): string | undefined {
   const config = loadConfig();
-  if (network === 'testnet' && config.apiKeyTestnet) return config.apiKeyTestnet;
-  if (network === 'local' && config.apiKeyLocal) return config.apiKeyLocal;
+  const effectiveNetwork = network ?? config.network ?? 'mainnet';
+  if (effectiveNetwork === 'testnet') return config.apiKeyTestnet;
+  if (effectiveNetwork === 'local') return config.apiKeyLocal;
   return config.apiKey;
 }
 

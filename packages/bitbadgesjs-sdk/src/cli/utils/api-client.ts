@@ -10,12 +10,12 @@ import {
   stripTrailingSlashes,
 } from '../../common/apiUrl.js';
 import {
-  Network,
+  type Network,
   extractSetCookies,
   pickSessionCookie,
   refreshSessionExpiry,
 } from './auth-store.js';
-import { getConfigApiKey, getConfigBaseUrl } from './config.js';
+import { getConfigApiKey, getConfigBaseUrl, loadConfig } from './config.js';
 import { bbError, BBErrorCode } from './envelope.js';
 
 export interface ApiRequestOptions {
@@ -76,31 +76,67 @@ export function resolveBaseUrl(options?: {
 }
 
 /**
- * Resolves the API key from flag, environment variable, or config file.
- *
- * Priority:
- *  1. Explicit --api-key flag
- *  2. Network-specific env var (BITBADGES_API_KEY_TESTNET / BITBADGES_API_KEY_LOCAL)
- *  3. Generic BITBADGES_API_KEY env var
- *  4. Network-specific config key (apiKeyTestnet / apiKeyLocal)
- *  5. Default config apiKey
+ * Infer a non-mainnet network from a base/root API URL host so explicit `--url`
+ * or `BITBADGES_API_URL` overrides targeting testnet or localhost get the same
+ * API-key isolation and error hints as `--testnet` / `--local`.
  */
-export function resolveApiKey(explicit?: string, network?: 'mainnet' | 'testnet' | 'local'): string {
+export function inferNetworkFromUrl(url?: string): 'testnet' | 'local' | undefined {
+  if (!url) return undefined;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host === 'api-testnet.bitbadges.io' || host === 'testnet.bitbadges.io') {
+      return 'testnet';
+    }
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
+      return 'local';
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Resolves the API key from flag, environment variable, or config file,
+ * strictly isolated per network so mainnet keys are never sent to testnet or
+ * local indexers.
+ *
+ * Priority per network:
+ *  - mainnet (default): `--api-key` > `BITBADGES_API_KEY` > config `apiKey` (required)
+ *  - testnet: `--api-key` > `BITBADGES_API_KEY_TESTNET` > config `apiKeyTestnet` (optional; keyless public reads allowed)
+ *  - local: `--api-key` > `BITBADGES_API_KEY_LOCAL` > config `apiKeyLocal` (optional; keyless local requests allowed)
+ */
+export function resolveApiKey(
+  explicit?: string,
+  network?: 'mainnet' | 'testnet' | 'local'
+): string | undefined {
   if (explicit) return explicit;
 
-  // Network-specific env var
-  if (network === 'testnet' && process.env.BITBADGES_API_KEY_TESTNET) {
-    return process.env.BITBADGES_API_KEY_TESTNET;
-  }
-  if (network === 'local' && process.env.BITBADGES_API_KEY_LOCAL) {
-    return process.env.BITBADGES_API_KEY_LOCAL;
+  const effectiveNetwork: 'mainnet' | 'testnet' | 'local' =
+    network ?? loadConfig().network ?? 'mainnet';
+
+  // Testnet: never fall back to mainnet BITBADGES_API_KEY or config.apiKey;
+  // allow keyless requests when no testnet key is configured.
+  if (effectiveNetwork === 'testnet') {
+    if (process.env.BITBADGES_API_KEY_TESTNET) {
+      return process.env.BITBADGES_API_KEY_TESTNET;
+    }
+    return getConfigApiKey('testnet');
   }
 
-  // Generic env var
+  // Local: never fall back to mainnet BITBADGES_API_KEY or config.apiKey;
+  // allow keyless requests when no local key is configured.
+  if (effectiveNetwork === 'local') {
+    if (process.env.BITBADGES_API_KEY_LOCAL) {
+      return process.env.BITBADGES_API_KEY_LOCAL;
+    }
+    return getConfigApiKey('local');
+  }
+
+  // Mainnet: BITBADGES_API_KEY > config apiKey; required.
   if (process.env.BITBADGES_API_KEY) return process.env.BITBADGES_API_KEY;
 
-  // Config file (network-aware)
-  const configKey = getConfigApiKey(network);
+  const configKey = getConfigApiKey('mainnet');
   if (configKey) return configKey;
 
   throw bbError(
@@ -118,9 +154,10 @@ export async function apiRequest(options: ApiRequestOptions): Promise<any> {
   const cleanBase = baseUrl ? stripTrailingSlashes(baseUrl) : '';
   const url = `${cleanBase}${path}`;
 
-  const headers: Record<string, string> = {
-    'x-api-key': apiKey || '',
-  };
+  const headers: Record<string, string> = {};
+  if (apiKey) {
+    headers['x-api-key'] = apiKey;
+  }
 
   if (cookie) {
     headers['Cookie'] = cookie;
@@ -193,7 +230,10 @@ export async function apiRequest(options: ApiRequestOptions): Promise<any> {
       if (quota.retryAfterSeconds !== undefined) (err as any).retryAfterSeconds = quota.retryAfterSeconds;
     }
     if (response.status === 401 || response.status === 403) {
-      const auth = classifyAuthFailure(String(errorMessage), Boolean(cookie));
+      const auth = classifyAuthFailure(String(errorMessage), Boolean(cookie), {
+        errorCode: typeof parsed?.errorCode === 'string' ? parsed.errorCode : undefined,
+        baseUrl,
+      });
       (err as any).code = auth.code;
       (err as any).hint = auth.hint;
     }
@@ -240,20 +280,71 @@ export function classifyQuotaFailure(
 }
 
 /**
- * Map an indexer 401/403 to an envelope code + next step. The indexer uses
- * distinct messages for "API key rejected", "no API key sent" and "this route
- * needs a signed-in session"; only the last one is fixed by `bb auth login`
- * (BB-423). Unknown 401/403s keep the previous session-oriented advice.
+ * Returns true when an indexer 401/403 error indicates a rejected API key
+ * (covers both legacy `"Invalid API key"` and indexer-rs `"Invalid `x-api-key` header..."` /
+ * `ERR_INVALID_API_KEY`).
  */
-export function classifyAuthFailure(errorMessage: string, hasCookie: boolean): { code: string; hint: string } {
-  if (/invalid api key/i.test(errorMessage)) {
+export function isInvalidApiKeyError(errorMessage: string, errorCode?: string): boolean {
+  if (errorCode === 'ERR_INVALID_API_KEY') return true;
+  if (/ERR_INVALID_API_KEY/i.test(errorMessage)) return true;
+  return /invalid\s+(?:`?x-api-key`?(?:\s+header)?|api\s*key)/i.test(errorMessage);
+}
+
+/**
+ * Returns true when an indexer 401/403 error indicates a missing API key.
+ */
+export function isMissingApiKeyError(errorMessage: string, errorCode?: string): boolean {
+  if (errorCode === 'ERR_MISSING_API_KEY') return true;
+  if (/ERR_MISSING_API_KEY/i.test(errorMessage)) return true;
+  return (
+    /only accessible with an api key/i.test(errorMessage) ||
+    /missing\s+(?:`?x-api-key`?(?:\s+header)?|api\s*key)/i.test(errorMessage)
+  );
+}
+
+/**
+ * Map an indexer 401/403 to an envelope code + next step. The indexer uses
+ * distinct messages/codes for "API key rejected", "no API key sent" and
+ * "this route needs a signed-in session"; only the last one is fixed by
+ * `bb auth login` (BB-423, BB-580). Unknown 401/403s keep the previous
+ * session-oriented advice.
+ */
+export function classifyAuthFailure(
+  errorMessage: string,
+  hasCookie: boolean,
+  opts?: { errorCode?: string; baseUrl?: string; network?: 'mainnet' | 'testnet' | 'local' }
+): { code: string; hint: string } {
+  const targetNetwork = opts?.network ?? inferNetworkFromUrl(opts?.baseUrl);
+
+  if (isInvalidApiKeyError(errorMessage, opts?.errorCode)) {
+    if (targetNetwork === 'testnet') {
+      return {
+        code: BBErrorCode.INVALID_API_KEY,
+        hint:
+          'The testnet indexer rejected the API key. Testnet needs a testnet key from https://testnet.bitbadges.io/developer (via --api-key, BITBADGES_API_KEY_TESTNET, or `bb settings set apiKeyTestnet <key>`), or unset it for keyless public reads.'
+      };
+    }
+    if (targetNetwork === 'local') {
+      return {
+        code: BBErrorCode.INVALID_API_KEY,
+        hint:
+          'The local indexer rejected the API key. Check --api-key, BITBADGES_API_KEY_LOCAL, or `bb settings show` (keys are per network), or unset it for keyless local requests.'
+      };
+    }
     return {
       code: BBErrorCode.INVALID_API_KEY,
       hint:
         'The indexer rejected the API key. Check the key in BITBADGES_API_KEY / --api-key / `bb settings show` (keys are per network: mainnet, testnet and local are separate), or create one at https://bitbadges.io/developer.'
     };
   }
-  if (/only accessible with an api key/i.test(errorMessage)) {
+  if (isMissingApiKeyError(errorMessage, opts?.errorCode)) {
+    if (targetNetwork === 'testnet') {
+      return {
+        code: BBErrorCode.MISSING_API_KEY,
+        hint:
+          'This route requires a testnet API key. Pass --api-key, set BITBADGES_API_KEY_TESTNET, or run `bb settings set apiKeyTestnet <key>` (create one at https://testnet.bitbadges.io/developer).'
+      };
+    }
     return {
       code: BBErrorCode.MISSING_API_KEY,
       hint: 'No API key reached the indexer. Pass --api-key, set BITBADGES_API_KEY, or run `bb settings set apiKey <key>`.'

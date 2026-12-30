@@ -1,7 +1,7 @@
 import { Command } from 'commander';
 import { addNetworkOptions } from '../utils/io.js';
 import { emitError, isQuiet, BBErrorCode } from '../utils/envelope.js';
-import { classifyAuthFailure, classifyQuotaFailure } from '../utils/api-client.js';
+import { classifyAuthFailure, classifyQuotaFailure, inferNetworkFromUrl, isInvalidApiKeyError } from '../utils/api-client.js';
 
 /**
  * Normalize loose CLI input into a transaction body with a `messages` array.
@@ -22,7 +22,8 @@ export { ensureTxWrapper };
  */
 export function requiresApiKey(opts: { network?: string; local?: boolean; testnet?: boolean; url?: string }): boolean {
   if (opts.network === 'local' || opts.local) return false;
-  if (opts.url && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(opts.url)) return false;
+  if (opts.network === 'testnet' || opts.testnet) return false;
+  if (inferNetworkFromUrl(opts.url) !== undefined) return false;
   return true;
 }
 
@@ -183,8 +184,8 @@ export function classifySimulateFailure(errMsg: string): { code: string; hint: s
     const q = classifyQuotaFailure(status, null);
     return { code: q.code, hint: q.hint };
   }
-  if (/\b(401|403|unauthorized|api key)\b/i.test(errMsg)) {
-    if (/invalid api key/i.test(errMsg)) return classifyAuthFailure(errMsg, false);
+  if (/\b(401|403|unauthorized|api key)\b/i.test(errMsg) || isInvalidApiKeyError(errMsg)) {
+    if (isInvalidApiKeyError(errMsg)) return classifyAuthFailure(errMsg, false);
     return {
       code: BBErrorCode.MISSING_API_KEY,
       hint: 'Set BITBADGES_API_KEY, pass --api-key <key>, or run `bb settings set apiKey <key>`.'

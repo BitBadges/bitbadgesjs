@@ -45,13 +45,16 @@ export const settingsCommand = new Command('settings')
     'after',
     `
 Environment variables (take precedence over config-file values):
-  BITBADGES_API_KEY          Default API key (all networks)
-  BITBADGES_API_KEY_TESTNET  Testnet API key (checked before BITBADGES_API_KEY on --testnet)
-  BITBADGES_API_KEY_LOCAL    Local API key (checked before BITBADGES_API_KEY on --local)
+  BITBADGES_API_KEY          Mainnet API key (never sent to --testnet or --local)
+  BITBADGES_API_KEY_TESTNET  Testnet API key (optional; public reads on --testnet work keyless)
+  BITBADGES_API_KEY_LOCAL    Local API key (optional; local requests work keyless)
   BITBADGES_API_URL          Custom API base URL (overrides config url)
   BITBADGES_CONFIG_DIR       Override the ~/.bitbadges config directory
 
-API key resolution: --api-key > network env var > BITBADGES_API_KEY > config file.
+API key resolution (strictly isolated per network):
+  mainnet: --api-key > BITBADGES_API_KEY > config apiKey (required)
+  testnet: --api-key > BITBADGES_API_KEY_TESTNET > config apiKeyTestnet (optional; keyless allowed)
+  local:   --api-key > BITBADGES_API_KEY_LOCAL > config apiKeyLocal (optional; keyless allowed)
 Docs: https://docs.bitbadges.io/cli`
   );
 

@@ -62,10 +62,15 @@ describe('simulate API-key gating', () => {
     expect(requiresApiKey({ url: 'http://127.0.0.1:3001' })).toBe(false);
   });
 
-  it('still requires a key on mainnet and testnet', () => {
+  it('does not require a key on testnet (BB-580)', () => {
+    expect(requiresApiKey({ network: 'testnet' })).toBe(false);
+    expect(requiresApiKey({ testnet: true })).toBe(false);
+    expect(requiresApiKey({ url: 'https://api-testnet.bitbadges.io' })).toBe(false);
+  });
+
+  it('still requires a key on mainnet', () => {
     expect(requiresApiKey({})).toBe(true);
     expect(requiresApiKey({ network: 'mainnet' })).toBe(true);
-    expect(requiresApiKey({ testnet: true })).toBe(true);
     expect(requiresApiKey({ url: 'https://api.bitbadges.io' })).toBe(true);
   });
 });

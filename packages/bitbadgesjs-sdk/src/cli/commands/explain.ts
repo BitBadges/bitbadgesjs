@@ -1,11 +1,12 @@
 import { Command } from 'commander';
 import { addNetworkOptions } from '../utils/io.js';
 import { emit, emitError, addOutputOptions, BBErrorCode } from '../utils/envelope.js';
-import { classifyAuthFailure, classifyQuotaFailure } from '../utils/api-client.js';
+import { classifyAuthFailure, classifyQuotaFailure, inferNetworkFromUrl, isInvalidApiKeyError } from '../utils/api-client.js';
 
-function requiresApiKeyForExplain(opts: { network?: string; local?: boolean; url?: string }): boolean {
+function requiresApiKeyForExplain(opts: { network?: string; local?: boolean; testnet?: boolean; url?: string }): boolean {
   if (opts.network === 'local' || opts.local) return false;
-  if (opts.url && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(opts.url)) return false;
+  if (opts.network === 'testnet' || opts.testnet) return false;
+  if (inferNetworkFromUrl(opts.url) !== undefined) return false;
   return true;
 }
 
@@ -75,9 +76,9 @@ export const explainCommand = addOutputOptions(
       }
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
-          // A key that was sent and rejected needs a different fix than no key at all (BB-423).
+          // A key that was sent and rejected needs a different fix than no key at all (BB-423, BB-580).
           const body = await response.text().catch(() => '');
-          const rejected = Boolean(apiKey) && /invalid api key/i.test(body);
+          const rejected = Boolean(apiKey) && isInvalidApiKeyError(body);
           emitError(
             new Error(
               `Could not fetch collection ${input} from ${baseUrl} — HTTP ${response.status} (${rejected ? 'API key rejected' : 'missing or invalid API key'}).`
@@ -85,7 +86,7 @@ export const explainCommand = addOutputOptions(
             {
               code: rejected ? BBErrorCode.INVALID_API_KEY : BBErrorCode.MISSING_API_KEY,
               hint: rejected
-                ? `${classifyAuthFailure(body, false).hint} You can also pass collection JSON directly instead of a numeric id.`
+                ? `${classifyAuthFailure(body, false, { baseUrl }).hint} You can also pass collection JSON directly instead of a numeric id.`
                 : 'Set BITBADGES_API_KEY, pass --api-key <key>, or run `bb settings set apiKey <key>`. You can also pass collection JSON directly instead of a numeric id.',
               condensed: opts.condensed,
               exitCode: 2

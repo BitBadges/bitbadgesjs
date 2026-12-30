@@ -18,9 +18,11 @@ import { Command } from 'commander';
 import * as fs from 'node:fs';
 import {
   apiRequest,
+  inferNetworkFromUrl,
   resolveApiKey,
   resolveBaseUrl,
 } from '../utils/api-client.js';
+import { loadConfig } from '../utils/config.js';
 import {
   addIndexerNetworkOptions,
   addIndexerOutputOptions,
@@ -222,7 +224,7 @@ function buildRouteCommand(route: ApiRoute): Command {
     }
 
     try {
-      const network: 'mainnet' | 'testnet' | 'local' | undefined = opts.network
+      const explicitNetwork: 'mainnet' | 'testnet' | 'local' | undefined = opts.network
         ? opts.network
         : opts.testnet
           ? 'testnet'
@@ -231,7 +233,6 @@ function buildRouteCommand(route: ApiRoute): Command {
             : opts.mainnet
               ? 'mainnet'
               : undefined;
-      const apiKey = resolveApiKey(opts.apiKey, network);
       const baseUrl = resolveBaseUrl({
         network: opts.network,
         mainnet: opts.mainnet,
@@ -239,6 +240,8 @@ function buildRouteCommand(route: ApiRoute): Command {
         local: opts.local,
         baseUrl: opts.url,
       });
+      const network = explicitNetwork ?? inferNetworkFromUrl(baseUrl);
+      const apiKey = resolveApiKey(opts.apiKey, network);
 
       // Resolve optional session cookie. Never auto-attach; both --with-session
       // and --as-address are explicit opt-ins to keep silent session injection
@@ -247,7 +250,7 @@ function buildRouteCommand(route: ApiRoute): Command {
       let cookieRef: { network: 'mainnet' | 'testnet' | 'local'; address: string } | undefined;
       if (opts.asAddress || opts.withSession) {
         const { getActiveSession, getSession, formatCookieHeader } = await import('../utils/auth-store.js');
-        const sessionNetwork: 'mainnet' | 'testnet' | 'local' = network ?? 'mainnet';
+        const sessionNetwork: 'mainnet' | 'testnet' | 'local' = network ?? loadConfig().network ?? 'mainnet';
         const session = opts.asAddress
           ? getSession(sessionNetwork, opts.asAddress)
           : getActiveSession(sessionNetwork);

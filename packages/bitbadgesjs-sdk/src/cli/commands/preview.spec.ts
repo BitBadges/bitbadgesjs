@@ -106,4 +106,11 @@ describe('preview upload API key', () => {
     process.env.BITBADGES_CONFIG_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'bb-noconfig-'));
     expect(resolveOptionalApiKey({ network: 'local' })).toBeUndefined();
   });
+
+  it('does not fall back to mainnet BITBADGES_API_KEY on testnet (BB-580)', () => {
+    process.env.BITBADGES_API_KEY = 'mainnet-key';
+    delete process.env.BITBADGES_API_KEY_TESTNET;
+    process.env.BITBADGES_CONFIG_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'bb-noconfig-'));
+    expect(resolveOptionalApiKey({ testnet: true })).toBeUndefined();
+  });
 });

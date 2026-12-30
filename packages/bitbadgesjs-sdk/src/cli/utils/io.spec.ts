@@ -19,6 +19,8 @@ import { saveConfig } from './config.js';
 const ORIG_CFG_DIR = process.env.BITBADGES_CONFIG_DIR;
 const ORIG_API_URL = process.env.BITBADGES_API_URL;
 const ORIG_API_KEY = process.env.BITBADGES_API_KEY;
+const ORIG_API_KEY_TESTNET = process.env.BITBADGES_API_KEY_TESTNET;
+const ORIG_API_KEY_LOCAL = process.env.BITBADGES_API_KEY_LOCAL;
 
 beforeEach(() => {
   const tmp = path.join(os.tmpdir(), `bb-iotest-${crypto.randomBytes(4).toString('hex')}`);
@@ -26,13 +28,21 @@ beforeEach(() => {
   process.env.BITBADGES_CONFIG_DIR = tmp;
   delete process.env.BITBADGES_API_URL;
   delete process.env.BITBADGES_API_KEY;
+  delete process.env.BITBADGES_API_KEY_TESTNET;
+  delete process.env.BITBADGES_API_KEY_LOCAL;
 });
 
 afterAll(() => {
   if (ORIG_CFG_DIR === undefined) delete process.env.BITBADGES_CONFIG_DIR;
   else process.env.BITBADGES_CONFIG_DIR = ORIG_CFG_DIR;
-  if (ORIG_API_URL) process.env.BITBADGES_API_URL = ORIG_API_URL;
-  if (ORIG_API_KEY) process.env.BITBADGES_API_KEY = ORIG_API_KEY;
+  if (ORIG_API_URL === undefined) delete process.env.BITBADGES_API_URL;
+  else process.env.BITBADGES_API_URL = ORIG_API_URL;
+  if (ORIG_API_KEY === undefined) delete process.env.BITBADGES_API_KEY;
+  else process.env.BITBADGES_API_KEY = ORIG_API_KEY;
+  if (ORIG_API_KEY_TESTNET === undefined) delete process.env.BITBADGES_API_KEY_TESTNET;
+  else process.env.BITBADGES_API_KEY_TESTNET = ORIG_API_KEY_TESTNET;
+  if (ORIG_API_KEY_LOCAL === undefined) delete process.env.BITBADGES_API_KEY_LOCAL;
+  else process.env.BITBADGES_API_KEY_LOCAL = ORIG_API_KEY_LOCAL;
 });
 
 describe('readJsonInput', () => {
@@ -155,22 +165,32 @@ describe('getApiUrl', () => {
 });
 
 describe('getApiKeyForNetwork', () => {
-  it('env var wins over config', () => {
+  it('env var wins over config on mainnet', () => {
     process.env.BITBADGES_API_KEY = 'env-key';
     saveConfig({ apiKey: 'config-key' });
     expect(getApiKeyForNetwork({})).toBe('env-key');
   });
 
-  it('falls back to network-scoped config key', () => {
+  it('uses network-scoped env var and config key on testnet and local', () => {
+    process.env.BITBADGES_API_KEY = 'mainnet-env';
     saveConfig({ apiKey: 'default', apiKeyTestnet: 'tk', apiKeyLocal: 'lk' });
     expect(getApiKeyForNetwork({ local: true })).toBe('lk');
     expect(getApiKeyForNetwork({ testnet: true })).toBe('tk');
+
+    process.env.BITBADGES_API_KEY_TESTNET = 'testnet-env';
+    process.env.BITBADGES_API_KEY_LOCAL = 'local-env';
+    expect(getApiKeyForNetwork({ testnet: true })).toBe('testnet-env');
+    expect(getApiKeyForNetwork({ local: true })).toBe('local-env');
   });
 
-  it('falls back to default config apiKey when no scoped key matches', () => {
+  it('does not leak mainnet BITBADGES_API_KEY or config.apiKey to testnet or local (BB-580)', () => {
+    process.env.BITBADGES_API_KEY = 'mainnet-env';
     saveConfig({ apiKey: 'default' });
-    expect(getApiKeyForNetwork({})).toBe('default');
-    expect(getApiKeyForNetwork({ local: true })).toBe('default');
+    expect(getApiKeyForNetwork({})).toBe('mainnet-env');
+    expect(getApiKeyForNetwork({ testnet: true })).toBeUndefined();
+    expect(getApiKeyForNetwork({ local: true })).toBeUndefined();
+    expect(getApiKeyForNetwork({ url: 'https://api-testnet.bitbadges.io' })).toBeUndefined();
+    expect(getApiKeyForNetwork({ testnet: true, apiKey: 'explicit-tk' })).toBe('explicit-tk');
   });
 
   it('returns undefined when nothing is configured', () => {

@@ -117,10 +117,16 @@ export const doctorCommand = addNetworkOptions(
     const key = getApiKeyForNetwork(opts);
     const network = resolveNetwork(opts);
     if (!key) {
+      const detail =
+        network === 'testnet'
+          ? 'no key set (BITBADGES_API_KEY_TESTNET or config.apiKeyTestnet; optional for keyless public reads)'
+          : network === 'local'
+            ? 'no key set (BITBADGES_API_KEY_LOCAL or config.apiKeyLocal; optional for local requests)'
+            : 'no key set (BITBADGES_API_KEY or config.apiKey)';
       checks.push({
         name: `API key (${network})`,
         status: 'skip',
-        detail: `no key set (BITBADGES_API_KEY or config.apiKey${network !== 'mainnet' ? `/apiKey${network[0].toUpperCase() + network.slice(1)}` : ''})`
+        detail
       });
     } else {
       const url = `${getApiUrl(opts)}/api/v0/simulate`;

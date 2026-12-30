@@ -89,14 +89,27 @@ describe('saveConfig', () => {
 describe('getConfigApiKey', () => {
   it('returns the network-scoped key when set', () => {
     saveConfig({ apiKey: 'default', apiKeyTestnet: 'tk', apiKeyLocal: 'lk' });
+    expect(getConfigApiKey('mainnet')).toBe('default');
     expect(getConfigApiKey('testnet')).toBe('tk');
     expect(getConfigApiKey('local')).toBe('lk');
   });
 
-  it('falls back to default key when scoped one is missing', () => {
+  it('does not fall back to mainnet apiKey for testnet or local (BB-580)', () => {
     saveConfig({ apiKey: 'default' });
-    expect(getConfigApiKey('testnet')).toBe('default');
-    expect(getConfigApiKey('local')).toBe('default');
+    expect(getConfigApiKey('mainnet')).toBe('default');
+    expect(getConfigApiKey('testnet')).toBeUndefined();
+    expect(getConfigApiKey('local')).toBeUndefined();
+  });
+
+  it('respects config.network when no explicit network argument is provided', () => {
+    saveConfig({ apiKey: 'main', network: 'testnet' });
+    expect(getConfigApiKey()).toBeUndefined();
+
+    saveConfig({ apiKey: 'main', apiKeyTestnet: 'tk', network: 'testnet' });
+    expect(getConfigApiKey()).toBe('tk');
+
+    saveConfig({ apiKey: 'main', apiKeyLocal: 'lk', network: 'local' });
+    expect(getConfigApiKey()).toBe('lk');
   });
 
   it('returns undefined when nothing is set', () => {
