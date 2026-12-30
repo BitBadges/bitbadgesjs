@@ -982,6 +982,93 @@ const LIST_DIM_FIELDS: ReadonlyArray<'toList' | 'fromList' | 'initiatedByList' |
   'approvalIdList'
 ];
 
+function reduceDuplicateMergeBucket(
+  bucket: MergeItem[],
+  dim: number,
+  combine: (a: MergeItem, b: MergeItem) => MergeItem,
+  out: MergeItem[]
+): void {
+  interface BucketNode {
+    item: MergeItem;
+    prev: BucketNode | null;
+    next: BucketNode | null;
+  }
+
+  let head: BucketNode | null = null;
+  let tail: BucketNode | null = null;
+  for (let i = 0; i < bucket.length; i++) {
+    const node: BucketNode = { item: bucket[i], prev: tail, next: null };
+    if (tail) tail.next = node;
+    else head = node;
+    tail = node;
+  }
+
+  // In the greedy pairwise reduction, the first mergeable pair (a < b, keys[a] !== keys[b])
+  // ALWAYS has a = head and b = first node after head with a different key on `dim`.
+  // Maintaining `firstDiff` monotonically reduces the O(B^3) nested scan+splice loop to O(B).
+  let firstDiff: BucketNode | null = head ? head.next : null;
+  while (firstDiff !== null && head !== null && firstDiff.item.keys[dim] === head.item.keys[dim]) {
+    firstDiff = firstDiff.next;
+  }
+
+  while (head !== null && firstDiff !== null) {
+    const aNode = head;
+    const bNode = firstDiff;
+    const mergedNode: BucketNode = {
+      item: combine(aNode.item, bNode.item),
+      prev: null,
+      next: null
+    };
+
+    const sameHeadRun = aNode.next !== bNode;
+    const afterB = bNode.next;
+
+    // Remove aNode (always head)
+    head = aNode.next;
+    if (head) head.prev = null;
+    else tail = null;
+
+    // Remove bNode
+    if (bNode === head) {
+      head = bNode.next;
+      if (head) head.prev = null;
+      else tail = null;
+    } else {
+      if (bNode.prev) bNode.prev.next = bNode.next;
+      if (bNode.next) bNode.next.prev = bNode.prev;
+      else tail = bNode.prev;
+    }
+
+    // Append mergedNode at tail
+    if (tail === null) {
+      head = mergedNode;
+      tail = mergedNode;
+    } else {
+      tail.next = mergedNode;
+      mergedNode.prev = tail;
+      tail = mergedNode;
+    }
+
+    if (head === null) {
+      firstDiff = null;
+      break;
+    }
+
+    const headKey = head.item.keys[dim];
+    let cur: BucketNode | null = sameHeadRun ? (afterB !== null ? afterB : mergedNode) : head.next;
+    while (cur !== null && cur.item.keys[dim] === headKey) {
+      cur = cur.next;
+    }
+    firstDiff = cur;
+  }
+
+  let node = head;
+  while (node !== null) {
+    out.push(node.item);
+    node = node.next;
+  }
+}
+
 export function MergeUniversalPermissionDetails(permissions: UniversalPermissionDetails[], doNotMerge?: boolean): MergedUniversalPermissionDetails[] {
   const len = permissions.length;
   const merged: MergedUniversalPermissionDetails[] = new Array(len);
@@ -1136,40 +1223,30 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
             newKeys[dim] = encodeUintRangeArrayKey(unionRanges);
             nextItems.push({ detail: newDetail, keys: newKeys, staticKey: base.staticKey });
           } else {
-            const work = bucket.slice();
-            let mergedPair = true;
-            while (mergedPair) {
-              mergedPair = false;
-              outerDup: for (let a = 0; a < work.length; a++) {
-                for (let b = a + 1; b < work.length; b++) {
-                  if (work[a].keys[dim] !== work[b].keys[dim]) {
-                    const unionRanges = unionUintRangeArrays(work[a].detail[field], work[b].detail[field]);
-                    const base = work[a];
-                    const newDetail: MergedUniversalPermissionDetails = {
-                      tokenIds: field === 'tokenIds' ? unionRanges : base.detail.tokenIds.clone(),
-                      timelineTimes: field === 'timelineTimes' ? unionRanges : base.detail.timelineTimes.clone(),
-                      transferTimes: field === 'transferTimes' ? unionRanges : base.detail.transferTimes.clone(),
-                      ownershipTimes: field === 'ownershipTimes' ? unionRanges : base.detail.ownershipTimes.clone(),
-                      toList: base.detail.toList,
-                      fromList: base.detail.fromList,
-                      initiatedByList: base.detail.initiatedByList,
-                      approvalIdList: base.detail.approvalIdList,
-                      permanentlyPermittedTimes: base.detail.permanentlyPermittedTimes,
-                      permanentlyForbiddenTimes: base.detail.permanentlyForbiddenTimes,
-                      arbitraryValue: base.detail.arbitraryValue
-                    };
-                    const newKeys: MergeItem['keys'] = [...base.keys];
-                    newKeys[dim] = encodeUintRangeArrayKey(unionRanges);
-                    work.splice(b, 1);
-                    work.splice(a, 1);
-                    work.push({ detail: newDetail, keys: newKeys, staticKey: base.staticKey });
-                    mergedPair = true;
-                    break outerDup;
-                  }
-                }
-              }
-            }
-            for (let i = 0; i < work.length; i++) nextItems.push(work[i]);
+            reduceDuplicateMergeBucket(
+              bucket,
+              dim,
+              (a, b) => {
+                const unionRanges = unionUintRangeArrays(a.detail[field], b.detail[field]);
+                const newDetail: MergedUniversalPermissionDetails = {
+                  tokenIds: field === 'tokenIds' ? unionRanges : a.detail.tokenIds.clone(),
+                  timelineTimes: field === 'timelineTimes' ? unionRanges : a.detail.timelineTimes.clone(),
+                  transferTimes: field === 'transferTimes' ? unionRanges : a.detail.transferTimes.clone(),
+                  ownershipTimes: field === 'ownershipTimes' ? unionRanges : a.detail.ownershipTimes.clone(),
+                  toList: a.detail.toList,
+                  fromList: a.detail.fromList,
+                  initiatedByList: a.detail.initiatedByList,
+                  approvalIdList: a.detail.approvalIdList,
+                  permanentlyPermittedTimes: a.detail.permanentlyPermittedTimes,
+                  permanentlyForbiddenTimes: a.detail.permanentlyForbiddenTimes,
+                  arbitraryValue: a.detail.arbitraryValue
+                };
+                const newKeys: MergeItem['keys'] = [...a.keys];
+                newKeys[dim] = encodeUintRangeArrayKey(unionRanges);
+                return { detail: newDetail, keys: newKeys, staticKey: a.staticKey };
+              },
+              nextItems
+            );
           }
         } else {
           const field = LIST_DIM_FIELDS[dim - 4];
@@ -1196,40 +1273,30 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
             newKeys[dim] = encodeAddressListKey(unionList);
             nextItems.push({ detail: newDetail, keys: newKeys, staticKey: base.staticKey });
           } else {
-            const work = bucket.slice();
-            let mergedPair = true;
-            while (mergedPair) {
-              mergedPair = false;
-              outerDupList: for (let a = 0; a < work.length; a++) {
-                for (let b = a + 1; b < work.length; b++) {
-                  if (work[a].keys[dim] !== work[b].keys[dim]) {
-                    const unionList = AddressList.computeUnion(work[a].detail[field], work[b].detail[field]);
-                    const base = work[a];
-                    const newDetail: MergedUniversalPermissionDetails = {
-                      tokenIds: base.detail.tokenIds.clone(),
-                      timelineTimes: base.detail.timelineTimes.clone(),
-                      transferTimes: base.detail.transferTimes.clone(),
-                      ownershipTimes: base.detail.ownershipTimes.clone(),
-                      toList: field === 'toList' ? unionList : base.detail.toList,
-                      fromList: field === 'fromList' ? unionList : base.detail.fromList,
-                      initiatedByList: field === 'initiatedByList' ? unionList : base.detail.initiatedByList,
-                      approvalIdList: field === 'approvalIdList' ? unionList : base.detail.approvalIdList,
-                      permanentlyPermittedTimes: base.detail.permanentlyPermittedTimes,
-                      permanentlyForbiddenTimes: base.detail.permanentlyForbiddenTimes,
-                      arbitraryValue: base.detail.arbitraryValue
-                    };
-                    const newKeys: MergeItem['keys'] = [...base.keys];
-                    newKeys[dim] = encodeAddressListKey(unionList);
-                    work.splice(b, 1);
-                    work.splice(a, 1);
-                    work.push({ detail: newDetail, keys: newKeys, staticKey: base.staticKey });
-                    mergedPair = true;
-                    break outerDupList;
-                  }
-                }
-              }
-            }
-            for (let i = 0; i < work.length; i++) nextItems.push(work[i]);
+            reduceDuplicateMergeBucket(
+              bucket,
+              dim,
+              (a, b) => {
+                const unionList = AddressList.computeUnion(a.detail[field], b.detail[field]);
+                const newDetail: MergedUniversalPermissionDetails = {
+                  tokenIds: a.detail.tokenIds.clone(),
+                  timelineTimes: a.detail.timelineTimes.clone(),
+                  transferTimes: a.detail.transferTimes.clone(),
+                  ownershipTimes: a.detail.ownershipTimes.clone(),
+                  toList: field === 'toList' ? unionList : a.detail.toList,
+                  fromList: field === 'fromList' ? unionList : a.detail.fromList,
+                  initiatedByList: field === 'initiatedByList' ? unionList : a.detail.initiatedByList,
+                  approvalIdList: field === 'approvalIdList' ? unionList : a.detail.approvalIdList,
+                  permanentlyPermittedTimes: a.detail.permanentlyPermittedTimes,
+                  permanentlyForbiddenTimes: a.detail.permanentlyForbiddenTimes,
+                  arbitraryValue: a.detail.arbitraryValue
+                };
+                const newKeys: MergeItem['keys'] = [...a.keys];
+                newKeys[dim] = encodeAddressListKey(unionList);
+                return { detail: newDetail, keys: newKeys, staticKey: a.staticKey };
+              },
+              nextItems
+            );
           }
         }
       }

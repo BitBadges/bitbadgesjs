@@ -532,38 +532,79 @@ function sweepRects2D(
       }
     }
   } else {
-    // Sparse Y diff-map path for very large distinct Y counts
-    const nonZeroY = new Map<number, bigint>();
+    // Sparse Y path for large distinct Y counts: O(1) bitset toggle + O(K) ascending iteration
+    // via a 2-level Uint32Array hierarchical bitset (eliminates O(K log K) sorting per X-slab).
+    const diff: bigint[] = new Array(U).fill(0n);
+    const wordCount = (U + 31) >>> 5;
+    const superCount = (wordCount + 31) >>> 5;
+    const words = new Uint32Array(wordCount);
+    const superWords = new Uint32Array(superCount);
+    const slabEntries = new Map<bigint, RangeBigInt[]>();
+    let activeCount = 0;
+
+    const addDiff = (pos: number, delta: bigint) => {
+      const prev = diff[pos];
+      const next = prev + delta;
+      diff[pos] = next;
+      if (prev === 0n && next !== 0n) {
+        activeCount++;
+        const w = pos >>> 5;
+        words[w] |= 1 << (pos & 31);
+        superWords[w >>> 5] |= 1 << (w & 31);
+      } else if (prev !== 0n && next === 0n) {
+        activeCount--;
+        const w = pos >>> 5;
+        const nw = words[w] & ~(1 << (pos & 31));
+        words[w] = nw;
+        if (nw === 0) {
+          superWords[w >>> 5] &= ~(1 << (w & 31));
+        }
+      }
+    };
+
     let idx = 0;
     while (idx < evLen) {
       const x = events[idx].x;
       while (idx < evLen && events[idx].x === x) {
         const ev = events[idx];
-        const v0 = (nonZeroY.get(ev.y0) ?? 0n) + ev.w;
-        if (v0 === 0n) nonZeroY.delete(ev.y0);
-        else nonZeroY.set(ev.y0, v0);
-
-        const v1 = (nonZeroY.get(ev.y1) ?? 0n) - ev.w;
-        if (v1 === 0n) nonZeroY.delete(ev.y1);
-        else nonZeroY.set(ev.y1, v1);
+        addDiff(ev.y0, ev.w);
+        addDiff(ev.y1, -ev.w);
         idx++;
       }
       if (idx >= evLen) break;
       const nextX = events[idx].x;
-      if (x >= nextX || nonZeroY.size === 0) continue;
+      if (x >= nextX || activeCount === 0) continue;
       const xEnd = nextX - 1n;
 
-      const activeYs = Array.from(nonZeroY.keys()).sort((a, b) => a - b);
-      const slabEntries = new Map<bigint, RangeBigInt[]>();
+      slabEntries.clear();
       let curAmt = 0n;
-      for (let k = 0; k < activeYs.length - 1; k++) {
-        const yi = activeYs[k];
-        curAmt += nonZeroY.get(yi)!;
-        if (checkUnderflow && curAmt < 0n) {
-          throw new Error('Underflow when subtracting uint64s');
-        }
-        if (curAmt !== 0n) {
-          emitSlabEntry(curAmt, x, xEnd, ys[yi], ys[activeYs[k + 1]] - 1n, slabEntries);
+      let prevYi = -1;
+      for (let s = 0; s < superCount; s++) {
+        let sw = superWords[s] | 0;
+        // complexity-ok: 2-level bitset visits only non-zero Y-diff positions in ascending order (O(K), zero sort)
+        while (sw !== 0) {
+          const slsb = sw & -sw;
+          const sb = 31 - Math.clz32(slsb);
+          sw ^= slsb;
+          const w = (s << 5) | sb;
+          let bw = words[w] | 0;
+          // complexity-ok: extracts each set bit in O(1) via clz32
+          while (bw !== 0) {
+            const blsb = bw & -bw;
+            const bb = 31 - Math.clz32(blsb);
+            bw ^= blsb;
+            const yi = (w << 5) | bb;
+            if (prevYi !== -1) {
+              curAmt += diff[prevYi];
+              if (checkUnderflow && curAmt < 0n) {
+                throw new Error('Underflow when subtracting uint64s');
+              }
+              if (curAmt !== 0n) {
+                emitSlabEntry(curAmt, x, xEnd, ys[prevYi], ys[yi] - 1n, slabEntries);
+              }
+            }
+            prevYi = yi;
+          }
         }
       }
 
@@ -644,25 +685,40 @@ function checkSweepInvariant2D(rects: Rect2D[], mode: 'allZero' | 'allNonNegativ
     events[i * 2] = { x: r.tStart, y0: yToIdx.get(r.oStart)!, y1: yToIdx.get(r.oEnd + 1n)!, w: r.amount };
     events[i * 2 + 1] = { x: r.tEnd + 1n, y0: yToIdx.get(r.oStart)!, y1: yToIdx.get(r.oEnd + 1n)!, w: -r.amount };
   }
-  events.sort((a, b) => (a.x < b.x ? -1 : a.x > b.x ? 1 : 0));
+  // Tie-break by (y0, y1) so matching opposite-sign rectangles (e.g. equal balances) cancel in O(1)
+  events.sort((a, b) => (a.x < b.x ? -1 : a.x > b.x ? 1 : a.y0 - b.y0 || a.y1 - b.y1));
 
   const evLen = events.length;
-  if (U <= 128) {
+  const M = U - 1;
+  if (M <= 0) return true;
+
+  if (U <= 32) {
     const diff: bigint[] = new Array(U).fill(0n);
     let idx = 0;
     while (idx < evLen) {
       const x = events[idx].x;
       while (idx < evLen && events[idx].x === x) {
         const ev = events[idx];
-        diff[ev.y0] += ev.w;
-        diff[ev.y1] -= ev.w;
+        const y0 = ev.y0;
+        const y1 = ev.y1;
+        let w = ev.w;
         idx++;
+        // complexity-ok: single forward scan coalescing identical (x, y0, y1) events
+        while (idx < evLen && events[idx].x === x && events[idx].y0 === y0 && events[idx].y1 === y1) {
+          w += events[idx].w;
+          idx++;
+        }
+        if (w !== 0n) {
+          diff[y0] += w;
+          diff[y1] -= w;
+        }
       }
       if (idx >= evLen) break;
       if (x >= events[idx].x) continue;
 
       let curAmt = 0n;
-      for (let yi = 0; yi < U - 1; yi++) {
+      // complexity-ok: bounded tiny Y-count fast path (U <= 32)
+      for (let yi = 0; yi < M; yi++) {
         curAmt += diff[yi];
         if (mode === 'allZero' ? curAmt !== 0n : curAmt < 0n) return false;
       }
@@ -670,29 +726,66 @@ function checkSweepInvariant2D(rects: Rect2D[], mode: 'allZero' | 'allNonNegativ
     return true;
   }
 
-  const nonZeroY = new Map<number, bigint>();
+  // Lazily allocated tag-permanent range-add min/max segment tree over [0, M - 1]:
+  // - Matching opposite-sign events coalesce to 0n before touching the tree (zero tree alloc when identical).
+  // - Non-zero updates run in O(log U) with O(1) global slab invariant check (total O(N log N)).
+  let minTree: bigint[] | null = null;
+  let maxTree: bigint[] | null = null;
+  let lazy: bigint[] | null = null;
+
+  const rangeAdd = (node: number, nl: number, nr: number, ql: number, qr: number, val: bigint) => {
+    const mn = minTree!;
+    const mx = maxTree!;
+    const lzArr = lazy!;
+    if (ql <= nl && nr <= qr) {
+      mn[node] += val;
+      mx[node] += val;
+      lzArr[node] += val;
+      return;
+    }
+    const mid = (nl + nr) >>> 1;
+    const left = node << 1;
+    const right = left | 1;
+    if (ql <= mid) rangeAdd(left, nl, mid, ql, qr, val);
+    if (qr > mid) rangeAdd(right, mid + 1, nr, ql, qr, val);
+    const lMin = mn[left];
+    const rMin = mn[right];
+    const lMax = mx[left];
+    const rMax = mx[right];
+    const lz = lzArr[node];
+    mn[node] = (lMin < rMin ? lMin : rMin) + lz;
+    mx[node] = (lMax > rMax ? lMax : rMax) + lz;
+  };
+
   let idx = 0;
   while (idx < evLen) {
     const x = events[idx].x;
     while (idx < evLen && events[idx].x === x) {
       const ev = events[idx];
-      const v0 = (nonZeroY.get(ev.y0) ?? 0n) + ev.w;
-      if (v0 === 0n) nonZeroY.delete(ev.y0);
-      else nonZeroY.set(ev.y0, v0);
-
-      const v1 = (nonZeroY.get(ev.y1) ?? 0n) - ev.w;
-      if (v1 === 0n) nonZeroY.delete(ev.y1);
-      else nonZeroY.set(ev.y1, v1);
+      const y0 = ev.y0;
+      const y1 = ev.y1;
+      let w = ev.w;
       idx++;
+      // complexity-ok: single forward scan coalescing identical (x, y0, y1) events
+      while (idx < evLen && events[idx].x === x && events[idx].y0 === y0 && events[idx].y1 === y1) {
+        w += events[idx].w;
+        idx++;
+      }
+      if (w !== 0n && y0 < y1) {
+        if (minTree === null) {
+          const treeLen = M * 4;
+          minTree = new Array(treeLen).fill(0n);
+          maxTree = new Array(treeLen).fill(0n);
+          lazy = new Array(treeLen).fill(0n);
+        }
+        rangeAdd(1, 0, M - 1, y0, y1 - 1, w);
+      }
     }
     if (idx >= evLen) break;
-    if (x >= events[idx].x || nonZeroY.size === 0) continue;
+    if (x >= events[idx].x || minTree === null) continue;
 
-    const activeYs = Array.from(nonZeroY.keys()).sort((a, b) => a - b);
-    let curAmt = 0n;
-    for (let k = 0; k < activeYs.length - 1; k++) {
-      curAmt += nonZeroY.get(activeYs[k])!;
-      if (mode === 'allZero' ? curAmt !== 0n : curAmt < 0n) return false;
+    if (mode === 'allZero' ? minTree[1] !== 0n || maxTree![1] !== 0n : minTree[1] < 0n) {
+      return false;
     }
   }
   return true;

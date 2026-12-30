@@ -8,6 +8,146 @@
 import type { Finding } from '../review-types.js';
 import type { UxCheck } from './shared.js';
 
+function unwrapJsonValue(v: unknown, key: string): unknown {
+  if ((typeof v === 'object' && v !== null) || typeof v === 'bigint') {
+    const toJSON = (v as { toJSON?: unknown }).toJSON;
+    if (typeof toJSON === 'function') {
+      v = toJSON.call(v, key);
+    }
+  }
+  if (typeof v === 'object' && v !== null) {
+    if (v instanceof Number) return Number(v);
+    if (v instanceof String) return String(v);
+    if (v instanceof Boolean) return v.valueOf();
+  }
+  return v;
+}
+
+function isJsonOmitted(v: unknown): boolean {
+  return v === undefined || typeof v === 'function' || typeof v === 'symbol';
+}
+
+function normalizeJsonPrimitive(v: unknown, inArray: boolean): unknown {
+  if (typeof v === 'number') {
+    return Number.isFinite(v) ? v : null;
+  }
+  if (inArray && isJsonOmitted(v)) {
+    return null;
+  }
+  return v;
+}
+
+/**
+ * Structural equality predicate with exact `JSON.stringify(a) === JSON.stringify(b)` semantics
+ * (preserving key order, `toJSON` hooks, wrapper objects, `NaN`/`Infinity` -> `null`, omitted
+ * object keys, and `null`-coerced array holes) without allocating serialized JSON strings.
+ */
+export function jsonStringifyEqual(a: unknown, b: unknown): boolean {
+  return jsonEqualWalk(a, b, '', false, false, null, null);
+}
+
+function jsonEqualWalk(
+  rawA: unknown,
+  rawB: unknown,
+  key: string,
+  inArray: boolean,
+  alreadyUnwrapped: boolean,
+  seenA: Set<object> | null,
+  seenB: Set<object> | null
+): boolean {
+  const a = normalizeJsonPrimitive(alreadyUnwrapped ? rawA : unwrapJsonValue(rawA, key), inArray);
+  const b = normalizeJsonPrimitive(alreadyUnwrapped ? rawB : unwrapJsonValue(rawB, key), inArray);
+
+  if (typeof a === 'bigint' || typeof b === 'bigint') {
+    throw new TypeError('Do not know how to serialize a BigInt');
+  }
+
+  if (isJsonOmitted(a)) return isJsonOmitted(b);
+  if (isJsonOmitted(b)) return false;
+
+  if (a === b) {
+    if (a === null || typeof a !== 'object') return true;
+    if (seenA?.has(a) || seenB?.has(b as object)) {
+      throw new TypeError('Converting circular structure to JSON');
+    }
+    return true;
+  }
+
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+    return false;
+  }
+
+  const isArrA = Array.isArray(a);
+  if (isArrA !== Array.isArray(b)) return false;
+
+  const nextSeenA = seenA ?? new Set<object>();
+  const nextSeenB = seenB ?? new Set<object>();
+  if (nextSeenA.has(a) || nextSeenB.has(b)) {
+    throw new TypeError('Converting circular structure to JSON');
+  }
+  nextSeenA.add(a);
+  nextSeenB.add(b);
+
+  try {
+    if (isArrA) {
+      const arrA = a as unknown[];
+      const arrB = b as unknown[];
+      if (arrA.length !== arrB.length) return false;
+      for (let i = 0; i < arrA.length; i++) {
+        if (!jsonEqualWalk(arrA[i], arrB[i], String(i), true, false, nextSeenA, nextSeenB)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    const objA = a as Record<string, unknown>;
+    const objB = b as Record<string, unknown>;
+    const keysA = Object.keys(objA);
+    const keysB = Object.keys(objB);
+    let ia = 0;
+    let ib = 0;
+
+    while (true) {
+      let ka: string | undefined;
+      let va: unknown;
+      // complexity-ok: single monotonic pass over keysA skipping JSON-omitted properties
+      while (ia < keysA.length) {
+        const k = keysA[ia++];
+        const v = unwrapJsonValue(objA[k], k);
+        if (!isJsonOmitted(v)) {
+          ka = k;
+          va = v;
+          break;
+        }
+      }
+
+      let kb: string | undefined;
+      let vb: unknown;
+      // complexity-ok: single monotonic pass over keysB skipping JSON-omitted properties
+      while (ib < keysB.length) {
+        const k = keysB[ib++];
+        const v = unwrapJsonValue(objB[k], k);
+        if (!isJsonOmitted(v)) {
+          kb = k;
+          vb = v;
+          break;
+        }
+      }
+
+      if (ka === undefined && kb === undefined) return true;
+      if (ka !== kb) return false;
+
+      if (!jsonEqualWalk(va, vb, ka!, false, true, nextSeenA, nextSeenB)) {
+        return false;
+      }
+    }
+  } finally {
+    nextSeenA.delete(a);
+    nextSeenB.delete(b);
+  }
+}
+
 function normalizeOnChain(oc: any): any {
   if (!oc || typeof oc !== 'object') return oc;
   // Frontend hydrated shape already has collectionApprovals at the top level.
@@ -135,8 +275,8 @@ export const diffChecks: UxCheck[] = [
           const ep: any = eByInstance.get(pp.instanceId);
           if (!ep) continue;
           const paramsChanged =
-            JSON.stringify(ep.publicParams) !== JSON.stringify(pp.publicParams) ||
-            JSON.stringify(ep.privateParams) !== JSON.stringify(pp.privateParams);
+            !jsonStringifyEqual(ep.publicParams, pp.publicParams) ||
+            !jsonStringifyEqual(ep.privateParams, pp.privateParams);
           if (paramsChanged) {
             out.push({
               code: 'review.ux.diff_claim_plugin_params_changed',

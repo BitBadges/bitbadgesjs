@@ -95,6 +95,34 @@ export class StaticIntervalTree<Item> {
     }
     return out;
   }
+
+  /**
+   * Zero-allocation early-exit overlap check: returns `true` iff any stored interval
+   * overlaps `[qStart, qEnd]` and satisfies `predicate(item)`.
+   */
+  hasOverlapMatching(qStart: bigint, qEnd: bigint, predicate: (item: Item) => boolean): boolean {
+    if (!this.root || this.root.maxEnd < qStart) return false;
+
+    const stack = this.stack;
+    stack.length = 0;
+    stack.push(this.root);
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      if (node.maxEnd < qStart) continue;
+      if (node.right && node.start <= qEnd && node.right.maxEnd >= qStart) {
+        stack.push(node.right);
+      }
+      if (node.start <= qEnd && node.end >= qStart && predicate(node.item)) {
+        stack.length = 0;
+        return true;
+      }
+      if (node.left && node.left.maxEnd >= qStart) {
+        stack.push(node.left);
+      }
+    }
+
+    return false;
+  }
 }
 
 interface AppendNode<Item> {

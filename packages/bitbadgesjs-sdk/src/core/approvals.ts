@@ -3063,6 +3063,18 @@ export function validateCollectionApprovalsUpdate<T extends NumberType>(
 
     const detailsToReturn: UniversalPermissionDetails[] = [];
     const [overlapObjects, inOldButNotNew, inNewButNotOld] = getOverlapsAndNonOverlaps(firstMatchesForOld, firstMatchesForNew);
+    // Cache serialized ApprovalCriteria per object instance (shared across many overlap splits)
+    // to avoid O(overlaps * criteria * size) repeated JSON.stringify work.
+    const criteriaJsonCache = new Map<ApprovalCriteria<bigint> | null, string>();
+    const getCriteriaJson = (criteria: ApprovalCriteria<bigint> | null): string => {
+      let cached = criteriaJsonCache.get(criteria);
+      if (cached === undefined) {
+        cached = JSON.stringify(criteria);
+        criteriaJsonCache.set(criteria, cached);
+      }
+      return cached;
+    };
+
     for (const overlapObject of overlapObjects) {
       const overlap = overlapObject.overlap;
       const oldDetails = overlapObject.firstDetails;
@@ -3080,16 +3092,14 @@ export function validateCollectionApprovalsUpdate<T extends NumberType>(
         const oldVal = oldArbVal.approvalCriteria;
         const newVal = newArbVal.approvalCriteria;
 
-        if (oldArbVal.isApproved !== newArbVal.isApproved) {
-          different = true;
-        }
-
-        if (oldVal.length !== newVal.length) {
+        if (oldArbVal.isApproved !== newArbVal.isApproved || oldVal.length !== newVal.length) {
           different = true;
         } else {
           for (let i = 0; i < oldVal.length; i++) {
-            if (JSON.stringify(oldVal[i]) !== JSON.stringify(newVal[i])) {
+            if (oldVal[i] === newVal[i]) continue;
+            if (getCriteriaJson(oldVal[i]) !== getCriteriaJson(newVal[i])) {
               different = true;
+              break;
             }
           }
         }
