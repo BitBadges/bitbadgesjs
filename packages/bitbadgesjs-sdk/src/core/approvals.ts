@@ -248,8 +248,58 @@ export class UserOutgoingApproval<T extends NumberType> extends BaseNumberTypeCl
     return ['version'];
   }
 
+  clone(): UserOutgoingApproval<T> {
+    if (this.constructor !== UserOutgoingApproval) return super.clone();
+    const out = Object.create(UserOutgoingApproval.prototype) as UserOutgoingApproval<T>;
+    out.toListId = this.toListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes = this.transferTimes?.constructor === UintRangeArray ? this.transferTimes.clone() : UintRangeArray.From(this.transferTimes);
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.approvalId = this.approvalId;
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.approvalCriteria = this.approvalCriteria
+      ? this.approvalCriteria.constructor === OutgoingApprovalCriteria
+        ? this.approvalCriteria.clone()
+        : new OutgoingApprovalCriteria(deepCopyPrimitives(this.approvalCriteria))
+      : undefined;
+    out.version = this.version;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserOutgoingApproval<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserOutgoingApproval<U>;
+    if (this.constructor !== UserOutgoingApproval || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserOutgoingApproval<U>;
+    }
+    const out = Object.create(UserOutgoingApproval.prototype) as UserOutgoingApproval<U>;
+    out.toListId = this.toListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes =
+      this.transferTimes?.constructor === UintRangeArray
+        ? this.transferTimes.convert(convertFunction)
+        : UintRangeArray.From(this.transferTimes).convert(convertFunction);
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.ownershipTimes =
+      this.ownershipTimes?.constructor === UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.approvalId = this.approvalId;
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.approvalCriteria = this.approvalCriteria
+      ? (this.approvalCriteria.constructor === OutgoingApprovalCriteria
+          ? this.approvalCriteria
+          : new OutgoingApprovalCriteria(this.approvalCriteria)
+        ).convert(convertFunction)
+      : undefined;
+    const v = this.version;
+    const vt = typeof v;
+    out.version = vt === 'bigint' || vt === 'number' || vt === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    return out;
   }
 
   toProto(): prototokenization.UserOutgoingApproval {
@@ -322,10 +372,9 @@ export class OutgoingApprovalCriteria<T extends NumberType>
   predeterminedBalances?: PredeterminedBalances<T>;
   approvalAmounts?: ApprovalAmounts<T>;
   maxNumTransfers?: MaxNumTransfers<T>;
-  autoDeletionOptions?: AutoDeletionOptions<T>;
-
   requireToEqualsInitiatedBy?: boolean;
   requireToDoesNotEqualInitiatedBy?: boolean;
+  autoDeletionOptions?: AutoDeletionOptions<T>;
   coinTransfers?: CoinTransfer<T>[] | undefined;
   dynamicStoreChallenges?: DynamicStoreChallenge<T>[];
   ethSignatureChallenges?: ETHSignatureChallenge[];
@@ -357,26 +406,140 @@ export class OutgoingApprovalCriteria<T extends NumberType>
     this.evmQueryChallenges = msg.evmQueryChallenges?.map((x) => new EVMQueryChallenge(x));
   }
 
+  clone(): OutgoingApprovalCriteria<T> {
+    if (this.constructor !== OutgoingApprovalCriteria) return super.clone();
+    const out = Object.create(OutgoingApprovalCriteria.prototype) as OutgoingApprovalCriteria<T>;
+    out.merkleChallenges = this.merkleChallenges
+      ? this.merkleChallenges.map((x) => (x?.constructor === MerkleChallenge ? x.clone() : new MerkleChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    out.mustOwnTokens = this.mustOwnTokens
+      ? this.mustOwnTokens.map((x) => (x?.constructor === MustOwnTokens ? x.clone() : new MustOwnTokens(deepCopyPrimitives(x))))
+      : undefined;
+    out.predeterminedBalances = this.predeterminedBalances
+      ? this.predeterminedBalances.constructor === PredeterminedBalances
+        ? this.predeterminedBalances.clone()
+        : new PredeterminedBalances(deepCopyPrimitives(this.predeterminedBalances))
+      : undefined;
+    out.approvalAmounts = this.approvalAmounts
+      ? this.approvalAmounts.constructor === ApprovalAmounts
+        ? this.approvalAmounts.clone()
+        : new ApprovalAmounts(deepCopyPrimitives(this.approvalAmounts))
+      : undefined;
+    out.maxNumTransfers = this.maxNumTransfers
+      ? this.maxNumTransfers.constructor === MaxNumTransfers
+        ? this.maxNumTransfers.clone()
+        : new MaxNumTransfers(deepCopyPrimitives(this.maxNumTransfers))
+      : undefined;
+    out.requireToEqualsInitiatedBy = this.requireToEqualsInitiatedBy;
+    out.requireToDoesNotEqualInitiatedBy = this.requireToDoesNotEqualInitiatedBy;
+    out.autoDeletionOptions = this.autoDeletionOptions
+      ? this.autoDeletionOptions.constructor === AutoDeletionOptions
+        ? this.autoDeletionOptions.clone()
+        : new AutoDeletionOptions(deepCopyPrimitives(this.autoDeletionOptions))
+      : undefined;
+    out.coinTransfers = this.coinTransfers
+      ? this.coinTransfers.map((x) => (x?.constructor === CoinTransfer ? x.clone() : new CoinTransfer(deepCopyPrimitives(x))))
+      : undefined;
+    out.dynamicStoreChallenges = this.dynamicStoreChallenges
+      ? this.dynamicStoreChallenges.map((x) =>
+          x?.constructor === DynamicStoreChallenge ? x.clone() : new DynamicStoreChallenge(deepCopyPrimitives(x))
+        )
+      : undefined;
+    out.ethSignatureChallenges = this.ethSignatureChallenges
+      ? this.ethSignatureChallenges.map((x) =>
+          x?.constructor === ETHSignatureChallenge ? x.clone() : new ETHSignatureChallenge(deepCopyPrimitives(x))
+        )
+      : undefined;
+    out.recipientChecks = this.recipientChecks
+      ? this.recipientChecks.constructor === AddressChecks
+        ? this.recipientChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.recipientChecks))
+      : undefined;
+    out.initiatorChecks = this.initiatorChecks
+      ? this.initiatorChecks.constructor === AddressChecks
+        ? this.initiatorChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.initiatorChecks))
+      : undefined;
+    out.altTimeChecks = this.altTimeChecks
+      ? this.altTimeChecks.constructor === AltTimeChecks
+        ? this.altTimeChecks.clone()
+        : new AltTimeChecks(deepCopyPrimitives(this.altTimeChecks))
+      : undefined;
+    out.mustPrioritize = this.mustPrioritize;
+    out.votingChallenges = this.votingChallenges
+      ? this.votingChallenges.map((x) => (x?.constructor === VotingChallenge ? x.clone() : new VotingChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((x) => (x?.constructor === EVMQueryChallenge ? x.clone() : new EVMQueryChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): OutgoingApprovalCriteria<U> {
-    return new OutgoingApprovalCriteria<U>({
-      merkleChallenges: this.merkleChallenges?.map((x) => x.convert(convertFunction)),
-      mustOwnTokens: this.mustOwnTokens?.map((x) => x.convert(convertFunction)),
-      predeterminedBalances: this.predeterminedBalances?.convert(convertFunction),
-      approvalAmounts: this.approvalAmounts?.convert(convertFunction),
-      maxNumTransfers: this.maxNumTransfers?.convert(convertFunction),
-      requireToEqualsInitiatedBy: this.requireToEqualsInitiatedBy,
-      requireToDoesNotEqualInitiatedBy: this.requireToDoesNotEqualInitiatedBy,
-      autoDeletionOptions: this.autoDeletionOptions?.convert(convertFunction),
-      coinTransfers: this.coinTransfers?.map((x) => x.convert(convertFunction)),
-      dynamicStoreChallenges: this.dynamicStoreChallenges?.map((x) => x.convert(convertFunction)),
-      ethSignatureChallenges: this.ethSignatureChallenges,
-      recipientChecks: this.recipientChecks?.convert(convertFunction),
-      initiatorChecks: this.initiatorChecks?.convert(convertFunction),
-      altTimeChecks: this.altTimeChecks?.convert(convertFunction),
-      mustPrioritize: this.mustPrioritize,
-      votingChallenges: this.votingChallenges?.map((x) => x.convert(convertFunction)),
-      evmQueryChallenges: this.evmQueryChallenges?.map((x) => x.convert(convertFunction))
-    });
+    if (this.constructor !== OutgoingApprovalCriteria || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as OutgoingApprovalCriteria<U>;
+    }
+    const out = Object.create(OutgoingApprovalCriteria.prototype) as OutgoingApprovalCriteria<U>;
+    out.merkleChallenges = this.merkleChallenges
+      ? this.merkleChallenges.map((x) => (x?.constructor === MerkleChallenge ? x : new MerkleChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.mustOwnTokens = this.mustOwnTokens
+      ? this.mustOwnTokens.map((x) => (x?.constructor === MustOwnTokens ? x : new MustOwnTokens(x)).convert(convertFunction))
+      : undefined;
+    out.predeterminedBalances = this.predeterminedBalances
+      ? (this.predeterminedBalances.constructor === PredeterminedBalances
+          ? this.predeterminedBalances
+          : new PredeterminedBalances(this.predeterminedBalances)
+        ).convert(convertFunction)
+      : undefined;
+    out.approvalAmounts = this.approvalAmounts
+      ? (this.approvalAmounts.constructor === ApprovalAmounts ? this.approvalAmounts : new ApprovalAmounts(this.approvalAmounts)).convert(
+          convertFunction
+        )
+      : undefined;
+    out.maxNumTransfers = this.maxNumTransfers
+      ? (this.maxNumTransfers.constructor === MaxNumTransfers ? this.maxNumTransfers : new MaxNumTransfers(this.maxNumTransfers)).convert(
+          convertFunction
+        )
+      : undefined;
+    out.requireToEqualsInitiatedBy = this.requireToEqualsInitiatedBy;
+    out.requireToDoesNotEqualInitiatedBy = this.requireToDoesNotEqualInitiatedBy;
+    out.autoDeletionOptions = this.autoDeletionOptions
+      ? (this.autoDeletionOptions.constructor === AutoDeletionOptions
+          ? this.autoDeletionOptions
+          : new AutoDeletionOptions(this.autoDeletionOptions)
+        ).convert(convertFunction)
+      : undefined;
+    out.coinTransfers = this.coinTransfers
+      ? this.coinTransfers.map((x) => (x?.constructor === CoinTransfer ? x : new CoinTransfer(x)).convert(convertFunction))
+      : undefined;
+    out.dynamicStoreChallenges = this.dynamicStoreChallenges
+      ? this.dynamicStoreChallenges.map((x) => (x?.constructor === DynamicStoreChallenge ? x : new DynamicStoreChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.ethSignatureChallenges = this.ethSignatureChallenges
+      ? this.ethSignatureChallenges.map((x) => (x?.constructor === ETHSignatureChallenge ? x.clone() : new ETHSignatureChallenge(x)))
+      : undefined;
+    out.recipientChecks = this.recipientChecks
+      ? this.recipientChecks.constructor === AddressChecks
+        ? this.recipientChecks.clone()
+        : new AddressChecks(this.recipientChecks)
+      : undefined;
+    out.initiatorChecks = this.initiatorChecks
+      ? this.initiatorChecks.constructor === AddressChecks
+        ? this.initiatorChecks.clone()
+        : new AddressChecks(this.initiatorChecks)
+      : undefined;
+    out.altTimeChecks = this.altTimeChecks
+      ? (this.altTimeChecks.constructor === AltTimeChecks ? this.altTimeChecks : new AltTimeChecks(this.altTimeChecks)).convert(convertFunction)
+      : undefined;
+    out.mustPrioritize = this.mustPrioritize;
+    out.votingChallenges = this.votingChallenges
+      ? this.votingChallenges.map((x) => (x?.constructor === VotingChallenge ? x : new VotingChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((x) => (x?.constructor === EVMQueryChallenge ? x : new EVMQueryChallenge(x)).convert(convertFunction))
+      : undefined;
+    return out;
   }
 
   toProto(): prototokenization.OutgoingApprovalCriteria {
@@ -489,26 +652,43 @@ export class PredeterminedBalances<T extends NumberType> extends BaseNumberTypeC
     this.orderCalculationMethod = new PredeterminedOrderCalculationMethod(msg?.orderCalculationMethod);
   }
 
+  clone(): PredeterminedBalances<T> {
+    if (this.constructor !== PredeterminedBalances) return super.clone();
+    const out = Object.create(PredeterminedBalances.prototype) as PredeterminedBalances<T>;
+    out.manualBalances = Array.isArray(this.manualBalances)
+      ? this.manualBalances.map((x) => (x?.constructor === ManualBalances ? x.clone() : new ManualBalances(deepCopyPrimitives(x))))
+      : [];
+    out.incrementedBalances =
+      this.incrementedBalances?.constructor === IncrementedBalances
+        ? this.incrementedBalances.clone()
+        : new IncrementedBalances(deepCopyPrimitives(this.incrementedBalances));
+    out.orderCalculationMethod =
+      this.orderCalculationMethod?.constructor === PredeterminedOrderCalculationMethod
+        ? this.orderCalculationMethod.clone()
+        : new PredeterminedOrderCalculationMethod(deepCopyPrimitives(this.orderCalculationMethod));
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): PredeterminedBalances<U> {
     if (this.constructor !== PredeterminedBalances || options?.keepOriginalObject) {
       return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as PredeterminedBalances<U>;
     }
-    return new PredeterminedBalances<U>({
-      manualBalances: (this.manualBalances ?? []).map((x) =>
-        (x?.constructor === ManualBalances ? x : new ManualBalances(x)).convert(convertFunction)
-      ),
-      incrementedBalances: this.incrementedBalances
-        ? (this.incrementedBalances.constructor === IncrementedBalances
-            ? this.incrementedBalances
-            : new IncrementedBalances(this.incrementedBalances)
-          ).convert(convertFunction)
-        : undefined,
-      orderCalculationMethod: this.orderCalculationMethod
-        ? this.orderCalculationMethod.constructor === PredeterminedOrderCalculationMethod
-          ? this.orderCalculationMethod.clone()
-          : new PredeterminedOrderCalculationMethod(this.orderCalculationMethod)
-        : undefined
-    });
+    const out = Object.create(PredeterminedBalances.prototype) as PredeterminedBalances<U>;
+    out.manualBalances = Array.isArray(this.manualBalances)
+      ? this.manualBalances.map((x) => (x?.constructor === ManualBalances ? x : new ManualBalances(x)).convert(convertFunction))
+      : [];
+    out.incrementedBalances = this.incrementedBalances
+      ? (this.incrementedBalances.constructor === IncrementedBalances
+          ? this.incrementedBalances
+          : new IncrementedBalances(this.incrementedBalances)
+        ).convert(convertFunction)
+      : new IncrementedBalances<U>(undefined);
+    out.orderCalculationMethod = this.orderCalculationMethod
+      ? this.orderCalculationMethod.constructor === PredeterminedOrderCalculationMethod
+        ? this.orderCalculationMethod.clone()
+        : new PredeterminedOrderCalculationMethod(this.orderCalculationMethod)
+      : new PredeterminedOrderCalculationMethod(undefined);
+    return out;
   }
 
   toProto(): prototokenization.PredeterminedBalances {
@@ -580,10 +760,23 @@ export class ManualBalances<T extends NumberType> extends BaseNumberTypeClass<Ma
     this.balances = BalanceArray.From(msg?.balances ?? []);
   }
 
+  clone(): ManualBalances<T> {
+    if (this.constructor !== ManualBalances) return super.clone();
+    const out = Object.create(ManualBalances.prototype) as ManualBalances<T>;
+    out.balances = this.balances?.constructor === BalanceArray ? this.balances.clone() : BalanceArray.From(this.balances ?? []);
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ManualBalances<U> {
-    return new ManualBalances({
-      balances: this.balances.convert(convertFunction)
-    });
+    if (this.constructor !== ManualBalances || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ManualBalances<U>;
+    }
+    const out = Object.create(ManualBalances.prototype) as ManualBalances<U>;
+    out.balances =
+      this.balances?.constructor === BalanceArray
+        ? this.balances.convert(convertFunction)
+        : BalanceArray.From(this.balances ?? []).convert(convertFunction);
+    return out;
   }
 
   toProto(): prototokenization.ManualBalances {
@@ -639,8 +832,35 @@ export class RecurringOwnershipTimes<T extends NumberType>
     return ['startTime', 'intervalLength', 'chargePeriodLength'];
   }
 
+  clone(): RecurringOwnershipTimes<T> {
+    if (this.constructor !== RecurringOwnershipTimes) return super.clone();
+    if (this.startTime != null && this.intervalLength != null && this.chargePeriodLength != null) {
+      const out = Object.create(RecurringOwnershipTimes.prototype) as RecurringOwnershipTimes<T>;
+      out.startTime = this.startTime;
+      out.intervalLength = this.intervalLength;
+      out.chargePeriodLength = this.chargePeriodLength;
+      return out;
+    }
+    return new RecurringOwnershipTimes<T>(this);
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): RecurringOwnershipTimes<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as RecurringOwnershipTimes<U>;
+    if (this.constructor !== RecurringOwnershipTimes || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as RecurringOwnershipTimes<U>;
+    }
+    const isNum = (v: unknown) => typeof v === 'bigint' || typeof v === 'number' || typeof v === 'string';
+    if (isNum(this.startTime) && isNum(this.intervalLength) && isNum(this.chargePeriodLength)) {
+      const out = Object.create(RecurringOwnershipTimes.prototype) as RecurringOwnershipTimes<U>;
+      out.startTime = convertFunction(this.startTime);
+      out.intervalLength = convertFunction(this.intervalLength);
+      out.chargePeriodLength = convertFunction(this.chargePeriodLength);
+      return out;
+    }
+    return new RecurringOwnershipTimes<U>({
+      startTime: isNum(this.startTime) ? convertFunction(this.startTime) : undefined,
+      intervalLength: isNum(this.intervalLength) ? convertFunction(this.intervalLength) : undefined,
+      chargePeriodLength: isNum(this.chargePeriodLength) ? convertFunction(this.chargePeriodLength) : undefined
+    });
   }
 
   toProto(): prototokenization.RecurringOwnershipTimes {
@@ -729,18 +949,53 @@ export class IncrementedBalances<T extends NumberType> extends BaseNumberTypeCla
     return ['incrementTokenIdsBy', 'incrementOwnershipTimesBy', 'durationFromTimestamp', 'maxScalingMultiplier'];
   }
 
+  clone(): IncrementedBalances<T> {
+    if (this.constructor !== IncrementedBalances) return super.clone();
+    const rot = this.recurringOwnershipTimes;
+    if (
+      rot?.constructor === RecurringOwnershipTimes &&
+      this.incrementTokenIdsBy != null &&
+      this.incrementOwnershipTimesBy != null &&
+      this.durationFromTimestamp != null &&
+      this.maxScalingMultiplier != null
+    ) {
+      const out = Object.create(IncrementedBalances.prototype) as IncrementedBalances<T>;
+      out.startBalances = this.startBalances?.constructor === BalanceArray ? this.startBalances.clone() : BalanceArray.From(this.startBalances ?? []);
+      out.incrementTokenIdsBy = this.incrementTokenIdsBy;
+      out.incrementOwnershipTimesBy = this.incrementOwnershipTimesBy;
+      out.durationFromTimestamp = this.durationFromTimestamp;
+      out.allowOverrideTimestamp = this.allowOverrideTimestamp;
+      out.recurringOwnershipTimes = rot.clone();
+      out.allowOverrideWithAnyValidToken = this.allowOverrideWithAnyValidToken;
+      out.allowAmountScaling = this.allowAmountScaling;
+      out.maxScalingMultiplier = this.maxScalingMultiplier;
+      return out;
+    }
+    return new IncrementedBalances<T>(this);
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): IncrementedBalances<U> {
-    return new IncrementedBalances({
-      startBalances: this.startBalances.convert(convertFunction),
-      incrementTokenIdsBy: convertFunction(this.incrementTokenIdsBy),
-      incrementOwnershipTimesBy: convertFunction(this.incrementOwnershipTimesBy),
-      durationFromTimestamp: convertFunction(this.durationFromTimestamp),
-      allowOverrideTimestamp: this.allowOverrideTimestamp,
-      recurringOwnershipTimes: this.recurringOwnershipTimes.convert(convertFunction),
-      allowOverrideWithAnyValidToken: this.allowOverrideWithAnyValidToken,
-      allowAmountScaling: this.allowAmountScaling,
-      maxScalingMultiplier: convertFunction(this.maxScalingMultiplier ?? ('0' as T))
-    });
+    if (this.constructor !== IncrementedBalances || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as IncrementedBalances<U>;
+    }
+    const out = Object.create(IncrementedBalances.prototype) as IncrementedBalances<U>;
+    out.startBalances =
+      this.startBalances?.constructor === BalanceArray
+        ? this.startBalances.convert(convertFunction)
+        : BalanceArray.From(this.startBalances ?? []).convert(convertFunction);
+    out.incrementTokenIdsBy = convertFunction(this.incrementTokenIdsBy);
+    out.incrementOwnershipTimesBy = convertFunction(this.incrementOwnershipTimesBy);
+    out.durationFromTimestamp = convertFunction(this.durationFromTimestamp);
+    out.allowOverrideTimestamp = this.allowOverrideTimestamp;
+    out.recurringOwnershipTimes = (
+      this.recurringOwnershipTimes?.constructor === RecurringOwnershipTimes
+        ? this.recurringOwnershipTimes
+        : new RecurringOwnershipTimes(this.recurringOwnershipTimes)
+    ).convert(convertFunction);
+    out.allowOverrideWithAnyValidToken = this.allowOverrideWithAnyValidToken;
+    out.allowAmountScaling = this.allowAmountScaling;
+    out.maxScalingMultiplier = convertFunction(this.maxScalingMultiplier ?? ('0' as T));
+    return out;
   }
 
   toProto(): prototokenization.IncrementedBalances {
@@ -806,6 +1061,18 @@ export class PredeterminedOrderCalculationMethod
     this.usePerInitiatedByAddressNumTransfers = msg?.usePerInitiatedByAddressNumTransfers ?? false;
     this.useMerkleChallengeLeafIndex = msg?.useMerkleChallengeLeafIndex ?? false;
     this.challengeTrackerId = msg?.challengeTrackerId ?? '';
+  }
+
+  clone(): PredeterminedOrderCalculationMethod {
+    if (this.constructor !== PredeterminedOrderCalculationMethod) return super.clone();
+    const out = Object.create(PredeterminedOrderCalculationMethod.prototype) as PredeterminedOrderCalculationMethod;
+    out.useOverallNumTransfers = this.useOverallNumTransfers;
+    out.usePerToAddressNumTransfers = this.usePerToAddressNumTransfers;
+    out.usePerFromAddressNumTransfers = this.usePerFromAddressNumTransfers;
+    out.usePerInitiatedByAddressNumTransfers = this.usePerInitiatedByAddressNumTransfers;
+    out.useMerkleChallengeLeafIndex = this.useMerkleChallengeLeafIndex;
+    out.challengeTrackerId = this.challengeTrackerId;
+    return out;
   }
 
   toProto(): prototokenization.PredeterminedOrderCalculationMethod {
@@ -1165,8 +1432,26 @@ export class AutoDeletionOptions<T extends NumberType> extends BaseNumberTypeCla
     return [];
   }
 
+  clone(): AutoDeletionOptions<T> {
+    if (this.constructor !== AutoDeletionOptions) return super.clone();
+    const out = Object.create(AutoDeletionOptions.prototype) as AutoDeletionOptions<T>;
+    out.afterOneUse = this.afterOneUse;
+    out.afterOverallMaxNumTransfers = this.afterOverallMaxNumTransfers;
+    out.allowCounterpartyPurge = this.allowCounterpartyPurge;
+    out.allowPurgeIfExpired = this.allowPurgeIfExpired;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): AutoDeletionOptions<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as AutoDeletionOptions<U>;
+    if (this.constructor !== AutoDeletionOptions || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as AutoDeletionOptions<U>;
+    }
+    const out = Object.create(AutoDeletionOptions.prototype) as AutoDeletionOptions<U>;
+    out.afterOneUse = this.afterOneUse;
+    out.afterOverallMaxNumTransfers = this.afterOverallMaxNumTransfers;
+    out.allowCounterpartyPurge = this.allowCounterpartyPurge;
+    out.allowPurgeIfExpired = this.allowPurgeIfExpired;
+    return out;
   }
 
   toProto(): prototokenization.AutoDeletionOptions {
@@ -1234,8 +1519,58 @@ export class UserIncomingApproval<T extends NumberType> extends BaseNumberTypeCl
     return ['version'];
   }
 
+  clone(): UserIncomingApproval<T> {
+    if (this.constructor !== UserIncomingApproval) return super.clone();
+    const out = Object.create(UserIncomingApproval.prototype) as UserIncomingApproval<T>;
+    out.fromListId = this.fromListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes = this.transferTimes?.constructor === UintRangeArray ? this.transferTimes.clone() : UintRangeArray.From(this.transferTimes);
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.approvalId = this.approvalId;
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.approvalCriteria = this.approvalCriteria
+      ? this.approvalCriteria.constructor === IncomingApprovalCriteria
+        ? this.approvalCriteria.clone()
+        : new IncomingApprovalCriteria(deepCopyPrimitives(this.approvalCriteria))
+      : undefined;
+    out.version = this.version;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserIncomingApproval<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserIncomingApproval<U>;
+    if (this.constructor !== UserIncomingApproval || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserIncomingApproval<U>;
+    }
+    const out = Object.create(UserIncomingApproval.prototype) as UserIncomingApproval<U>;
+    out.fromListId = this.fromListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes =
+      this.transferTimes?.constructor === UintRangeArray
+        ? this.transferTimes.convert(convertFunction)
+        : UintRangeArray.From(this.transferTimes).convert(convertFunction);
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.ownershipTimes =
+      this.ownershipTimes?.constructor === UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.approvalId = this.approvalId;
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.approvalCriteria = this.approvalCriteria
+      ? (this.approvalCriteria.constructor === IncomingApprovalCriteria
+          ? this.approvalCriteria
+          : new IncomingApprovalCriteria(this.approvalCriteria)
+        ).convert(convertFunction)
+      : undefined;
+    const v = this.version;
+    const vt = typeof v;
+    out.version = vt === 'bigint' || vt === 'number' || vt === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    return out;
   }
 
   toProto(): prototokenization.UserIncomingApproval {
@@ -1342,26 +1677,140 @@ export class IncomingApprovalCriteria<T extends NumberType>
     this.evmQueryChallenges = msg.evmQueryChallenges?.map((x) => new EVMQueryChallenge(x));
   }
 
+  clone(): IncomingApprovalCriteria<T> {
+    if (this.constructor !== IncomingApprovalCriteria) return super.clone();
+    const out = Object.create(IncomingApprovalCriteria.prototype) as IncomingApprovalCriteria<T>;
+    out.merkleChallenges = this.merkleChallenges
+      ? this.merkleChallenges.map((x) => (x?.constructor === MerkleChallenge ? x.clone() : new MerkleChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    out.mustOwnTokens = this.mustOwnTokens
+      ? this.mustOwnTokens.map((x) => (x?.constructor === MustOwnTokens ? x.clone() : new MustOwnTokens(deepCopyPrimitives(x))))
+      : undefined;
+    out.predeterminedBalances = this.predeterminedBalances
+      ? this.predeterminedBalances.constructor === PredeterminedBalances
+        ? this.predeterminedBalances.clone()
+        : new PredeterminedBalances(deepCopyPrimitives(this.predeterminedBalances))
+      : undefined;
+    out.approvalAmounts = this.approvalAmounts
+      ? this.approvalAmounts.constructor === ApprovalAmounts
+        ? this.approvalAmounts.clone()
+        : new ApprovalAmounts(deepCopyPrimitives(this.approvalAmounts))
+      : undefined;
+    out.maxNumTransfers = this.maxNumTransfers
+      ? this.maxNumTransfers.constructor === MaxNumTransfers
+        ? this.maxNumTransfers.clone()
+        : new MaxNumTransfers(deepCopyPrimitives(this.maxNumTransfers))
+      : undefined;
+    out.autoDeletionOptions = this.autoDeletionOptions
+      ? this.autoDeletionOptions.constructor === AutoDeletionOptions
+        ? this.autoDeletionOptions.clone()
+        : new AutoDeletionOptions(deepCopyPrimitives(this.autoDeletionOptions))
+      : undefined;
+    out.requireFromEqualsInitiatedBy = this.requireFromEqualsInitiatedBy;
+    out.requireFromDoesNotEqualInitiatedBy = this.requireFromDoesNotEqualInitiatedBy;
+    out.coinTransfers = this.coinTransfers
+      ? this.coinTransfers.map((x) => (x?.constructor === CoinTransfer ? x.clone() : new CoinTransfer(deepCopyPrimitives(x))))
+      : undefined;
+    out.dynamicStoreChallenges = this.dynamicStoreChallenges
+      ? this.dynamicStoreChallenges.map((x) =>
+          x?.constructor === DynamicStoreChallenge ? x.clone() : new DynamicStoreChallenge(deepCopyPrimitives(x))
+        )
+      : undefined;
+    out.ethSignatureChallenges = this.ethSignatureChallenges
+      ? this.ethSignatureChallenges.map((x) =>
+          x?.constructor === ETHSignatureChallenge ? x.clone() : new ETHSignatureChallenge(deepCopyPrimitives(x))
+        )
+      : undefined;
+    out.senderChecks = this.senderChecks
+      ? this.senderChecks.constructor === AddressChecks
+        ? this.senderChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.senderChecks))
+      : undefined;
+    out.initiatorChecks = this.initiatorChecks
+      ? this.initiatorChecks.constructor === AddressChecks
+        ? this.initiatorChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.initiatorChecks))
+      : undefined;
+    out.altTimeChecks = this.altTimeChecks
+      ? this.altTimeChecks.constructor === AltTimeChecks
+        ? this.altTimeChecks.clone()
+        : new AltTimeChecks(deepCopyPrimitives(this.altTimeChecks))
+      : undefined;
+    out.mustPrioritize = this.mustPrioritize;
+    out.votingChallenges = this.votingChallenges
+      ? this.votingChallenges.map((x) => (x?.constructor === VotingChallenge ? x.clone() : new VotingChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((x) => (x?.constructor === EVMQueryChallenge ? x.clone() : new EVMQueryChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): IncomingApprovalCriteria<U> {
-    return new IncomingApprovalCriteria<U>({
-      merkleChallenges: this.merkleChallenges?.map((x) => x.convert(convertFunction)),
-      mustOwnTokens: this.mustOwnTokens?.map((x) => x.convert(convertFunction)),
-      predeterminedBalances: this.predeterminedBalances?.convert(convertFunction),
-      approvalAmounts: this.approvalAmounts?.convert(convertFunction),
-      maxNumTransfers: this.maxNumTransfers?.convert(convertFunction),
-      autoDeletionOptions: this.autoDeletionOptions?.convert(convertFunction),
-      requireFromEqualsInitiatedBy: this.requireFromEqualsInitiatedBy,
-      requireFromDoesNotEqualInitiatedBy: this.requireFromDoesNotEqualInitiatedBy,
-      coinTransfers: this.coinTransfers?.map((x) => x.convert(convertFunction)),
-      dynamicStoreChallenges: this.dynamicStoreChallenges?.map((x) => x.convert(convertFunction)),
-      ethSignatureChallenges: this.ethSignatureChallenges,
-      senderChecks: this.senderChecks?.convert(convertFunction),
-      initiatorChecks: this.initiatorChecks?.convert(convertFunction),
-      altTimeChecks: this.altTimeChecks?.convert(convertFunction),
-      mustPrioritize: this.mustPrioritize,
-      votingChallenges: this.votingChallenges?.map((x) => x.convert(convertFunction)),
-      evmQueryChallenges: this.evmQueryChallenges?.map((x) => x.convert(convertFunction))
-    });
+    if (this.constructor !== IncomingApprovalCriteria || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as IncomingApprovalCriteria<U>;
+    }
+    const out = Object.create(IncomingApprovalCriteria.prototype) as IncomingApprovalCriteria<U>;
+    out.merkleChallenges = this.merkleChallenges
+      ? this.merkleChallenges.map((x) => (x?.constructor === MerkleChallenge ? x : new MerkleChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.mustOwnTokens = this.mustOwnTokens
+      ? this.mustOwnTokens.map((x) => (x?.constructor === MustOwnTokens ? x : new MustOwnTokens(x)).convert(convertFunction))
+      : undefined;
+    out.predeterminedBalances = this.predeterminedBalances
+      ? (this.predeterminedBalances.constructor === PredeterminedBalances
+          ? this.predeterminedBalances
+          : new PredeterminedBalances(this.predeterminedBalances)
+        ).convert(convertFunction)
+      : undefined;
+    out.approvalAmounts = this.approvalAmounts
+      ? (this.approvalAmounts.constructor === ApprovalAmounts ? this.approvalAmounts : new ApprovalAmounts(this.approvalAmounts)).convert(
+          convertFunction
+        )
+      : undefined;
+    out.maxNumTransfers = this.maxNumTransfers
+      ? (this.maxNumTransfers.constructor === MaxNumTransfers ? this.maxNumTransfers : new MaxNumTransfers(this.maxNumTransfers)).convert(
+          convertFunction
+        )
+      : undefined;
+    out.autoDeletionOptions = this.autoDeletionOptions
+      ? (this.autoDeletionOptions.constructor === AutoDeletionOptions
+          ? this.autoDeletionOptions
+          : new AutoDeletionOptions(this.autoDeletionOptions)
+        ).convert(convertFunction)
+      : undefined;
+    out.requireFromEqualsInitiatedBy = this.requireFromEqualsInitiatedBy;
+    out.requireFromDoesNotEqualInitiatedBy = this.requireFromDoesNotEqualInitiatedBy;
+    out.coinTransfers = this.coinTransfers
+      ? this.coinTransfers.map((x) => (x?.constructor === CoinTransfer ? x : new CoinTransfer(x)).convert(convertFunction))
+      : undefined;
+    out.dynamicStoreChallenges = this.dynamicStoreChallenges
+      ? this.dynamicStoreChallenges.map((x) => (x?.constructor === DynamicStoreChallenge ? x : new DynamicStoreChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.ethSignatureChallenges = this.ethSignatureChallenges
+      ? this.ethSignatureChallenges.map((x) => (x?.constructor === ETHSignatureChallenge ? x.clone() : new ETHSignatureChallenge(x)))
+      : undefined;
+    out.senderChecks = this.senderChecks
+      ? this.senderChecks.constructor === AddressChecks
+        ? this.senderChecks.clone()
+        : new AddressChecks(this.senderChecks)
+      : undefined;
+    out.initiatorChecks = this.initiatorChecks
+      ? this.initiatorChecks.constructor === AddressChecks
+        ? this.initiatorChecks.clone()
+        : new AddressChecks(this.initiatorChecks)
+      : undefined;
+    out.altTimeChecks = this.altTimeChecks
+      ? (this.altTimeChecks.constructor === AltTimeChecks ? this.altTimeChecks : new AltTimeChecks(this.altTimeChecks)).convert(convertFunction)
+      : undefined;
+    out.mustPrioritize = this.mustPrioritize;
+    out.votingChallenges = this.votingChallenges
+      ? this.votingChallenges.map((x) => (x?.constructor === VotingChallenge ? x : new VotingChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((x) => (x?.constructor === EVMQueryChallenge ? x : new EVMQueryChallenge(x)).convert(convertFunction))
+      : undefined;
+    return out;
   }
 
   toProto(): prototokenization.IncomingApprovalCriteria {
@@ -1502,8 +1951,59 @@ export class CollectionApproval<T extends NumberType> extends BaseNumberTypeClas
     return ['version'];
   }
 
+  clone(): CollectionApproval<T> {
+    if (this.constructor !== CollectionApproval) return super.clone();
+    const out = Object.create(CollectionApproval.prototype) as CollectionApproval<T>;
+    out.toListId = this.toListId;
+    out.fromListId = this.fromListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes = this.transferTimes?.constructor === UintRangeArray ? this.transferTimes.clone() : UintRangeArray.From(this.transferTimes);
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.approvalId = this.approvalId;
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.approvalCriteria = this.approvalCriteria
+      ? this.approvalCriteria.constructor === ApprovalCriteria
+        ? this.approvalCriteria.clone()
+        : new ApprovalCriteria(deepCopyPrimitives(this.approvalCriteria))
+      : undefined;
+    out.version = this.version;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CollectionApproval<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionApproval<U>;
+    if (this.constructor !== CollectionApproval || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionApproval<U>;
+    }
+    const out = Object.create(CollectionApproval.prototype) as CollectionApproval<U>;
+    out.toListId = this.toListId;
+    out.fromListId = this.fromListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes =
+      this.transferTimes?.constructor === UintRangeArray
+        ? this.transferTimes.convert(convertFunction)
+        : UintRangeArray.From(this.transferTimes).convert(convertFunction);
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.ownershipTimes =
+      this.ownershipTimes?.constructor === UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.approvalId = this.approvalId;
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.approvalCriteria = this.approvalCriteria
+      ? (this.approvalCriteria.constructor === ApprovalCriteria ? this.approvalCriteria : new ApprovalCriteria(this.approvalCriteria)).convert(
+          convertFunction
+        )
+      : undefined;
+    const v = this.version;
+    const vt = typeof v;
+    out.version = vt === 'bigint' || vt === 'number' || vt === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    return out;
   }
 
   toProto(): prototokenization.CollectionApproval {
@@ -1601,8 +2101,24 @@ export class DynamicStoreChallenge<T extends NumberType> extends BaseNumberTypeC
     return ['storeId'];
   }
 
+  clone(): DynamicStoreChallenge<T> {
+    if (this.constructor !== DynamicStoreChallenge) return super.clone();
+    const out = Object.create(DynamicStoreChallenge.prototype) as DynamicStoreChallenge<T>;
+    out.storeId = this.storeId;
+    out.ownershipCheckParty = this.ownershipCheckParty;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): DynamicStoreChallenge<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as DynamicStoreChallenge<U>;
+    if (this.constructor !== DynamicStoreChallenge || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as DynamicStoreChallenge<U>;
+    }
+    const out = Object.create(DynamicStoreChallenge.prototype) as DynamicStoreChallenge<U>;
+    const sid = this.storeId;
+    const st = typeof sid;
+    out.storeId = st === 'bigint' || st === 'number' || st === 'string' ? convertFunction(sid) : (undefined as unknown as U);
+    out.ownershipCheckParty = this.ownershipCheckParty;
+    return out;
   }
 
   toProto(): prototokenization.DynamicStoreChallenge {
@@ -1655,13 +2171,18 @@ export class AddressChecks extends CustomTypeClass<AddressChecks> implements iAd
     this.mustNotBeLiquidityPool = msg.mustNotBeLiquidityPool;
   }
 
+  clone(): AddressChecks {
+    if (this.constructor !== AddressChecks) return super.clone();
+    const out = Object.create(AddressChecks.prototype) as AddressChecks;
+    out.mustBeEvmContract = this.mustBeEvmContract;
+    out.mustNotBeEvmContract = this.mustNotBeEvmContract;
+    out.mustBeLiquidityPool = this.mustBeLiquidityPool;
+    out.mustNotBeLiquidityPool = this.mustNotBeLiquidityPool;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): AddressChecks {
-    return new AddressChecks({
-      mustBeEvmContract: this.mustBeEvmContract,
-      mustNotBeEvmContract: this.mustNotBeEvmContract,
-      mustBeLiquidityPool: this.mustBeLiquidityPool,
-      mustNotBeLiquidityPool: this.mustNotBeLiquidityPool
-    });
+    return this.clone();
   }
 
   toProto(): prototokenization.AddressChecks {
@@ -1722,6 +2243,21 @@ export class AltTimeChecks<T extends NumberType> extends BaseNumberTypeClass<Alt
     return ['timezoneOffsetMinutes'];
   }
 
+  clone(): AltTimeChecks<T> {
+    if (this.constructor !== AltTimeChecks) return super.clone();
+    const cloneRanges = (r: UintRangeArray<T> | undefined) =>
+      r ? (r.constructor === UintRangeArray ? r.clone() : UintRangeArray.From(r)) : undefined;
+    const out = Object.create(AltTimeChecks.prototype) as AltTimeChecks<T>;
+    out.offlineHours = cloneRanges(this.offlineHours);
+    out.offlineDays = cloneRanges(this.offlineDays);
+    out.offlineMonths = cloneRanges(this.offlineMonths);
+    out.offlineDaysOfMonth = cloneRanges(this.offlineDaysOfMonth);
+    out.offlineWeeksOfYear = cloneRanges(this.offlineWeeksOfYear);
+    out.timezoneOffsetMinutes = this.timezoneOffsetMinutes;
+    out.timezoneOffsetNegative = this.timezoneOffsetNegative;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): AltTimeChecks<U> {
     if (this.constructor !== AltTimeChecks || options?.keepOriginalObject) {
       return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as AltTimeChecks<U>;
@@ -1730,15 +2266,15 @@ export class AltTimeChecks<T extends NumberType> extends BaseNumberTypeClass<Alt
       r ? (r.constructor === UintRangeArray ? r.convert(convertFunction) : UintRangeArray.From(r).convert(convertFunction)) : undefined;
     const tz = this.timezoneOffsetMinutes;
     const tzType = typeof tz;
-    return new AltTimeChecks<U>({
-      offlineHours: convRanges(this.offlineHours),
-      offlineDays: convRanges(this.offlineDays),
-      offlineMonths: convRanges(this.offlineMonths),
-      offlineDaysOfMonth: convRanges(this.offlineDaysOfMonth),
-      offlineWeeksOfYear: convRanges(this.offlineWeeksOfYear),
-      timezoneOffsetMinutes: tzType === 'bigint' || tzType === 'number' || tzType === 'string' ? convertFunction(tz as NumberType) : undefined,
-      timezoneOffsetNegative: this.timezoneOffsetNegative
-    });
+    const out = Object.create(AltTimeChecks.prototype) as AltTimeChecks<U>;
+    out.offlineHours = convRanges(this.offlineHours);
+    out.offlineDays = convRanges(this.offlineDays);
+    out.offlineMonths = convRanges(this.offlineMonths);
+    out.offlineDaysOfMonth = convRanges(this.offlineDaysOfMonth);
+    out.offlineWeeksOfYear = convRanges(this.offlineWeeksOfYear);
+    out.timezoneOffsetMinutes = tzType === 'bigint' || tzType === 'number' || tzType === 'string' ? convertFunction(tz as NumberType) : undefined;
+    out.timezoneOffsetNegative = this.timezoneOffsetNegative;
+    return out;
   }
 
   toProto(): prototokenization.AltTimeChecks {
@@ -1799,8 +2335,24 @@ export class UserRoyalties<T extends NumberType> extends BaseNumberTypeClass<Use
     return ['percentage'];
   }
 
+  clone(): UserRoyalties<T> {
+    if (this.constructor !== UserRoyalties) return super.clone();
+    const out = Object.create(UserRoyalties.prototype) as UserRoyalties<T>;
+    out.percentage = this.percentage;
+    out.payoutAddress = this.payoutAddress;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserRoyalties<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserRoyalties<U>;
+    if (this.constructor !== UserRoyalties || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserRoyalties<U>;
+    }
+    const out = Object.create(UserRoyalties.prototype) as UserRoyalties<U>;
+    const p = this.percentage;
+    const pt = typeof p;
+    out.percentage = pt === 'bigint' || pt === 'number' || pt === 'string' ? convertFunction(p) : (undefined as unknown as U);
+    out.payoutAddress = this.payoutAddress;
+    return out;
   }
 
   toProto(): prototokenization.UserRoyalties {
@@ -1846,8 +2398,30 @@ export class UserApprovalSettings<T extends NumberType> extends BaseNumberTypeCl
     this.userRoyalties = msg.userRoyalties ? new UserRoyalties(msg.userRoyalties) : undefined;
   }
 
+  clone(): UserApprovalSettings<T> {
+    if (this.constructor !== UserApprovalSettings) return super.clone();
+    const out = Object.create(UserApprovalSettings.prototype) as UserApprovalSettings<T>;
+    out.allowedDenoms = Array.isArray(this.allowedDenoms) ? this.allowedDenoms.slice() : deepCopyPrimitives(this.allowedDenoms);
+    out.disableUserCoinTransfers = this.disableUserCoinTransfers;
+    out.userRoyalties = this.userRoyalties
+      ? this.userRoyalties.constructor === UserRoyalties
+        ? this.userRoyalties.clone()
+        : new UserRoyalties(deepCopyPrimitives(this.userRoyalties))
+      : undefined;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserApprovalSettings<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserApprovalSettings<U>;
+    if (this.constructor !== UserApprovalSettings || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserApprovalSettings<U>;
+    }
+    const out = Object.create(UserApprovalSettings.prototype) as UserApprovalSettings<U>;
+    out.allowedDenoms = Array.isArray(this.allowedDenoms) ? this.allowedDenoms.slice() : deepCopyPrimitives(this.allowedDenoms);
+    out.disableUserCoinTransfers = this.disableUserCoinTransfers;
+    out.userRoyalties = this.userRoyalties
+      ? (this.userRoyalties.constructor === UserRoyalties ? this.userRoyalties : new UserRoyalties(this.userRoyalties)).convert(convertFunction)
+      : undefined;
+    return out;
   }
 
   toProto(): prototokenization.UserApprovalSettings {
@@ -1945,8 +2519,173 @@ export class ApprovalCriteria<T extends NumberType> extends BaseNumberTypeClass<
     this.allowSpecialWrapping = msg.allowSpecialWrapping;
   }
 
+  clone(): ApprovalCriteria<T> {
+    if (this.constructor !== ApprovalCriteria) return super.clone();
+    const out = Object.create(ApprovalCriteria.prototype) as ApprovalCriteria<T>;
+    out.merkleChallenges = this.merkleChallenges
+      ? this.merkleChallenges.map((x) => (x?.constructor === MerkleChallenge ? x.clone() : new MerkleChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    out.mustOwnTokens = this.mustOwnTokens
+      ? this.mustOwnTokens.map((x) => (x?.constructor === MustOwnTokens ? x.clone() : new MustOwnTokens(deepCopyPrimitives(x))))
+      : undefined;
+    out.predeterminedBalances = this.predeterminedBalances
+      ? this.predeterminedBalances.constructor === PredeterminedBalances
+        ? this.predeterminedBalances.clone()
+        : new PredeterminedBalances(deepCopyPrimitives(this.predeterminedBalances))
+      : undefined;
+    out.approvalAmounts = this.approvalAmounts
+      ? this.approvalAmounts.constructor === ApprovalAmounts
+        ? this.approvalAmounts.clone()
+        : new ApprovalAmounts(deepCopyPrimitives(this.approvalAmounts))
+      : undefined;
+    out.maxNumTransfers = this.maxNumTransfers
+      ? this.maxNumTransfers.constructor === MaxNumTransfers
+        ? this.maxNumTransfers.clone()
+        : new MaxNumTransfers(deepCopyPrimitives(this.maxNumTransfers))
+      : undefined;
+    out.autoDeletionOptions = this.autoDeletionOptions
+      ? this.autoDeletionOptions.constructor === AutoDeletionOptions
+        ? this.autoDeletionOptions.clone()
+        : new AutoDeletionOptions(deepCopyPrimitives(this.autoDeletionOptions))
+      : undefined;
+    out.requireToEqualsInitiatedBy = this.requireToEqualsInitiatedBy;
+    out.requireFromEqualsInitiatedBy = this.requireFromEqualsInitiatedBy;
+    out.requireToDoesNotEqualInitiatedBy = this.requireToDoesNotEqualInitiatedBy;
+    out.requireFromDoesNotEqualInitiatedBy = this.requireFromDoesNotEqualInitiatedBy;
+    out.overridesFromOutgoingApprovals = this.overridesFromOutgoingApprovals;
+    out.overridesToIncomingApprovals = this.overridesToIncomingApprovals;
+    out.coinTransfers = this.coinTransfers
+      ? this.coinTransfers.map((x) => (x?.constructor === CoinTransfer ? x.clone() : new CoinTransfer(deepCopyPrimitives(x))))
+      : undefined;
+    out.userApprovalSettings = this.userApprovalSettings
+      ? this.userApprovalSettings.constructor === UserApprovalSettings
+        ? this.userApprovalSettings.clone()
+        : new UserApprovalSettings(deepCopyPrimitives(this.userApprovalSettings))
+      : undefined;
+    out.dynamicStoreChallenges = this.dynamicStoreChallenges
+      ? this.dynamicStoreChallenges.map((x) =>
+          x?.constructor === DynamicStoreChallenge ? x.clone() : new DynamicStoreChallenge(deepCopyPrimitives(x))
+        )
+      : undefined;
+    out.ethSignatureChallenges = this.ethSignatureChallenges
+      ? this.ethSignatureChallenges.map((x) =>
+          x?.constructor === ETHSignatureChallenge ? x.clone() : new ETHSignatureChallenge(deepCopyPrimitives(x))
+        )
+      : undefined;
+    out.senderChecks = this.senderChecks
+      ? this.senderChecks.constructor === AddressChecks
+        ? this.senderChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.senderChecks))
+      : undefined;
+    out.recipientChecks = this.recipientChecks
+      ? this.recipientChecks.constructor === AddressChecks
+        ? this.recipientChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.recipientChecks))
+      : undefined;
+    out.initiatorChecks = this.initiatorChecks
+      ? this.initiatorChecks.constructor === AddressChecks
+        ? this.initiatorChecks.clone()
+        : new AddressChecks(deepCopyPrimitives(this.initiatorChecks))
+      : undefined;
+    out.altTimeChecks = this.altTimeChecks
+      ? this.altTimeChecks.constructor === AltTimeChecks
+        ? this.altTimeChecks.clone()
+        : new AltTimeChecks(deepCopyPrimitives(this.altTimeChecks))
+      : undefined;
+    out.mustPrioritize = this.mustPrioritize;
+    out.votingChallenges = this.votingChallenges
+      ? this.votingChallenges.map((x) => (x?.constructor === VotingChallenge ? x.clone() : new VotingChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((x) => (x?.constructor === EVMQueryChallenge ? x.clone() : new EVMQueryChallenge(deepCopyPrimitives(x))))
+      : undefined;
+    out.allowBackedMinting = this.allowBackedMinting;
+    out.allowSpecialWrapping = this.allowSpecialWrapping;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ApprovalCriteria<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ApprovalCriteria<U>;
+    if (this.constructor !== ApprovalCriteria || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ApprovalCriteria<U>;
+    }
+    const out = Object.create(ApprovalCriteria.prototype) as ApprovalCriteria<U>;
+    out.merkleChallenges = this.merkleChallenges
+      ? this.merkleChallenges.map((x) => (x?.constructor === MerkleChallenge ? x : new MerkleChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.mustOwnTokens = this.mustOwnTokens
+      ? this.mustOwnTokens.map((x) => (x?.constructor === MustOwnTokens ? x : new MustOwnTokens(x)).convert(convertFunction))
+      : undefined;
+    out.predeterminedBalances = this.predeterminedBalances
+      ? (this.predeterminedBalances.constructor === PredeterminedBalances
+          ? this.predeterminedBalances
+          : new PredeterminedBalances(this.predeterminedBalances)
+        ).convert(convertFunction)
+      : undefined;
+    out.approvalAmounts = this.approvalAmounts
+      ? (this.approvalAmounts.constructor === ApprovalAmounts ? this.approvalAmounts : new ApprovalAmounts(this.approvalAmounts)).convert(
+          convertFunction
+        )
+      : undefined;
+    out.maxNumTransfers = this.maxNumTransfers
+      ? (this.maxNumTransfers.constructor === MaxNumTransfers ? this.maxNumTransfers : new MaxNumTransfers(this.maxNumTransfers)).convert(
+          convertFunction
+        )
+      : undefined;
+    out.autoDeletionOptions = this.autoDeletionOptions
+      ? (this.autoDeletionOptions.constructor === AutoDeletionOptions
+          ? this.autoDeletionOptions
+          : new AutoDeletionOptions(this.autoDeletionOptions)
+        ).convert(convertFunction)
+      : undefined;
+    out.requireToEqualsInitiatedBy = this.requireToEqualsInitiatedBy;
+    out.requireFromEqualsInitiatedBy = this.requireFromEqualsInitiatedBy;
+    out.requireToDoesNotEqualInitiatedBy = this.requireToDoesNotEqualInitiatedBy;
+    out.requireFromDoesNotEqualInitiatedBy = this.requireFromDoesNotEqualInitiatedBy;
+    out.overridesFromOutgoingApprovals = this.overridesFromOutgoingApprovals;
+    out.overridesToIncomingApprovals = this.overridesToIncomingApprovals;
+    out.coinTransfers = this.coinTransfers
+      ? this.coinTransfers.map((x) => (x?.constructor === CoinTransfer ? x : new CoinTransfer(x)).convert(convertFunction))
+      : undefined;
+    out.userApprovalSettings = this.userApprovalSettings
+      ? (this.userApprovalSettings.constructor === UserApprovalSettings
+          ? this.userApprovalSettings
+          : new UserApprovalSettings(this.userApprovalSettings)
+        ).convert(convertFunction)
+      : undefined;
+    out.dynamicStoreChallenges = this.dynamicStoreChallenges
+      ? this.dynamicStoreChallenges.map((x) => (x?.constructor === DynamicStoreChallenge ? x : new DynamicStoreChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.ethSignatureChallenges = this.ethSignatureChallenges
+      ? this.ethSignatureChallenges.map((x) => (x?.constructor === ETHSignatureChallenge ? x.clone() : new ETHSignatureChallenge(x)))
+      : undefined;
+    out.senderChecks = this.senderChecks
+      ? this.senderChecks.constructor === AddressChecks
+        ? this.senderChecks.clone()
+        : new AddressChecks(this.senderChecks)
+      : undefined;
+    out.recipientChecks = this.recipientChecks
+      ? this.recipientChecks.constructor === AddressChecks
+        ? this.recipientChecks.clone()
+        : new AddressChecks(this.recipientChecks)
+      : undefined;
+    out.initiatorChecks = this.initiatorChecks
+      ? this.initiatorChecks.constructor === AddressChecks
+        ? this.initiatorChecks.clone()
+        : new AddressChecks(this.initiatorChecks)
+      : undefined;
+    out.altTimeChecks = this.altTimeChecks
+      ? (this.altTimeChecks.constructor === AltTimeChecks ? this.altTimeChecks : new AltTimeChecks(this.altTimeChecks)).convert(convertFunction)
+      : undefined;
+    out.mustPrioritize = this.mustPrioritize;
+    out.votingChallenges = this.votingChallenges
+      ? this.votingChallenges.map((x) => (x?.constructor === VotingChallenge ? x : new VotingChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((x) => (x?.constructor === EVMQueryChallenge ? x : new EVMQueryChallenge(x)).convert(convertFunction))
+      : undefined;
+    out.allowBackedMinting = this.allowBackedMinting;
+    out.allowSpecialWrapping = this.allowSpecialWrapping;
+    return out;
   }
 
   toProto(): prototokenization.ApprovalCriteria {

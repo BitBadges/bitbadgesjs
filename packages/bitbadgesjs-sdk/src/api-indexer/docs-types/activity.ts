@@ -1,4 +1,4 @@
-import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, ConvertOptions } from '@/common/base.js';
+import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, ConvertOptions, deepCopyPrimitives } from '@/common/base.js';
 import type { NumberType } from '@/common/string-numbers.js';
 import { BalanceArray } from '@/core/balances.js';
 import { ApprovalIdentifierDetails, PrecalculateBalancesFromApprovalDetails, PrecalculationOptions } from '@/core/misc.js';
@@ -37,8 +37,30 @@ export class ActivityDoc<T extends NumberType> extends BaseNumberTypeClass<Activ
     return ['timestamp', 'block'];
   }
 
+  clone(): ActivityDoc<T> {
+    if (this.constructor !== ActivityDoc) return super.clone();
+    const out = Object.create(ActivityDoc.prototype) as ActivityDoc<T>;
+    out.timestamp = this.timestamp;
+    out.block = this.block;
+    out._notificationsHandled = this._notificationsHandled;
+    out._docId = this._docId;
+    out._id = this._id;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ActivityDoc<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ActivityDoc<U>;
+    if (this.constructor !== ActivityDoc || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ActivityDoc<U>;
+    }
+    const convNum = (v: any): U =>
+      typeof v === 'bigint' || typeof v === 'number' || typeof v === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    const out = Object.create(ActivityDoc.prototype) as ActivityDoc<U>;
+    out.timestamp = convNum(this.timestamp) as UNIXMilliTimestamp<U>;
+    out.block = convNum(this.block);
+    out._notificationsHandled = this._notificationsHandled;
+    out._docId = this._docId;
+    out._id = this._id;
+    return out;
   }
 }
 
@@ -65,8 +87,30 @@ export class CoinTransferItem<T extends NumberType> extends BaseNumberTypeClass<
     return ['amount'];
   }
 
+  clone(): CoinTransferItem<T> {
+    if (this.constructor !== CoinTransferItem) return super.clone();
+    const out = Object.create(CoinTransferItem.prototype) as CoinTransferItem<T>;
+    out.amount = this.amount;
+    out.denom = this.denom;
+    out.from = this.from;
+    out.to = this.to;
+    out.isProtocolFee = this.isProtocolFee;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CoinTransferItem<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CoinTransferItem<U>;
+    if (this.constructor !== CoinTransferItem || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CoinTransferItem<U>;
+    }
+    const out = Object.create(CoinTransferItem.prototype) as CoinTransferItem<U>;
+    const amt = this.amount;
+    const t = typeof amt;
+    out.amount = t === 'bigint' || t === 'number' || t === 'string' ? convertFunction(amt) : (undefined as unknown as U);
+    out.denom = this.denom;
+    out.from = this.from;
+    out.to = this.to;
+    out.isProtocolFee = this.isProtocolFee;
+    return out;
   }
 }
 
@@ -79,13 +123,11 @@ export class TransferActivityDoc<T extends NumberType> extends ActivityDoc<T> im
   from: BitBadgesAddress;
   balances: BalanceArray<T>;
   collectionId: CollectionId;
-  initiatedBy: BitBadgesAddress;
-  txHash?: string;
-
   memo?: string;
   precalculateBalancesFromApproval?: PrecalculateBalancesFromApprovalDetails<T>;
   prioritizedApprovals?: ApprovalIdentifierDetails<T>[];
-
+  initiatedBy: BitBadgesAddress;
+  txHash?: string;
   private?: boolean | undefined;
   precalculationOptions?: PrecalculationOptions<T>;
   coinTransfers?: CoinTransferItem<T>[];
@@ -122,8 +164,103 @@ export class TransferActivityDoc<T extends NumberType> extends ActivityDoc<T> im
     return [...super.getNumberFieldNames(), 'tokenId', 'price', 'volume'];
   }
 
+  clone(): TransferActivityDoc<T> {
+    if (this.constructor !== TransferActivityDoc) return super.clone() as TransferActivityDoc<T>;
+    const out = Object.create(TransferActivityDoc.prototype) as TransferActivityDoc<T>;
+    out.timestamp = this.timestamp;
+    out.block = this.block;
+    out._notificationsHandled = this._notificationsHandled;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.to = Array.isArray(this.to) ? this.to.slice() : deepCopyPrimitives(this.to);
+    out.from = this.from;
+    out.balances = this.balances?.constructor === BalanceArray ? this.balances.clone() : BalanceArray.From(this.balances);
+    out.collectionId = this.collectionId;
+    out.memo = this.memo;
+    out.precalculateBalancesFromApproval = this.precalculateBalancesFromApproval
+      ? this.precalculateBalancesFromApproval.constructor === PrecalculateBalancesFromApprovalDetails
+        ? this.precalculateBalancesFromApproval.clone()
+        : new PrecalculateBalancesFromApprovalDetails(deepCopyPrimitives(this.precalculateBalancesFromApproval))
+      : undefined;
+    out.prioritizedApprovals = this.prioritizedApprovals
+      ? this.prioritizedApprovals.map((x) =>
+          x?.constructor === ApprovalIdentifierDetails ? x.clone() : new ApprovalIdentifierDetails(deepCopyPrimitives(x))
+        )
+      : undefined;
+    out.initiatedBy = this.initiatedBy;
+    out.txHash = this.txHash;
+    out.private = this.private;
+    out.precalculationOptions = this.precalculationOptions
+      ? this.precalculationOptions.constructor === PrecalculationOptions
+        ? this.precalculationOptions.clone()
+        : new PrecalculationOptions(deepCopyPrimitives(this.precalculationOptions))
+      : undefined;
+    out.coinTransfers = this.coinTransfers
+      ? this.coinTransfers.map((x) => (x?.constructor === CoinTransferItem ? x.clone() : new CoinTransferItem(deepCopyPrimitives(x))))
+      : undefined;
+    out.approvalsUsed = this.approvalsUsed
+      ? this.approvalsUsed.map((x) =>
+          x?.constructor === ApprovalIdentifierDetails ? x.clone() : new ApprovalIdentifierDetails(deepCopyPrimitives(x))
+        )
+      : undefined;
+    out.tokenId = this.tokenId;
+    out.price = this.price;
+    out.volume = this.volume;
+    out.denom = this.denom;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): TransferActivityDoc<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as TransferActivityDoc<U>;
+    if (this.constructor !== TransferActivityDoc || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as TransferActivityDoc<U>;
+    }
+    const convNum = (v: any): U =>
+      typeof v === 'bigint' || typeof v === 'number' || typeof v === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    const out = Object.create(TransferActivityDoc.prototype) as TransferActivityDoc<U>;
+    out.timestamp = convNum(this.timestamp) as UNIXMilliTimestamp<U>;
+    out.block = convNum(this.block);
+    out._notificationsHandled = this._notificationsHandled;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.to = Array.isArray(this.to) ? this.to.slice() : deepCopyPrimitives(this.to);
+    out.from = this.from;
+    out.balances =
+      this.balances?.constructor === BalanceArray ? this.balances.convert(convertFunction) : BalanceArray.From(this.balances).convert(convertFunction);
+    out.collectionId = this.collectionId;
+    out.memo = this.memo;
+    out.precalculateBalancesFromApproval = this.precalculateBalancesFromApproval
+      ? (this.precalculateBalancesFromApproval.constructor === PrecalculateBalancesFromApprovalDetails
+          ? this.precalculateBalancesFromApproval
+          : new PrecalculateBalancesFromApprovalDetails(this.precalculateBalancesFromApproval)
+        ).convert(convertFunction)
+      : undefined;
+    out.prioritizedApprovals = this.prioritizedApprovals
+      ? this.prioritizedApprovals.map(
+          (x) => (x?.constructor === ApprovalIdentifierDetails ? x : new ApprovalIdentifierDetails(x)).convert(convertFunction) as ApprovalIdentifierDetails<U>
+        )
+      : undefined;
+    out.initiatedBy = this.initiatedBy;
+    out.txHash = this.txHash;
+    out.private = this.private;
+    out.precalculationOptions = this.precalculationOptions
+      ? (this.precalculationOptions.constructor === PrecalculationOptions
+          ? this.precalculationOptions
+          : new PrecalculationOptions(this.precalculationOptions)
+        ).convert(convertFunction)
+      : undefined;
+    out.coinTransfers = this.coinTransfers
+      ? this.coinTransfers.map((x) => (x?.constructor === CoinTransferItem ? x : new CoinTransferItem(x)).convert(convertFunction))
+      : undefined;
+    out.approvalsUsed = this.approvalsUsed
+      ? this.approvalsUsed.map(
+          (x) => (x?.constructor === ApprovalIdentifierDetails ? x : new ApprovalIdentifierDetails(x)).convert(convertFunction) as ApprovalIdentifierDetails<U>
+        )
+      : undefined;
+    out.tokenId = this.tokenId !== undefined ? convNum(this.tokenId) : undefined;
+    out.price = this.price !== undefined ? convNum(this.price) : undefined;
+    out.volume = this.volume !== undefined ? convNum(this.volume) : undefined;
+    out.denom = this.denom;
+    return out;
   }
 }
 

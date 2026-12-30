@@ -167,8 +167,53 @@ export class CollectionStatsDoc<T extends NumberType> extends BaseStatsDoc<T> im
     return [];
   }
 
+  clone(): CollectionStatsDoc<T> {
+    if (this.constructor !== CollectionStatsDoc) return super.clone() as CollectionStatsDoc<T>;
+    const cloneCoins = (arr: CosmosCoin<T>[]) => arr.map((c) => (c?.constructor === CosmosCoin ? c.clone() : new CosmosCoin(deepCopyPrimitives(c))));
+    const out = Object.create(CollectionStatsDoc.prototype) as CollectionStatsDoc<T>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.overallVolume = cloneCoins(this.overallVolume);
+    out.dailyVolume = cloneCoins(this.dailyVolume);
+    out.weeklyVolume = cloneCoins(this.weeklyVolume);
+    out.monthlyVolume = cloneCoins(this.monthlyVolume);
+    out.yearlyVolume = cloneCoins(this.yearlyVolume);
+    out.lastUpdatedAt = this.lastUpdatedAt;
+    out.collectionId = this.collectionId;
+    out.floorPrices = this.floorPrices ? cloneCoins(this.floorPrices) : [];
+    out.uniqueOwners = this.uniqueOwners?.constructor === BalanceArray ? this.uniqueOwners.clone() : BalanceArray.From(this.uniqueOwners);
+    out.floorPriceHistory = this.floorPriceHistory
+      ? this.floorPriceHistory.map((x) => (x?.constructor === FloorPriceHistory ? x.clone() : new FloorPriceHistory(deepCopyPrimitives(x))))
+      : undefined;
+    out.payoutRewards = this.payoutRewards ? cloneCoins(this.payoutRewards) : [];
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (val: NumberType) => U, options?: ConvertOptions): CollectionStatsDoc<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionStatsDoc<U>;
+    if (this.constructor !== CollectionStatsDoc || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionStatsDoc<U>;
+    }
+    const convCoins = (arr: CosmosCoin<T>[]) => arr.map((c) => (c?.constructor === CosmosCoin ? c : new CosmosCoin(c)).convert(convertFunction));
+    const out = Object.create(CollectionStatsDoc.prototype) as CollectionStatsDoc<U>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.overallVolume = convCoins(this.overallVolume);
+    out.dailyVolume = convCoins(this.dailyVolume);
+    out.weeklyVolume = convCoins(this.weeklyVolume);
+    out.monthlyVolume = convCoins(this.monthlyVolume);
+    out.yearlyVolume = convCoins(this.yearlyVolume);
+    out.lastUpdatedAt = this.lastUpdatedAt as unknown as UNIXMilliTimestamp<U>;
+    out.collectionId = this.collectionId;
+    out.floorPrices = this.floorPrices ? convCoins(this.floorPrices) : [];
+    out.uniqueOwners =
+      this.uniqueOwners?.constructor === BalanceArray
+        ? this.uniqueOwners.convert(convertFunction)
+        : BalanceArray.From(this.uniqueOwners).convert(convertFunction);
+    out.floorPriceHistory = this.floorPriceHistory
+      ? this.floorPriceHistory.map((x) => (x?.constructor === FloorPriceHistory ? x : new FloorPriceHistory(x)).convert(convertFunction))
+      : undefined;
+    out.payoutRewards = this.payoutRewards ? convCoins(this.payoutRewards) : [];
+    return out;
   }
 }
 
@@ -257,8 +302,30 @@ export class FloorPriceHistory<T extends NumberType> extends BaseNumberTypeClass
     return ['updatedAt'];
   }
 
+  clone(): FloorPriceHistory<T> {
+    if (this.constructor !== FloorPriceHistory) return super.clone();
+    const out = Object.create(FloorPriceHistory.prototype) as FloorPriceHistory<T>;
+    out.updatedAt = this.updatedAt;
+    out.floorPrice = this.floorPrice
+      ? this.floorPrice.constructor === CosmosCoin
+        ? this.floorPrice.clone()
+        : new CosmosCoin(deepCopyPrimitives(this.floorPrice))
+      : undefined;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (val: NumberType) => U, options?: ConvertOptions): FloorPriceHistory<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as FloorPriceHistory<U>;
+    if (this.constructor !== FloorPriceHistory || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as FloorPriceHistory<U>;
+    }
+    const out = Object.create(FloorPriceHistory.prototype) as FloorPriceHistory<U>;
+    const u = this.updatedAt;
+    const t = typeof u;
+    out.updatedAt = (t === 'bigint' || t === 'number' || t === 'string' ? convertFunction(u) : undefined) as UNIXMilliTimestamp<U>;
+    out.floorPrice = this.floorPrice
+      ? (this.floorPrice.constructor === CosmosCoin ? this.floorPrice : new CosmosCoin(this.floorPrice)).convert(convertFunction)
+      : undefined;
+    return out;
   }
 }
 
@@ -267,10 +334,10 @@ export class FloorPriceHistory<T extends NumberType> extends BaseNumberTypeClass
  * @category Approvals
  */
 export class TokenFloorPriceDoc<T extends NumberType> extends BaseNumberTypeClass<TokenFloorPriceDoc<T>> implements iTokenFloorPriceDoc<T> {
-  collectionId: CollectionId;
-  tokenId: T;
   _docId: string;
   _id?: string | undefined;
+  collectionId: CollectionId;
+  tokenId: T;
   floorPrices?: CosmosCoin<T>[];
   floorPriceHistory?: iFloorPriceHistory<T>[] | undefined;
 
@@ -290,8 +357,44 @@ export class TokenFloorPriceDoc<T extends NumberType> extends BaseNumberTypeClas
     return ['tokenId'];
   }
 
+  clone(): TokenFloorPriceDoc<T> {
+    if (this.constructor !== TokenFloorPriceDoc) return super.clone();
+    const out = Object.create(TokenFloorPriceDoc.prototype) as TokenFloorPriceDoc<T>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.collectionId = this.collectionId;
+    out.tokenId = this.tokenId;
+    out.floorPrices = this.floorPrices
+      ? this.floorPrices.map((x) => (x?.constructor === CosmosCoin ? x.clone() : new CosmosCoin(deepCopyPrimitives(x))))
+      : [];
+    out.floorPriceHistory = this.floorPriceHistory
+      ? this.floorPriceHistory.map((x) =>
+          x?.constructor === FloorPriceHistory ? (x as FloorPriceHistory<T>).clone() : new FloorPriceHistory(deepCopyPrimitives(x))
+        )
+      : undefined;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (val: NumberType) => U, options?: ConvertOptions): TokenFloorPriceDoc<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as TokenFloorPriceDoc<U>;
+    if (this.constructor !== TokenFloorPriceDoc || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as TokenFloorPriceDoc<U>;
+    }
+    const out = Object.create(TokenFloorPriceDoc.prototype) as TokenFloorPriceDoc<U>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.collectionId = this.collectionId;
+    const tid = this.tokenId;
+    const t = typeof tid;
+    out.tokenId = t === 'bigint' || t === 'number' || t === 'string' ? convertFunction(tid) : (undefined as unknown as U);
+    out.floorPrices = this.floorPrices
+      ? this.floorPrices.map((x) => (x?.constructor === CosmosCoin ? x : new CosmosCoin(x)).convert(convertFunction))
+      : [];
+    out.floorPriceHistory = this.floorPriceHistory
+      ? this.floorPriceHistory.map((x) =>
+          (x?.constructor === FloorPriceHistory ? (x as FloorPriceHistory<T>) : new FloorPriceHistory(x)).convert(convertFunction)
+        )
+      : undefined;
+    return out;
   }
 }
 
@@ -381,8 +484,8 @@ export class CollectionDoc<T extends NumberType>
   createdBlock: T;
   createdTimestamp: UNIXMilliTimestamp<T>;
   updateHistory: UpdateHistory<T>[];
-  validTokenIds: UintRangeArray<T>;
   mintEscrowAddress: string;
+  validTokenIds: UintRangeArray<T>;
   cosmosCoinWrapperPaths: CosmosCoinWrapperPath<T>[];
   aliasPaths: AliasPath<T>[];
   invariants: CollectionInvariants<T>;
@@ -426,11 +529,99 @@ export class CollectionDoc<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (val: NumberType) => U, options?: ConvertOptions): CollectionDoc<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionDoc<U>;
+    if (this.constructor !== CollectionDoc || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionDoc<U>;
+    }
+    const convNum = (v: any): U =>
+      typeof v === 'bigint' || typeof v === 'number' || typeof v === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    const out = Object.create(CollectionDoc.prototype) as CollectionDoc<U>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.collectionId = this.collectionId;
+    out.collectionMetadata =
+      this.collectionMetadata?.constructor === CollectionMetadata
+        ? this.collectionMetadata.clone()
+        : new CollectionMetadata(deepCopyPrimitives(this.collectionMetadata));
+    out.tokenMetadata = this.tokenMetadata.map((x) => (x?.constructor === TokenMetadata ? x : new TokenMetadata(x)).convert(convertFunction));
+    out.customData = this.customData;
+    out.manager = this.manager;
+    out.collectionPermissions = (
+      this.collectionPermissions?.constructor === CollectionPermissions
+        ? this.collectionPermissions
+        : new CollectionPermissions(this.collectionPermissions)
+    ).convert(convertFunction);
+    out.collectionApprovals = this.collectionApprovals.map((x) =>
+      (x?.constructor === CollectionApproval ? x : new CollectionApproval(x)).convert(convertFunction)
+    );
+    out.standards = Array.isArray(this.standards) ? this.standards.slice() : deepCopyPrimitives(this.standards);
+    out.verifiedStandards = Array.isArray(this.verifiedStandards) ? this.verifiedStandards.slice() : [];
+    out.isArchived = this.isArchived;
+    out.defaultBalances = (
+      this.defaultBalances?.constructor === UserBalanceStore ? this.defaultBalances : new UserBalanceStore(this.defaultBalances)
+    ).convert(convertFunction);
+    out.createdBy = this.createdBy;
+    out.createdBlock = convNum(this.createdBlock);
+    out.createdTimestamp = convNum(this.createdTimestamp) as UNIXMilliTimestamp<U>;
+    out.updateHistory = this.updateHistory.map((x) => (x?.constructor === UpdateHistory ? x : new UpdateHistory(x)).convert(convertFunction));
+    out.mintEscrowAddress = this.mintEscrowAddress;
+    out.validTokenIds =
+      this.validTokenIds?.constructor === UintRangeArray
+        ? this.validTokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.validTokenIds).convert(convertFunction);
+    out.cosmosCoinWrapperPaths = this.cosmosCoinWrapperPaths.map((x) =>
+      (x?.constructor === CosmosCoinWrapperPath ? x : new CosmosCoinWrapperPath(x)).convert(convertFunction)
+    );
+    out.aliasPaths = this.aliasPaths.map((x) => (x?.constructor === AliasPath ? x : new AliasPath(x)).convert(convertFunction));
+    out.invariants = (
+      this.invariants?.constructor === CollectionInvariants ? this.invariants : new CollectionInvariants(this.invariants)
+    ).convert(convertFunction);
+    return out;
   }
 
   clone(): CollectionDoc<T> {
-    return super.clone() as CollectionDoc<T>;
+    if (this.constructor !== CollectionDoc) {
+      return super.clone() as CollectionDoc<T>;
+    }
+    const out = Object.create(CollectionDoc.prototype) as CollectionDoc<T>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.collectionId = this.collectionId;
+    out.collectionMetadata =
+      this.collectionMetadata?.constructor === CollectionMetadata
+        ? this.collectionMetadata.clone()
+        : new CollectionMetadata(deepCopyPrimitives(this.collectionMetadata));
+    out.tokenMetadata = this.tokenMetadata.map((x) => (x?.constructor === TokenMetadata ? x.clone() : new TokenMetadata(deepCopyPrimitives(x))));
+    out.customData = this.customData;
+    out.manager = this.manager;
+    out.collectionPermissions =
+      this.collectionPermissions?.constructor === CollectionPermissions
+        ? this.collectionPermissions.clone()
+        : new CollectionPermissions(deepCopyPrimitives(this.collectionPermissions));
+    out.collectionApprovals = this.collectionApprovals.map((x) =>
+      x?.constructor === CollectionApproval ? x.clone() : new CollectionApproval(deepCopyPrimitives(x))
+    );
+    out.standards = Array.isArray(this.standards) ? this.standards.slice() : deepCopyPrimitives(this.standards);
+    out.verifiedStandards = Array.isArray(this.verifiedStandards) ? this.verifiedStandards.slice() : [];
+    out.isArchived = this.isArchived;
+    out.defaultBalances =
+      this.defaultBalances?.constructor === UserBalanceStore
+        ? this.defaultBalances.clone()
+        : new UserBalanceStore(deepCopyPrimitives(this.defaultBalances));
+    out.createdBy = this.createdBy;
+    out.createdBlock = this.createdBlock;
+    out.createdTimestamp = this.createdTimestamp;
+    out.updateHistory = this.updateHistory.map((x) => (x?.constructor === UpdateHistory ? x.clone() : new UpdateHistory(deepCopyPrimitives(x))));
+    out.mintEscrowAddress = this.mintEscrowAddress;
+    out.validTokenIds = this.validTokenIds?.constructor === UintRangeArray ? this.validTokenIds.clone() : UintRangeArray.From(this.validTokenIds);
+    out.cosmosCoinWrapperPaths = this.cosmosCoinWrapperPaths.map((x) =>
+      x?.constructor === CosmosCoinWrapperPath ? x.clone() : new CosmosCoinWrapperPath(deepCopyPrimitives(x))
+    );
+    out.aliasPaths = this.aliasPaths.map((x) => (x?.constructor === AliasPath ? x.clone() : new AliasPath(deepCopyPrimitives(x))));
+    out.invariants =
+      this.invariants?.constructor === CollectionInvariants
+        ? this.invariants.clone()
+        : new CollectionInvariants(deepCopyPrimitives(this.invariants));
+    return out;
   }
 }
 
@@ -1537,12 +1728,12 @@ export class ClaimBuilderDoc<T extends NumberType> extends BaseNumberTypeClass<C
  * @category Approvals / Transferability
  */
 export class ApprovalTrackerDoc<T extends NumberType> extends BaseNumberTypeClass<ApprovalTrackerDoc<T>> implements iApprovalTrackerDoc<T> {
-  _docId: string;
-  _id?: string;
   numTransfers: T;
   amounts: BalanceArray<T>;
-  collectionId: CollectionId;
+  _docId: string;
+  _id?: string;
   approvalId: string;
+  collectionId: CollectionId;
   amountTrackerId: string;
   approvalLevel: string;
   approverAddress: BitBadgesAddress;
@@ -1570,8 +1761,45 @@ export class ApprovalTrackerDoc<T extends NumberType> extends BaseNumberTypeClas
     return ['numTransfers', 'lastUpdatedAt'];
   }
 
+  clone(): ApprovalTrackerDoc<T> {
+    if (this.constructor !== ApprovalTrackerDoc) return super.clone();
+    const out = Object.create(ApprovalTrackerDoc.prototype) as ApprovalTrackerDoc<T>;
+    out.numTransfers = this.numTransfers;
+    out.amounts = this.amounts?.constructor === BalanceArray ? this.amounts.clone() : BalanceArray.From(this.amounts);
+    out._docId = this._docId;
+    out._id = this._id;
+    out.approvalId = this.approvalId;
+    out.collectionId = this.collectionId;
+    out.amountTrackerId = this.amountTrackerId;
+    out.approvalLevel = this.approvalLevel;
+    out.approverAddress = this.approverAddress;
+    out.trackerType = this.trackerType;
+    out.approvedAddress = this.approvedAddress;
+    out.lastUpdatedAt = this.lastUpdatedAt;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ApprovalTrackerDoc<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ApprovalTrackerDoc<U>;
+    if (this.constructor !== ApprovalTrackerDoc || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ApprovalTrackerDoc<U>;
+    }
+    const convNum = (v: any): U =>
+      typeof v === 'bigint' || typeof v === 'number' || typeof v === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    const out = Object.create(ApprovalTrackerDoc.prototype) as ApprovalTrackerDoc<U>;
+    out.numTransfers = convNum(this.numTransfers);
+    out.amounts =
+      this.amounts?.constructor === BalanceArray ? this.amounts.convert(convertFunction) : BalanceArray.From(this.amounts).convert(convertFunction);
+    out._docId = this._docId;
+    out._id = this._id;
+    out.approvalId = this.approvalId;
+    out.collectionId = this.collectionId;
+    out.amountTrackerId = this.amountTrackerId;
+    out.approvalLevel = this.approvalLevel;
+    out.approverAddress = this.approverAddress;
+    out.trackerType = this.trackerType;
+    out.approvedAddress = this.approvedAddress;
+    out.lastUpdatedAt = convNum(this.lastUpdatedAt) as UNIXMilliTimestamp<U>;
+    return out;
   }
 }
 
@@ -1593,8 +1821,24 @@ export class UsedLeafStatus<T extends NumberType> extends BaseNumberTypeClass<Us
     return ['leafIndex'];
   }
 
+  clone(): UsedLeafStatus<T> {
+    if (this.constructor !== UsedLeafStatus) return super.clone();
+    const out = Object.create(UsedLeafStatus.prototype) as UsedLeafStatus<T>;
+    out.leafIndex = this.leafIndex;
+    out.usedBy = this.usedBy;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UsedLeafStatus<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UsedLeafStatus<U>;
+    if (this.constructor !== UsedLeafStatus || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UsedLeafStatus<U>;
+    }
+    const out = Object.create(UsedLeafStatus.prototype) as UsedLeafStatus<U>;
+    const li = this.leafIndex;
+    const t = typeof li;
+    out.leafIndex = t === 'bigint' || t === 'number' || t === 'string' ? convertFunction(li) : (undefined as unknown as U);
+    out.usedBy = this.usedBy;
+    return out;
   }
 }
 
@@ -1631,8 +1875,36 @@ export class MerkleChallengeTrackerDoc<T extends NumberType>
     return [];
   }
 
+  clone(): MerkleChallengeTrackerDoc<T> {
+    if (this.constructor !== MerkleChallengeTrackerDoc) return super.clone();
+    const out = Object.create(MerkleChallengeTrackerDoc.prototype) as MerkleChallengeTrackerDoc<T>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.collectionId = this.collectionId;
+    out.challengeTrackerId = this.challengeTrackerId;
+    out.approvalLevel = this.approvalLevel;
+    out.approverAddress = this.approverAddress;
+    out.usedLeafIndices = this.usedLeafIndices.map((x) => (x?.constructor === UsedLeafStatus ? x.clone() : new UsedLeafStatus(deepCopyPrimitives(x))));
+    out.approvalId = this.approvalId;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): MerkleChallengeTrackerDoc<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as MerkleChallengeTrackerDoc<U>;
+    if (this.constructor !== MerkleChallengeTrackerDoc || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as MerkleChallengeTrackerDoc<U>;
+    }
+    const out = Object.create(MerkleChallengeTrackerDoc.prototype) as MerkleChallengeTrackerDoc<U>;
+    out._docId = this._docId;
+    out._id = this._id;
+    out.collectionId = this.collectionId;
+    out.challengeTrackerId = this.challengeTrackerId;
+    out.approvalLevel = this.approvalLevel;
+    out.approverAddress = this.approverAddress;
+    out.usedLeafIndices = this.usedLeafIndices.map((x) =>
+      (x?.constructor === UsedLeafStatus ? x : new UsedLeafStatus(x)).convert(convertFunction)
+    );
+    out.approvalId = this.approvalId;
+    return out;
   }
 }
 

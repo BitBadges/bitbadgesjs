@@ -1,6 +1,12 @@
 import * as prototokenization from '@/proto/tokenization/tx_pb.js';
 
-import { BaseNumberTypeClass, convertClassPropertiesAndMaintainNumberTypes, ConvertOptions } from '@/common/base.js';
+import {
+  BaseNumberTypeClass,
+  clonePlainForConvert,
+  convertClassPropertiesAndMaintainNumberTypes,
+  ConvertOptions,
+  deepCopyPrimitives
+} from '@/common/base.js';
 import { CollectionApproval } from '@/core/approvals.js';
 import { TokenMetadata, CollectionMetadata } from '@/core/misc.js';
 import type { iCollectionMetadata } from '@/interfaces/types/core.js';
@@ -100,8 +106,134 @@ export class MsgUniversalUpdateCollection<T extends NumberType>
     return [];
   }
 
+  clone(): MsgUniversalUpdateCollection<T> {
+    if (this.constructor !== MsgUniversalUpdateCollection) {
+      return super.clone() as MsgUniversalUpdateCollection<T>;
+    }
+    const out = Object.create(MsgUniversalUpdateCollection.prototype) as MsgUniversalUpdateCollection<T>;
+    out.creator = this.creator;
+    out.collectionId = this.collectionId;
+    out.defaultBalances = this.defaultBalances
+      ? this.defaultBalances.constructor === UserBalanceStore
+        ? this.defaultBalances.clone()
+        : new UserBalanceStore(deepCopyPrimitives(this.defaultBalances))
+      : undefined;
+    out.updateValidTokenIds = this.updateValidTokenIds;
+    out.validTokenIds = this.validTokenIds
+      ? this.validTokenIds.constructor === UintRangeArray
+        ? this.validTokenIds.clone()
+        : UintRangeArray.From(this.validTokenIds)
+      : undefined;
+    out.updateCollectionPermissions = this.updateCollectionPermissions;
+    out.collectionPermissions = this.collectionPermissions
+      ? this.collectionPermissions.constructor === CollectionPermissions
+        ? this.collectionPermissions.clone()
+        : new CollectionPermissions(deepCopyPrimitives(this.collectionPermissions))
+      : undefined;
+    out.updateManager = this.updateManager;
+    out.manager = this.manager;
+    out.updateCollectionMetadata = this.updateCollectionMetadata;
+    out.collectionMetadata = this.collectionMetadata
+      ? this.collectionMetadata.constructor === CollectionMetadata
+        ? this.collectionMetadata.clone()
+        : new CollectionMetadata(deepCopyPrimitives(this.collectionMetadata))
+      : undefined;
+    out.updateTokenMetadata = this.updateTokenMetadata;
+    out.tokenMetadata = this.tokenMetadata
+      ? this.tokenMetadata.map((x) => (x?.constructor === TokenMetadata ? x.clone() : new TokenMetadata(deepCopyPrimitives(x))))
+      : undefined;
+    out.updateCustomData = this.updateCustomData;
+    out.customData = this.customData;
+    out.updateCollectionApprovals = this.updateCollectionApprovals;
+    out.collectionApprovals = this.collectionApprovals
+      ? this.collectionApprovals.map((x) => (x?.constructor === CollectionApproval ? x.clone() : new CollectionApproval(deepCopyPrimitives(x))))
+      : undefined;
+    out.updateStandards = this.updateStandards;
+    out.standards = Array.isArray(this.standards) ? this.standards.slice() : deepCopyPrimitives(this.standards);
+    out.updateIsArchived = this.updateIsArchived;
+    out.isArchived = this.isArchived;
+    out.mintEscrowCoinsToTransfer = this.mintEscrowCoinsToTransfer
+      ? this.mintEscrowCoinsToTransfer.map((x) => (x?.constructor === CosmosCoin ? x.clone() : new CosmosCoin(deepCopyPrimitives(x))))
+      : undefined;
+    out.cosmosCoinWrapperPathsToAdd = this.cosmosCoinWrapperPathsToAdd
+      ? this.cosmosCoinWrapperPathsToAdd.map((x) =>
+          x?.constructor === CosmosCoinWrapperPathAddObject ? x.clone() : new CosmosCoinWrapperPathAddObject(deepCopyPrimitives(x))
+        )
+      : undefined;
+    out.aliasPathsToAdd = this.aliasPathsToAdd
+      ? this.aliasPathsToAdd.map((x) => (x?.constructor === AliasPathAddObject ? x.clone() : new AliasPathAddObject(deepCopyPrimitives(x))))
+      : undefined;
+    out.invariants = this.invariants
+      ? this.invariants.constructor === InvariantsAddObject
+        ? this.invariants.clone()
+        : new InvariantsAddObject(deepCopyPrimitives(this.invariants))
+      : undefined;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): MsgUniversalUpdateCollection<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as MsgUniversalUpdateCollection<U>;
+    if (this.constructor !== MsgUniversalUpdateCollection || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as MsgUniversalUpdateCollection<U>;
+    }
+    const out = Object.create(MsgUniversalUpdateCollection.prototype) as MsgUniversalUpdateCollection<U>;
+    out.creator = this.creator;
+    out.collectionId = this.collectionId;
+    out.defaultBalances = this.defaultBalances
+      ? (this.defaultBalances.constructor === UserBalanceStore
+          ? this.defaultBalances
+          : new UserBalanceStore(this.defaultBalances)
+        ).convert(convertFunction)
+      : undefined;
+    out.updateValidTokenIds = this.updateValidTokenIds;
+    out.validTokenIds = this.validTokenIds
+      ? this.validTokenIds.constructor === UintRangeArray
+        ? this.validTokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.validTokenIds).convert(convertFunction)
+      : undefined;
+    out.updateCollectionPermissions = this.updateCollectionPermissions;
+    out.collectionPermissions = this.collectionPermissions
+      ? (this.collectionPermissions.constructor === CollectionPermissions
+          ? this.collectionPermissions
+          : new CollectionPermissions(this.collectionPermissions)
+        ).convert(convertFunction)
+      : undefined;
+    out.updateManager = this.updateManager;
+    out.manager = this.manager;
+    out.updateCollectionMetadata = this.updateCollectionMetadata;
+    out.collectionMetadata = this.collectionMetadata
+      ? this.collectionMetadata.constructor === CollectionMetadata
+        ? this.collectionMetadata.clone()
+        : new CollectionMetadata(clonePlainForConvert(this.collectionMetadata))
+      : undefined;
+    out.updateTokenMetadata = this.updateTokenMetadata;
+    out.tokenMetadata = this.tokenMetadata
+      ? this.tokenMetadata.map((x) => (x?.constructor === TokenMetadata ? x : new TokenMetadata(x)).convert(convertFunction))
+      : undefined;
+    out.updateCustomData = this.updateCustomData;
+    out.customData = this.customData;
+    out.updateCollectionApprovals = this.updateCollectionApprovals;
+    out.collectionApprovals = this.collectionApprovals
+      ? this.collectionApprovals.map((x) => (x?.constructor === CollectionApproval ? x : new CollectionApproval(x)).convert(convertFunction))
+      : undefined;
+    out.updateStandards = this.updateStandards;
+    out.standards = Array.isArray(this.standards) ? this.standards.slice() : clonePlainForConvert(this.standards);
+    out.updateIsArchived = this.updateIsArchived;
+    out.isArchived = this.isArchived;
+    out.mintEscrowCoinsToTransfer = this.mintEscrowCoinsToTransfer
+      ? this.mintEscrowCoinsToTransfer.map((x) => (x?.constructor === CosmosCoin ? x : new CosmosCoin(x)).convert(convertFunction))
+      : undefined;
+    out.cosmosCoinWrapperPathsToAdd = this.cosmosCoinWrapperPathsToAdd
+      ? this.cosmosCoinWrapperPathsToAdd.map((x) =>
+          (x?.constructor === CosmosCoinWrapperPathAddObject ? x : new CosmosCoinWrapperPathAddObject(x)).convert(convertFunction)
+        )
+      : undefined;
+    out.aliasPathsToAdd = this.aliasPathsToAdd
+      ? this.aliasPathsToAdd.map((x) => (x?.constructor === AliasPathAddObject ? x : new AliasPathAddObject(x)).convert(convertFunction))
+      : undefined;
+    out.invariants = this.invariants
+      ? (this.invariants.constructor === InvariantsAddObject ? this.invariants : new InvariantsAddObject(this.invariants)).convert(convertFunction)
+      : undefined;
+    return out;
   }
 
   toProto(): prototokenization.MsgUniversalUpdateCollection {

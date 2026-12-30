@@ -13,9 +13,11 @@ import type {
 } from '@/api-indexer/docs-types/interfaces.js';
 import {
   BaseNumberTypeClass,
+  clonePlainForConvert,
   convertClassPropertiesAndMaintainNumberTypes,
   ConvertOptions,
-  CustomTypeClass
+  CustomTypeClass,
+  deepCopyPrimitives
 } from '@/common/base.js';
 import { Conversion, ConversionWithoutDenom, DenomUnit, DenomUnitWithDetails, PathMetadata, PathMetadataWithDetails } from '@/core/ibc-wrappers.js';
 import type { JsonReadOptions, JsonValue } from '@bufbuild/protobuf';
@@ -92,11 +94,17 @@ export class TokenMetadata<T extends NumberType> extends BaseNumberTypeClass<Tok
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): TokenMetadata<U> {
-    return new TokenMetadata<U>({
-      uri: this.uri,
-      tokenIds: this.tokenIds.convert(convertFunction),
-      customData: this.customData
-    });
+    if (this.constructor !== TokenMetadata || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as TokenMetadata<U>;
+    }
+    const out = Object.create(TokenMetadata.prototype) as TokenMetadata<U>;
+    out.uri = this.uri;
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.customData = this.customData;
+    return out;
   }
 
   toProto(): prototokenization.TokenMetadata {
@@ -342,12 +350,18 @@ export class CoinTransfer<T extends NumberType> extends BaseNumberTypeClass<Coin
     if (this.constructor !== CoinTransfer || options?.keepOriginalObject) {
       return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CoinTransfer<U>;
     }
-    return new CoinTransfer<U>({
-      to: this.to,
-      coins: this.coins.map((b) => (b?.constructor === CosmosCoin ? b.convert(convertFunction) : new CosmosCoin(b).convert(convertFunction))),
-      overrideFromWithApproverAddress: this.overrideFromWithApproverAddress,
-      overrideToWithInitiator: this.overrideToWithInitiator
-    });
+    const out = Object.create(CoinTransfer.prototype) as CoinTransfer<U>;
+    out.to = this.to;
+    const len = this.coins.length;
+    const coins = new Array<CosmosCoin<U>>(len);
+    for (let i = 0; i < len; i++) {
+      const b = this.coins[i];
+      coins[i] = (b?.constructor === CosmosCoin ? b : new CosmosCoin(b)).convert(convertFunction);
+    }
+    out.coins = coins;
+    out.overrideFromWithApproverAddress = this.overrideFromWithApproverAddress;
+    out.overrideToWithInitiator = this.overrideToWithInitiator;
+    return out;
   }
 
   toProto(): prototokenization.CoinTransfer {
@@ -414,6 +428,20 @@ export class ApprovalIdentifierDetails<T extends NumberType>
     return new ApprovalIdentifierDetails<T>({ ...this });
   }
 
+  convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ApprovalIdentifierDetails<U> {
+    if (this.constructor !== ApprovalIdentifierDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ApprovalIdentifierDetails<U>;
+    }
+    const out = Object.create(ApprovalIdentifierDetails.prototype) as ApprovalIdentifierDetails<U>;
+    out.approvalId = this.approvalId;
+    out.approvalLevel = this.approvalLevel;
+    out.approverAddress = this.approverAddress;
+    const v = this.version;
+    const vt = typeof v;
+    out.version = vt === 'bigint' || vt === 'number' || vt === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    return out;
+  }
+
   static fromJson<U extends NumberType>(
     jsonValue: JsonValue,
     convertFunction: (item: NumberType) => U,
@@ -478,8 +506,39 @@ export class PrecalculateBalancesFromApprovalDetails<T extends NumberType>
     return ['version'];
   }
 
+  clone(): PrecalculateBalancesFromApprovalDetails<T> {
+    if (this.constructor !== PrecalculateBalancesFromApprovalDetails) return super.clone();
+    const out = Object.create(PrecalculateBalancesFromApprovalDetails.prototype) as PrecalculateBalancesFromApprovalDetails<T>;
+    out.approvalId = this.approvalId;
+    out.approvalLevel = this.approvalLevel;
+    out.approverAddress = this.approverAddress;
+    out.version = this.version;
+    out.precalculationOptions = this.precalculationOptions
+      ? this.precalculationOptions.constructor === PrecalculationOptions
+        ? this.precalculationOptions.clone()
+        : new PrecalculationOptions(deepCopyPrimitives(this.precalculationOptions))
+      : undefined;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): PrecalculateBalancesFromApprovalDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as PrecalculateBalancesFromApprovalDetails<U>;
+    if (this.constructor !== PrecalculateBalancesFromApprovalDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as PrecalculateBalancesFromApprovalDetails<U>;
+    }
+    const out = Object.create(PrecalculateBalancesFromApprovalDetails.prototype) as PrecalculateBalancesFromApprovalDetails<U>;
+    out.approvalId = this.approvalId;
+    out.approvalLevel = this.approvalLevel;
+    out.approverAddress = this.approverAddress;
+    const v = this.version;
+    const vt = typeof v;
+    out.version = vt === 'bigint' || vt === 'number' || vt === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    out.precalculationOptions = this.precalculationOptions
+      ? (this.precalculationOptions.constructor === PrecalculationOptions
+          ? this.precalculationOptions
+          : new PrecalculationOptions(this.precalculationOptions)
+        ).convert(convertFunction)
+      : undefined;
+    return out;
   }
 
   toProto(): prototokenization.PrecalculateBalancesFromApprovalDetails {
@@ -551,8 +610,34 @@ export class PrecalculationOptions<T extends NumberType> extends BaseNumberTypeC
     return ['overrideTimestamp', 'scalingMultiplier'];
   }
 
+  clone(): PrecalculationOptions<T> {
+    if (this.constructor !== PrecalculationOptions) return super.clone();
+    const out = Object.create(PrecalculationOptions.prototype) as PrecalculationOptions<T>;
+    out.overrideTimestamp = this.overrideTimestamp;
+    out.tokenIdsOverride = this.tokenIdsOverride
+      ? this.tokenIdsOverride.constructor === UintRangeArray
+        ? this.tokenIdsOverride.clone()
+        : UintRangeArray.From(this.tokenIdsOverride)
+      : undefined;
+    out.scalingMultiplier = this.scalingMultiplier;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): PrecalculationOptions<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as PrecalculationOptions<U>;
+    if (this.constructor !== PrecalculationOptions || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as PrecalculationOptions<U>;
+    }
+    const convNum = (v: any): U | undefined =>
+      typeof v === 'bigint' || typeof v === 'number' || typeof v === 'string' ? convertFunction(v) : undefined;
+    const out = Object.create(PrecalculationOptions.prototype) as PrecalculationOptions<U>;
+    out.overrideTimestamp = this.overrideTimestamp !== undefined ? convNum(this.overrideTimestamp) : undefined;
+    out.tokenIdsOverride = this.tokenIdsOverride
+      ? this.tokenIdsOverride.constructor === UintRangeArray
+        ? this.tokenIdsOverride.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIdsOverride).convert(convertFunction)
+      : undefined;
+    out.scalingMultiplier = this.scalingMultiplier !== undefined ? convNum(this.scalingMultiplier) : undefined;
+    return out;
   }
 
   static fromProto<U extends NumberType>(
@@ -641,8 +726,38 @@ export class MustOwnTokens<T extends NumberType> extends BaseNumberTypeClass<Mus
     return [];
   }
 
+  clone(): MustOwnTokens<T> {
+    if (this.constructor !== MustOwnTokens) return super.clone();
+    const out = Object.create(MustOwnTokens.prototype) as MustOwnTokens<T>;
+    out.amountRange = this.amountRange?.constructor === UintRange ? this.amountRange.clone() : new UintRange(deepCopyPrimitives(this.amountRange));
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.overrideWithCurrentTime = this.overrideWithCurrentTime;
+    out.mustSatisfyForAllAssets = this.mustSatisfyForAllAssets;
+    out.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.ownershipCheckParty = this.ownershipCheckParty;
+    out.collectionId = this.collectionId;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): MustOwnTokens<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as MustOwnTokens<U>;
+    if (this.constructor !== MustOwnTokens || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as MustOwnTokens<U>;
+    }
+    const out = Object.create(MustOwnTokens.prototype) as MustOwnTokens<U>;
+    out.amountRange = (this.amountRange?.constructor === UintRange ? this.amountRange : new UintRange(this.amountRange)).convert(convertFunction);
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.overrideWithCurrentTime = this.overrideWithCurrentTime;
+    out.mustSatisfyForAllAssets = this.mustSatisfyForAllAssets;
+    out.ownershipTimes =
+      this.ownershipTimes?.constructor === UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.ownershipCheckParty = this.ownershipCheckParty;
+    out.collectionId = this.collectionId;
+    return out;
   }
 
   toProto(): prototokenization.MustOwnTokens {
@@ -728,18 +843,40 @@ export class MerkleChallenge<T extends NumberType> extends BaseNumberTypeClass<M
     return ['expectedProofLength', 'maxUsesPerLeaf'];
   }
 
+  clone(): MerkleChallenge<T> {
+    if (this.constructor !== MerkleChallenge) return super.clone();
+    const out = Object.create(MerkleChallenge.prototype) as MerkleChallenge<T>;
+    out.root = this.root;
+    out.expectedProofLength = this.expectedProofLength;
+    out.useCreatorAddressAsLeaf = this.useCreatorAddressAsLeaf;
+    out.maxUsesPerLeaf = this.maxUsesPerLeaf;
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.challengeTrackerId = this.challengeTrackerId;
+    out.leafSigner = this.leafSigner;
+    if (this.leafSignerAlgorithm !== undefined) {
+      out.leafSignerAlgorithm = this.leafSignerAlgorithm;
+    }
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): MerkleChallenge<U> {
-    return new MerkleChallenge<U>({
-      root: this.root,
-      expectedProofLength: convertFunction(this.expectedProofLength),
-      useCreatorAddressAsLeaf: this.useCreatorAddressAsLeaf,
-      maxUsesPerLeaf: convertFunction(this.maxUsesPerLeaf),
-      uri: this.uri,
-      customData: this.customData,
-      challengeTrackerId: this.challengeTrackerId,
-      leafSigner: this.leafSigner,
-      ...(this.leafSignerAlgorithm !== undefined ? { leafSignerAlgorithm: this.leafSignerAlgorithm } : {})
-    });
+    if (this.constructor !== MerkleChallenge || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as MerkleChallenge<U>;
+    }
+    const out = Object.create(MerkleChallenge.prototype) as MerkleChallenge<U>;
+    out.root = this.root;
+    out.expectedProofLength = convertFunction(this.expectedProofLength);
+    out.useCreatorAddressAsLeaf = this.useCreatorAddressAsLeaf;
+    out.maxUsesPerLeaf = convertFunction(this.maxUsesPerLeaf);
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.challengeTrackerId = this.challengeTrackerId;
+    out.leafSigner = this.leafSigner;
+    if (this.leafSignerAlgorithm !== undefined) {
+      out.leafSignerAlgorithm = this.leafSignerAlgorithm;
+    }
+    return out;
   }
 
   toProto(): prototokenization.MerkleChallenge {
@@ -1087,8 +1224,37 @@ export class CosmosCoinWrapperPath<T extends NumberType> extends CustomTypeClass
     return [];
   }
 
+  clone(): CosmosCoinWrapperPath<T> {
+    if (this.constructor !== CosmosCoinWrapperPath) return super.clone();
+    const out = Object.create(CosmosCoinWrapperPath.prototype) as CosmosCoinWrapperPath<T>;
+    out.address = this.address;
+    out.denom = this.denom;
+    out.conversion =
+      this.conversion?.constructor === ConversionWithoutDenom
+        ? this.conversion.clone()
+        : new ConversionWithoutDenom(deepCopyPrimitives(this.conversion));
+    out.symbol = this.symbol;
+    out.denomUnits = this.denomUnits.map((u) => (u?.constructor === DenomUnit ? u.clone() : new DenomUnit(deepCopyPrimitives(u))));
+    out.allowOverrideWithAnyValidToken = this.allowOverrideWithAnyValidToken;
+    out.metadata = this.metadata?.constructor === PathMetadata ? this.metadata.clone() : new PathMetadata(deepCopyPrimitives(this.metadata));
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CosmosCoinWrapperPath<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CosmosCoinWrapperPath<U>;
+    if (this.constructor !== CosmosCoinWrapperPath || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CosmosCoinWrapperPath<U>;
+    }
+    const out = Object.create(CosmosCoinWrapperPath.prototype) as CosmosCoinWrapperPath<U>;
+    out.address = this.address;
+    out.denom = this.denom;
+    out.conversion = (
+      this.conversion?.constructor === ConversionWithoutDenom ? this.conversion : new ConversionWithoutDenom(this.conversion)
+    ).convert(convertFunction);
+    out.symbol = this.symbol;
+    out.denomUnits = this.denomUnits.map((u) => (u?.constructor === DenomUnit ? u : new DenomUnit(u)).convert(convertFunction));
+    out.allowOverrideWithAnyValidToken = this.allowOverrideWithAnyValidToken;
+    out.metadata = this.metadata?.constructor === PathMetadata ? this.metadata.clone() : new PathMetadata(clonePlainForConvert(this.metadata));
+    return out;
   }
 
   static fromProto<U extends NumberType>(
@@ -1134,8 +1300,33 @@ export class AliasPath<T extends NumberType> extends CustomTypeClass<AliasPath<T
     return [];
   }
 
+  clone(): AliasPath<T> {
+    if (this.constructor !== AliasPath) return super.clone();
+    const out = Object.create(AliasPath.prototype) as AliasPath<T>;
+    out.denom = this.denom;
+    out.conversion =
+      this.conversion?.constructor === ConversionWithoutDenom
+        ? this.conversion.clone()
+        : new ConversionWithoutDenom(deepCopyPrimitives(this.conversion));
+    out.symbol = this.symbol;
+    out.denomUnits = this.denomUnits.map((u) => (u?.constructor === DenomUnit ? u.clone() : new DenomUnit(deepCopyPrimitives(u))));
+    out.metadata = this.metadata?.constructor === PathMetadata ? this.metadata.clone() : new PathMetadata(deepCopyPrimitives(this.metadata));
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): AliasPath<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as AliasPath<U>;
+    if (this.constructor !== AliasPath || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as AliasPath<U>;
+    }
+    const out = Object.create(AliasPath.prototype) as AliasPath<U>;
+    out.denom = this.denom;
+    out.conversion = (
+      this.conversion?.constructor === ConversionWithoutDenom ? this.conversion : new ConversionWithoutDenom(this.conversion)
+    ).convert(convertFunction);
+    out.symbol = this.symbol;
+    out.denomUnits = this.denomUnits.map((u) => (u?.constructor === DenomUnit ? u : new DenomUnit(u)).convert(convertFunction));
+    out.metadata = this.metadata?.constructor === PathMetadata ? this.metadata.clone() : new PathMetadata(clonePlainForConvert(this.metadata));
+    return out;
   }
 
   static fromProto<U extends NumberType>(protoMsg: prototokenization.AliasPath, convertFunction: (item: NumberType) => U): AliasPath<U> {
@@ -1174,8 +1365,50 @@ export class AliasPathWithDetails<T extends NumberType> extends AliasPath<T> imp
     });
   }
 
+  clone(): AliasPathWithDetails<T> {
+    if (this.constructor !== AliasPathWithDetails) return super.clone() as AliasPathWithDetails<T>;
+    const out = Object.create(AliasPathWithDetails.prototype) as AliasPathWithDetails<T>;
+    out.denom = this.denom;
+    out.conversion =
+      this.conversion?.constructor === ConversionWithoutDenom
+        ? this.conversion.clone()
+        : new ConversionWithoutDenom(deepCopyPrimitives(this.conversion));
+    out.symbol = this.symbol;
+    out.denomUnits = this.denomUnits.map((u) =>
+      u?.constructor === DenomUnitWithDetails ? u.clone() : new DenomUnitWithDetails(deepCopyPrimitives(u))
+    );
+    out.metadata =
+      this.metadata?.constructor === PathMetadataWithDetails
+        ? this.metadata.clone()
+        : new PathMetadataWithDetails(deepCopyPrimitives(this.metadata));
+    out.poolInfos = this.poolInfos ? this.poolInfos.map((x) => (x?.constructor === PoolInfo ? x.clone() : new PoolInfo(deepCopyPrimitives(x)))) : undefined;
+    out.assetPairInfos = this.assetPairInfos
+      ? this.assetPairInfos.map((x) => (x?.constructor === AssetInfoDoc ? x.clone() : new AssetInfoDoc(deepCopyPrimitives(x))))
+      : undefined;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): AliasPathWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as AliasPathWithDetails<U>;
+    if (this.constructor !== AliasPathWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as AliasPathWithDetails<U>;
+    }
+    const out = Object.create(AliasPathWithDetails.prototype) as AliasPathWithDetails<U>;
+    out.denom = this.denom;
+    out.conversion = (
+      this.conversion?.constructor === ConversionWithoutDenom ? this.conversion : new ConversionWithoutDenom(this.conversion)
+    ).convert(convertFunction);
+    out.symbol = this.symbol;
+    out.denomUnits = this.denomUnits.map((u) =>
+      (u?.constructor === DenomUnitWithDetails ? u : new DenomUnitWithDetails(u)).convert(convertFunction)
+    );
+    out.metadata = (
+      this.metadata?.constructor === PathMetadataWithDetails ? this.metadata : new PathMetadataWithDetails(this.metadata)
+    ).convert(convertFunction);
+    out.poolInfos = this.poolInfos ? this.poolInfos.map((x) => (x?.constructor === PoolInfo ? x : new PoolInfo(x)).convert(convertFunction)) : undefined;
+    out.assetPairInfos = this.assetPairInfos
+      ? this.assetPairInfos.map((x) => (x?.constructor === AssetInfoDoc ? x : new AssetInfoDoc(x)).convert(convertFunction))
+      : undefined;
+    return out;
   }
 }
 
@@ -1197,8 +1430,22 @@ export class CosmosCoinBackedPath<T extends NumberType> extends CustomTypeClass<
     return [];
   }
 
+  clone(): CosmosCoinBackedPath<T> {
+    if (this.constructor !== CosmosCoinBackedPath) return super.clone();
+    const out = Object.create(CosmosCoinBackedPath.prototype) as CosmosCoinBackedPath<T>;
+    out.address = this.address;
+    out.conversion = this.conversion?.constructor === Conversion ? this.conversion.clone() : new Conversion(deepCopyPrimitives(this.conversion));
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CosmosCoinBackedPath<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CosmosCoinBackedPath<U>;
+    if (this.constructor !== CosmosCoinBackedPath || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CosmosCoinBackedPath<U>;
+    }
+    const out = Object.create(CosmosCoinBackedPath.prototype) as CosmosCoinBackedPath<U>;
+    out.address = this.address;
+    out.conversion = (this.conversion?.constructor === Conversion ? this.conversion : new Conversion(this.conversion)).convert(convertFunction);
+    return out;
   }
 
   static fromProto<U extends NumberType>(
@@ -1353,8 +1600,54 @@ export class CosmosCoinWrapperPathWithDetails<T extends NumberType> extends Cosm
     });
   }
 
+  clone(): CosmosCoinWrapperPathWithDetails<T> {
+    if (this.constructor !== CosmosCoinWrapperPathWithDetails) return super.clone() as CosmosCoinWrapperPathWithDetails<T>;
+    const out = Object.create(CosmosCoinWrapperPathWithDetails.prototype) as CosmosCoinWrapperPathWithDetails<T>;
+    out.address = this.address;
+    out.denom = this.denom;
+    out.conversion =
+      this.conversion?.constructor === ConversionWithoutDenom
+        ? this.conversion.clone()
+        : new ConversionWithoutDenom(deepCopyPrimitives(this.conversion));
+    out.symbol = this.symbol;
+    out.denomUnits = this.denomUnits.map((u) =>
+      u?.constructor === DenomUnitWithDetails ? u.clone() : new DenomUnitWithDetails(deepCopyPrimitives(u))
+    );
+    out.allowOverrideWithAnyValidToken = this.allowOverrideWithAnyValidToken;
+    out.metadata =
+      this.metadata?.constructor === PathMetadataWithDetails
+        ? this.metadata.clone()
+        : new PathMetadataWithDetails(deepCopyPrimitives(this.metadata));
+    out.poolInfos = this.poolInfos ? this.poolInfos.map((x) => (x?.constructor === PoolInfo ? x.clone() : new PoolInfo(deepCopyPrimitives(x)))) : undefined;
+    out.assetPairInfos = this.assetPairInfos
+      ? this.assetPairInfos.map((x) => (x?.constructor === AssetInfoDoc ? x.clone() : new AssetInfoDoc(deepCopyPrimitives(x))))
+      : undefined;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CosmosCoinWrapperPathWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CosmosCoinWrapperPathWithDetails<U>;
+    if (this.constructor !== CosmosCoinWrapperPathWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CosmosCoinWrapperPathWithDetails<U>;
+    }
+    const out = Object.create(CosmosCoinWrapperPathWithDetails.prototype) as CosmosCoinWrapperPathWithDetails<U>;
+    out.address = this.address;
+    out.denom = this.denom;
+    out.conversion = (
+      this.conversion?.constructor === ConversionWithoutDenom ? this.conversion : new ConversionWithoutDenom(this.conversion)
+    ).convert(convertFunction);
+    out.symbol = this.symbol;
+    out.denomUnits = this.denomUnits.map((u) =>
+      (u?.constructor === DenomUnitWithDetails ? u : new DenomUnitWithDetails(u)).convert(convertFunction)
+    );
+    out.allowOverrideWithAnyValidToken = this.allowOverrideWithAnyValidToken;
+    out.metadata = (
+      this.metadata?.constructor === PathMetadataWithDetails ? this.metadata : new PathMetadataWithDetails(this.metadata)
+    ).convert(convertFunction);
+    out.poolInfos = this.poolInfos ? this.poolInfos.map((x) => (x?.constructor === PoolInfo ? x : new PoolInfo(x)).convert(convertFunction)) : undefined;
+    out.assetPairInfos = this.assetPairInfos
+      ? this.assetPairInfos.map((x) => (x?.constructor === AssetInfoDoc ? x : new AssetInfoDoc(x)).convert(convertFunction))
+      : undefined;
+    return out;
   }
 
   static fromProto<U extends NumberType>(
@@ -1398,8 +1691,28 @@ export class UpdateHistory<T extends NumberType> extends BaseNumberTypeClass<Upd
     return ['block', 'blockTimestamp', 'timestamp'];
   }
 
+  clone(): UpdateHistory<T> {
+    if (this.constructor !== UpdateHistory) return super.clone();
+    const out = Object.create(UpdateHistory.prototype) as UpdateHistory<T>;
+    out.txHash = this.txHash;
+    out.block = this.block;
+    out.blockTimestamp = this.blockTimestamp;
+    out.timestamp = this.timestamp;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UpdateHistory<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UpdateHistory<U>;
+    if (this.constructor !== UpdateHistory || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UpdateHistory<U>;
+    }
+    const convNum = (v: any): U =>
+      typeof v === 'bigint' || typeof v === 'number' || typeof v === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    const out = Object.create(UpdateHistory.prototype) as UpdateHistory<U>;
+    out.txHash = this.txHash;
+    out.block = convNum(this.block);
+    out.blockTimestamp = convNum(this.blockTimestamp) as UNIXMilliTimestamp<U>;
+    out.timestamp = convNum(this.timestamp) as UNIXMilliTimestamp<U>;
+    return out;
   }
 }
 
@@ -1553,8 +1866,24 @@ export class Voter<T extends NumberType> extends BaseNumberTypeClass<Voter<T>> i
     return ['weight'];
   }
 
+  clone(): Voter<T> {
+    if (this.constructor !== Voter) return super.clone();
+    const out = Object.create(Voter.prototype) as Voter<T>;
+    out.address = this.address;
+    out.weight = this.weight;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): Voter<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as Voter<U>;
+    if (this.constructor !== Voter || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as Voter<U>;
+    }
+    const out = Object.create(Voter.prototype) as Voter<U>;
+    out.address = this.address;
+    const w = this.weight;
+    const wt = typeof w;
+    out.weight = wt === 'bigint' || wt === 'number' || wt === 'string' ? convertFunction(w) : (undefined as unknown as U);
+    return out;
   }
 
   static fromProto<U extends NumberType>(item: prototokenization.Voter, convertFunction: (item: NumberType) => U): Voter<U> {
@@ -1605,8 +1934,40 @@ export class VotingChallenge<T extends NumberType> extends BaseNumberTypeClass<V
     return ['quorumThreshold', 'delayAfterQuorum'];
   }
 
+  clone(): VotingChallenge<T> {
+    if (this.constructor !== VotingChallenge) return super.clone();
+    const out = Object.create(VotingChallenge.prototype) as VotingChallenge<T>;
+    out.proposalId = this.proposalId;
+    out.quorumThreshold = this.quorumThreshold;
+    out.voters = this.voters.map((v) => (v?.constructor === Voter ? v.clone() : new Voter(deepCopyPrimitives(v))));
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.resetAfterExecution = this.resetAfterExecution;
+    out.delayAfterQuorum = this.delayAfterQuorum;
+    if (this.bindTransferPayload !== undefined) {
+      out.bindTransferPayload = this.bindTransferPayload;
+    }
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): VotingChallenge<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as VotingChallenge<U>;
+    if (this.constructor !== VotingChallenge || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as VotingChallenge<U>;
+    }
+    const convNum = (v: any): U =>
+      typeof v === 'bigint' || typeof v === 'number' || typeof v === 'string' ? convertFunction(v) : (undefined as unknown as U);
+    const out = Object.create(VotingChallenge.prototype) as VotingChallenge<U>;
+    out.proposalId = this.proposalId;
+    out.quorumThreshold = convNum(this.quorumThreshold);
+    out.voters = this.voters.map((v) => (v?.constructor === Voter ? v : new Voter(v)).convert(convertFunction));
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.resetAfterExecution = this.resetAfterExecution;
+    out.delayAfterQuorum = this.delayAfterQuorum !== undefined ? convNum(this.delayAfterQuorum) : undefined;
+    if (this.bindTransferPayload !== undefined) {
+      out.bindTransferPayload = this.bindTransferPayload;
+    }
+    return out;
   }
 
   toProto(): prototokenization.VotingChallenge {
@@ -1720,8 +2081,34 @@ export class EVMQueryChallenge<T extends NumberType> extends BaseNumberTypeClass
     return ['gasLimit'];
   }
 
+  clone(): EVMQueryChallenge<T> {
+    if (this.constructor !== EVMQueryChallenge) return super.clone();
+    const out = Object.create(EVMQueryChallenge.prototype) as EVMQueryChallenge<T>;
+    out.contractAddress = this.contractAddress;
+    out.calldata = this.calldata;
+    out.expectedResult = this.expectedResult;
+    out.comparisonOperator = this.comparisonOperator;
+    out.gasLimit = this.gasLimit;
+    out.uri = this.uri;
+    out.customData = this.customData;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): EVMQueryChallenge<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as EVMQueryChallenge<U>;
+    if (this.constructor !== EVMQueryChallenge || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as EVMQueryChallenge<U>;
+    }
+    const out = Object.create(EVMQueryChallenge.prototype) as EVMQueryChallenge<U>;
+    out.contractAddress = this.contractAddress;
+    out.calldata = this.calldata;
+    out.expectedResult = this.expectedResult;
+    out.comparisonOperator = this.comparisonOperator;
+    const gl = this.gasLimit;
+    const glt = typeof gl;
+    out.gasLimit = glt === 'bigint' || glt === 'number' || glt === 'string' ? convertFunction(gl) : (undefined as unknown as U);
+    out.uri = this.uri;
+    out.customData = this.customData;
+    return out;
   }
 
   static fromProto<U extends NumberType>(item: prototokenization.EVMQueryChallenge, convertFunction: (item: NumberType) => U): EVMQueryChallenge<U> {
@@ -1767,11 +2154,35 @@ export class EVMQueryChallengeWithDetails<T extends NumberType>
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): EVMQueryChallengeWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as EVMQueryChallengeWithDetails<U>;
+    if (this.constructor !== EVMQueryChallengeWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as EVMQueryChallengeWithDetails<U>;
+    }
+    const out = Object.create(EVMQueryChallengeWithDetails.prototype) as EVMQueryChallengeWithDetails<U>;
+    out.contractAddress = this.contractAddress;
+    out.calldata = this.calldata;
+    out.expectedResult = this.expectedResult;
+    out.comparisonOperator = this.comparisonOperator;
+    const gl = this.gasLimit;
+    const glt = typeof gl;
+    out.gasLimit = glt === 'bigint' || glt === 'number' || glt === 'string' ? convertFunction(gl) : (undefined as unknown as U);
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.metadata = this.metadata !== undefined ? clonePlainForConvert(this.metadata) : undefined;
+    return out;
   }
 
   clone(): EVMQueryChallengeWithDetails<T> {
-    return super.clone() as EVMQueryChallengeWithDetails<T>;
+    if (this.constructor !== EVMQueryChallengeWithDetails) return super.clone() as EVMQueryChallengeWithDetails<T>;
+    const out = Object.create(EVMQueryChallengeWithDetails.prototype) as EVMQueryChallengeWithDetails<T>;
+    out.contractAddress = this.contractAddress;
+    out.calldata = this.calldata;
+    out.expectedResult = this.expectedResult;
+    out.comparisonOperator = this.comparisonOperator;
+    out.gasLimit = this.gasLimit;
+    out.uri = this.uri;
+    out.customData = this.customData;
+    out.metadata = this.metadata !== undefined ? deepCopyPrimitives(this.metadata) : undefined;
+    return out;
   }
 }
 
@@ -1923,8 +2334,45 @@ export class CollectionInvariants<T extends NumberType> extends BaseNumberTypeCl
     return ['maxSupplyPerId']; // Include number fields
   }
 
+  clone(): CollectionInvariants<T> {
+    if (this.constructor !== CollectionInvariants) return super.clone();
+    const out = Object.create(CollectionInvariants.prototype) as CollectionInvariants<T>;
+    out.noCustomOwnershipTimes = this.noCustomOwnershipTimes;
+    out.maxSupplyPerId = this.maxSupplyPerId;
+    out.cosmosCoinBackedPath = this.cosmosCoinBackedPath
+      ? this.cosmosCoinBackedPath.constructor === CosmosCoinBackedPath
+        ? this.cosmosCoinBackedPath.clone()
+        : new CosmosCoinBackedPath(deepCopyPrimitives(this.cosmosCoinBackedPath))
+      : undefined;
+    out.noForcefulPostMintTransfers = this.noForcefulPostMintTransfers;
+    out.disablePoolCreation = this.disablePoolCreation;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((c) => (c?.constructor === EVMQueryChallenge ? c.clone() : new EVMQueryChallenge(deepCopyPrimitives(c))))
+      : undefined;
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CollectionInvariants<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionInvariants<U>;
+    if (this.constructor !== CollectionInvariants || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionInvariants<U>;
+    }
+    const out = Object.create(CollectionInvariants.prototype) as CollectionInvariants<U>;
+    out.noCustomOwnershipTimes = this.noCustomOwnershipTimes;
+    const ms = this.maxSupplyPerId;
+    const mst = typeof ms;
+    out.maxSupplyPerId = mst === 'bigint' || mst === 'number' || mst === 'string' ? convertFunction(ms) : (undefined as unknown as U);
+    out.cosmosCoinBackedPath = this.cosmosCoinBackedPath
+      ? (this.cosmosCoinBackedPath.constructor === CosmosCoinBackedPath
+          ? this.cosmosCoinBackedPath
+          : new CosmosCoinBackedPath(this.cosmosCoinBackedPath)
+        ).convert(convertFunction)
+      : undefined;
+    out.noForcefulPostMintTransfers = this.noForcefulPostMintTransfers;
+    out.disablePoolCreation = this.disablePoolCreation;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((c) => (c?.constructor === EVMQueryChallenge ? c : new EVMQueryChallenge(c)).convert(convertFunction))
+      : undefined;
+    return out;
   }
 
   toProto(): prototokenization.CollectionInvariants {
@@ -1982,8 +2430,49 @@ export class CollectionInvariantsWithDetails<T extends NumberType>
     );
   }
 
+  override clone(): CollectionInvariantsWithDetails<T> {
+    if (this.constructor !== CollectionInvariantsWithDetails) return super.clone() as CollectionInvariantsWithDetails<T>;
+    const out = Object.create(CollectionInvariantsWithDetails.prototype) as CollectionInvariantsWithDetails<T>;
+    out.noCustomOwnershipTimes = this.noCustomOwnershipTimes;
+    out.maxSupplyPerId = this.maxSupplyPerId;
+    out.cosmosCoinBackedPath = this.cosmosCoinBackedPath
+      ? this.cosmosCoinBackedPath.constructor === CosmosCoinBackedPath
+        ? this.cosmosCoinBackedPath.clone()
+        : new CosmosCoinBackedPath(deepCopyPrimitives(this.cosmosCoinBackedPath))
+      : undefined;
+    out.noForcefulPostMintTransfers = this.noForcefulPostMintTransfers;
+    out.disablePoolCreation = this.disablePoolCreation;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((c) =>
+          c?.constructor === EVMQueryChallengeWithDetails ? c.clone() : new EVMQueryChallengeWithDetails(deepCopyPrimitives(c))
+        )
+      : undefined;
+    return out;
+  }
+
   override convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CollectionInvariantsWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionInvariantsWithDetails<U>;
+    if (this.constructor !== CollectionInvariantsWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionInvariantsWithDetails<U>;
+    }
+    const out = Object.create(CollectionInvariantsWithDetails.prototype) as CollectionInvariantsWithDetails<U>;
+    out.noCustomOwnershipTimes = this.noCustomOwnershipTimes;
+    const ms = this.maxSupplyPerId;
+    const mst = typeof ms;
+    out.maxSupplyPerId = mst === 'bigint' || mst === 'number' || mst === 'string' ? convertFunction(ms) : (undefined as unknown as U);
+    out.cosmosCoinBackedPath = this.cosmosCoinBackedPath
+      ? (this.cosmosCoinBackedPath.constructor === CosmosCoinBackedPath
+          ? this.cosmosCoinBackedPath
+          : new CosmosCoinBackedPath(this.cosmosCoinBackedPath)
+        ).convert(convertFunction)
+      : undefined;
+    out.noForcefulPostMintTransfers = this.noForcefulPostMintTransfers;
+    out.disablePoolCreation = this.disablePoolCreation;
+    out.evmQueryChallenges = this.evmQueryChallenges
+      ? this.evmQueryChallenges.map((c) =>
+          (c?.constructor === EVMQueryChallengeWithDetails ? c : new EVMQueryChallengeWithDetails(c)).convert(convertFunction)
+        )
+      : undefined;
+    return out;
   }
 
   override toProto(): prototokenization.CollectionInvariants {

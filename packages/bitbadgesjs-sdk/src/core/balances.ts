@@ -55,7 +55,9 @@ function normalizeRanges2D<T extends NumberType>(ranges: iUintRange<T>[] | null 
   if (len === 1) {
     const r0 = ranges[0];
     if (r0 === null || r0 === undefined || typeof r0 !== 'object') return [];
-    return [{ start: BigInt(r0.start), end: BigInt(r0.end) }];
+    const s0 = typeof r0.start === 'bigint' ? (r0.start as unknown as bigint) : BigInt(r0.start);
+    const e0 = typeof r0.end === 'bigint' ? (r0.end as unknown as bigint) : BigInt(r0.end);
+    return [{ start: s0, end: e0 }];
   }
 
   const out: Array<{ start: bigint; end: bigint }> = [];
@@ -64,8 +66,8 @@ function normalizeRanges2D<T extends NumberType>(ranges: iUintRange<T>[] | null 
   for (let i = 0; i < len; i++) {
     const item = ranges[i];
     if (item === null || item === undefined || typeof item !== 'object') continue;
-    const s = BigInt(item.start);
-    const e = BigInt(item.end);
+    const s = typeof item.start === 'bigint' ? (item.start as unknown as bigint) : BigInt(item.start);
+    const e = typeof item.end === 'bigint' ? (item.end as unknown as bigint) : BigInt(item.end);
     if (out.length > 0 && s < prevStart) sorted = false;
     prevStart = s;
     out.push({ start: s, end: e });
@@ -91,16 +93,53 @@ function normalizeRanges2D<T extends NumberType>(ranges: iUintRange<T>[] | null 
   return out;
 }
 
-function rectToBalance<T extends NumberType>(rect: Rect2D, convert: (item: NumberType) => T): Balance<T> {
+function makeRangeFast<T extends NumberType>(start: T, end: T): UintRange<T> {
+  return new UintRange<T>({ start, end });
+}
+
+function makeSingleBalanceFast<T extends NumberType>(
+  amount: bigint,
+  tStart: bigint,
+  tEnd: bigint,
+  oStart: bigint,
+  oEnd: bigint,
+  convert: (item: NumberType) => T
+): Balance<T> {
   const bal = Object.create(Balance.prototype) as Balance<T>;
-  bal.amount = convert(rect.amount);
-  const tArr = new UintRangeArray<T>();
-  Array.prototype.push.call(tArr, new UintRange<T>({ start: convert(rect.tStart), end: convert(rect.tEnd) }));
-  const oArr = new UintRangeArray<T>();
-  Array.prototype.push.call(oArr, new UintRange<T>({ start: convert(rect.oStart), end: convert(rect.oEnd) }));
+  bal.amount = convert(amount);
+  const tArr = new UintRangeArray<T>(1);
+  tArr[0] = makeRangeFast<T>(convert(tStart), convert(tEnd));
+  const oArr = new UintRangeArray<T>(1);
+  oArr[0] = makeRangeFast<T>(convert(oStart), convert(oEnd));
   bal.tokenIds = tArr;
   bal.ownershipTimes = oArr;
   return bal;
+}
+
+function makeTwoTokenBalanceFast<T extends NumberType>(
+  amount: bigint,
+  t1Start: bigint,
+  t1End: bigint,
+  t2Start: bigint,
+  t2End: bigint,
+  oStart: bigint,
+  oEnd: bigint,
+  convert: (item: NumberType) => T
+): Balance<T> {
+  const bal = Object.create(Balance.prototype) as Balance<T>;
+  bal.amount = convert(amount);
+  const tArr = new UintRangeArray<T>(2);
+  tArr[0] = makeRangeFast<T>(convert(t1Start), convert(t1End));
+  tArr[1] = makeRangeFast<T>(convert(t2Start), convert(t2End));
+  const oArr = new UintRangeArray<T>(1);
+  oArr[0] = makeRangeFast<T>(convert(oStart), convert(oEnd));
+  bal.tokenIds = tArr;
+  bal.ownershipTimes = oArr;
+  return bal;
+}
+
+function rectToBalance<T extends NumberType>(rect: Rect2D, convert: (item: NumberType) => T): Balance<T> {
+  return makeSingleBalanceFast(rect.amount, rect.tStart, rect.tEnd, rect.oStart, rect.oEnd, convert);
 }
 
 interface RangeBigInt {
@@ -126,7 +165,16 @@ function encodeRangesBigIntKey(ranges: RangeBigInt[]): string {
 function encodeUintRangeArrKey<T extends NumberType>(ranges: UintRangeArray<T>): string {
   const len = ranges.length;
   if (len === 0) return '';
-  let out = `${BigInt(ranges[0].start)}-${BigInt(ranges[0].end)}`;
+  const r0 = ranges[0];
+  if (typeof r0.start === 'bigint' && typeof r0.end === 'bigint') {
+    let out = `${r0.start}-${r0.end}`;
+    for (let i = 1; i < len; i++) {
+      const r = ranges[i];
+      out += `,${r.start}-${r.end}`;
+    }
+    return out;
+  }
+  let out = `${BigInt(r0.start)}-${BigInt(r0.end)}`;
   for (let i = 1; i < len; i++) {
     out += `,${BigInt(ranges[i].start)}-${BigInt(ranges[i].end)}`;
   }
@@ -245,13 +293,15 @@ function rawEntryToBalance<T extends NumberType>(
 ): Balance<T> {
   const bal = Object.create(Balance.prototype) as Balance<T>;
   bal.amount = convert(amount);
-  const tArr = new UintRangeArray<T>();
-  for (let i = 0; i < tokenIds.length; i++) {
-    Array.prototype.push.call(tArr, new UintRange<T>({ start: convert(tokenIds[i].start), end: convert(tokenIds[i].end) }));
+  const tLen = tokenIds.length;
+  const tArr = new UintRangeArray<T>(tLen);
+  for (let i = 0; i < tLen; i++) {
+    tArr[i] = makeRangeFast<T>(convert(tokenIds[i].start), convert(tokenIds[i].end));
   }
-  const oArr = new UintRangeArray<T>();
-  for (let i = 0; i < ownershipTimes.length; i++) {
-    Array.prototype.push.call(oArr, new UintRange<T>({ start: convert(ownershipTimes[i].start), end: convert(ownershipTimes[i].end) }));
+  const oLen = ownershipTimes.length;
+  const oArr = new UintRangeArray<T>(oLen);
+  for (let i = 0; i < oLen; i++) {
+    oArr[i] = makeRangeFast<T>(convert(ownershipTimes[i].start), convert(ownershipTimes[i].end));
   }
   bal.tokenIds = tArr;
   bal.ownershipTimes = oArr;
@@ -801,6 +851,175 @@ function applyBalancesDelta2D<T extends NumberType>(
     return BalanceArray.From(existingBalances);
   }
 
+  // O(1) fast path for single-entry + single-entry with single tokenId range & identical single ownershipTime range
+  if (existingBalances.length === 1 && deltaBalances.length === 1) {
+    const b1 = existingBalances[0];
+    const b2 = deltaBalances[0];
+    if (
+      b1 &&
+      typeof b1 === 'object' &&
+      b2 &&
+      typeof b2 === 'object' &&
+      b1.tokenIds?.length === 1 &&
+      b1.ownershipTimes?.length === 1 &&
+      b2.tokenIds?.length === 1 &&
+      b2.ownershipTimes?.length === 1 &&
+      typeof b1.amount === typeof b2.amount
+    ) {
+      const amt1 = typeof b1.amount === 'bigint' ? (b1.amount as unknown as bigint) : BigInt(b1.amount);
+      const amt2 = typeof b2.amount === 'bigint' ? (b2.amount as unknown as bigint) : BigInt(b2.amount);
+      if (amt1 > 0n && amt2 > 0n) {
+        const t1 = b1.tokenIds[0];
+        const o1 = b1.ownershipTimes[0];
+        const t2 = b2.tokenIds[0];
+        const o2 = b2.ownershipTimes[0];
+        if (t1 && o1 && t2 && o2) {
+          const t1s = typeof t1.start === 'bigint' ? (t1.start as unknown as bigint) : BigInt(t1.start);
+          const t1e = typeof t1.end === 'bigint' ? (t1.end as unknown as bigint) : BigInt(t1.end);
+          const o1s = typeof o1.start === 'bigint' ? (o1.start as unknown as bigint) : BigInt(o1.start);
+          const o1e = typeof o1.end === 'bigint' ? (o1.end as unknown as bigint) : BigInt(o1.end);
+          const t2s = typeof t2.start === 'bigint' ? (t2.start as unknown as bigint) : BigInt(t2.start);
+          const t2e = typeof t2.end === 'bigint' ? (t2.end as unknown as bigint) : BigInt(t2.end);
+          const o2s = typeof o2.start === 'bigint' ? (o2.start as unknown as bigint) : BigInt(o2.start);
+          const o2e = typeof o2.end === 'bigint' ? (o2.end as unknown as bigint) : BigInt(o2.end);
+
+          if (t1s <= t1e && t2s <= t2e && o1s <= o1e && o1s === o2s && o1e === o2e) {
+            const convert = getConverterFunction(b1.amount);
+            if (mode === 'add') {
+              // Exact same token range
+              if (t1s === t2s && t1e === t2e) {
+                const out = new BalanceArray<T>(1);
+                out[0] = makeSingleBalanceFast(amt1 + amt2, t1s, t1e, o1s, o1e, convert);
+                return out;
+              }
+              // Disjoint (including adjacent)
+              if (t1e < t2s || t2e < t1s) {
+                if (amt1 === amt2) {
+                  const out = new BalanceArray<T>(1);
+                  if (t1e + 1n === t2s) {
+                    out[0] = makeSingleBalanceFast(amt1, t1s, t2e, o1s, o1e, convert);
+                  } else if (t2e + 1n === t1s) {
+                    out[0] = makeSingleBalanceFast(amt1, t2s, t1e, o1s, o1e, convert);
+                  } else if (t1s < t2s) {
+                    out[0] = makeTwoTokenBalanceFast(amt1, t1s, t1e, t2s, t2e, o1s, o1e, convert);
+                  } else {
+                    out[0] = makeTwoTokenBalanceFast(amt1, t2s, t2e, t1s, t1e, o1s, o1e, convert);
+                  }
+                  return out;
+                }
+                const out = new BalanceArray<T>(2);
+                const balA = makeSingleBalanceFast(amt1, t1s, t1e, o1s, o1e, convert);
+                const balB = makeSingleBalanceFast(amt2, t2s, t2e, o1s, o1e, convert);
+                if (amt1 < amt2) {
+                  out[0] = balA;
+                  out[1] = balB;
+                } else {
+                  out[0] = balB;
+                  out[1] = balA;
+                }
+                return out;
+              }
+              // Overlapping: [ovS, ovE] has amt1 + amt2; up to 2 overhangs
+              const ovS = t1s > t2s ? t1s : t2s;
+              const ovE = t1e < t2e ? t1e : t2e;
+              const hasLeft1 = t1s < ovS;
+              const hasLeft2 = t2s < ovS;
+              const hasRight1 = ovE < t1e;
+              const hasRight2 = ovE < t2e;
+              const ovBal = makeSingleBalanceFast(amt1 + amt2, ovS, ovE, o1s, o1e, convert);
+
+              if (hasLeft1 && hasRight1) {
+                const out = new BalanceArray<T>(2);
+                out[0] = makeTwoTokenBalanceFast(amt1, t1s, ovS - 1n, ovE + 1n, t1e, o1s, o1e, convert);
+                out[1] = ovBal;
+                return out;
+              }
+              if (hasLeft2 && hasRight2) {
+                const out = new BalanceArray<T>(2);
+                out[0] = makeTwoTokenBalanceFast(amt2, t2s, ovS - 1n, ovE + 1n, t2e, o1s, o1e, convert);
+                out[1] = ovBal;
+                return out;
+              }
+              if ((hasLeft1 || hasRight1) && (hasLeft2 || hasRight2)) {
+                const r1s = hasLeft1 ? t1s : ovE + 1n;
+                const r1e = hasLeft1 ? ovS - 1n : t1e;
+                const r2s = hasLeft2 ? t2s : ovE + 1n;
+                const r2e = hasLeft2 ? ovS - 1n : t2e;
+                if (amt1 === amt2) {
+                  const out = new BalanceArray<T>(2);
+                  out[0] =
+                    r1s < r2s
+                      ? makeTwoTokenBalanceFast(amt1, r1s, r1e, r2s, r2e, o1s, o1e, convert)
+                      : makeTwoTokenBalanceFast(amt1, r2s, r2e, r1s, r1e, o1s, o1e, convert);
+                  out[1] = ovBal;
+                  return out;
+                }
+                const out = new BalanceArray<T>(3);
+                const rem1 = makeSingleBalanceFast(amt1, r1s, r1e, o1s, o1e, convert);
+                const rem2 = makeSingleBalanceFast(amt2, r2s, r2e, o1s, o1e, convert);
+                if (amt1 < amt2) {
+                  out[0] = rem1;
+                  out[1] = rem2;
+                } else {
+                  out[0] = rem2;
+                  out[1] = rem1;
+                }
+                out[2] = ovBal;
+                return out;
+              }
+              // Exactly one overhang
+              const out = new BalanceArray<T>(2);
+              if (hasLeft1) out[0] = makeSingleBalanceFast(amt1, t1s, ovS - 1n, o1s, o1e, convert);
+              else if (hasRight1) out[0] = makeSingleBalanceFast(amt1, ovE + 1n, t1e, o1s, o1e, convert);
+              else if (hasLeft2) out[0] = makeSingleBalanceFast(amt2, t2s, ovS - 1n, o1s, o1e, convert);
+              else out[0] = makeSingleBalanceFast(amt2, ovE + 1n, t2e, o1s, o1e, convert);
+              out[1] = ovBal;
+              return out;
+            } else if (t1s <= t2s && t2e <= t1e) {
+              // Subtract where delta is completely inside existing
+              if (amt1 < amt2) {
+                if (!allowUnderflow) throw new Error('Underflow when subtracting uint64s');
+              } else {
+                const remAmt = amt1 - amt2;
+                const hasLeft = t1s < t2s;
+                const hasRight = t2e < t1e;
+                if (remAmt === 0n) {
+                  if (!hasLeft && !hasRight) return new BalanceArray<T>();
+                  const out = new BalanceArray<T>(1);
+                  if (hasLeft && hasRight) {
+                    out[0] = makeTwoTokenBalanceFast(amt1, t1s, t2s - 1n, t2e + 1n, t1e, o1s, o1e, convert);
+                  } else if (hasLeft) {
+                    out[0] = makeSingleBalanceFast(amt1, t1s, t2s - 1n, o1s, o1e, convert);
+                  } else {
+                    out[0] = makeSingleBalanceFast(amt1, t2e + 1n, t1e, o1s, o1e, convert);
+                  }
+                  return out;
+                }
+                if (!hasLeft && !hasRight) {
+                  const out = new BalanceArray<T>(1);
+                  out[0] = makeSingleBalanceFast(remAmt, t2s, t2e, o1s, o1e, convert);
+                  return out;
+                }
+                const out = new BalanceArray<T>(2);
+                out[0] = makeSingleBalanceFast(remAmt, t2s, t2e, o1s, o1e, convert);
+                if (hasLeft && hasRight) {
+                  out[1] = makeTwoTokenBalanceFast(amt1, t1s, t2s - 1n, t2e + 1n, t1e, o1s, o1e, convert);
+                } else if (hasLeft) {
+                  out[1] = makeSingleBalanceFast(amt1, t1s, t2s - 1n, o1s, o1e, convert);
+                } else {
+                  out[1] = makeSingleBalanceFast(amt1, t2e + 1n, t1e, o1s, o1e, convert);
+                }
+                return out;
+              }
+            } else if (!allowUnderflow) {
+              throw new Error('Underflow when subtracting uint64s');
+            }
+          }
+        }
+      }
+    }
+  }
+
   let sampleType: string | undefined = existingBalances.length > 0 ? typeof existingBalances[0].amount : undefined;
   const convert = getConverterFunction(existingBalances.length > 0 ? existingBalances[0].amount : deltaBalances[0].amount);
 
@@ -1024,7 +1243,19 @@ export const applyIncrementsToBalances = <T extends NumberType>(
 
 function rangesContainBigInt<T extends NumberType>(ranges: iUintRange<T>[] | null | undefined, target: bigint): boolean {
   if (!ranges) return false;
-  for (let i = 0; i < ranges.length; i++) {
+  const len = ranges.length;
+  if (len === 0) return false;
+  const r0 = ranges[0];
+  if (r0 && typeof r0 === 'object' && typeof r0.start === 'bigint' && typeof r0.end === 'bigint') {
+    for (let i = 0; i < len; i++) {
+      const r = ranges[i];
+      if (r && typeof r === 'object' && (r.start as unknown as bigint) <= target && target <= (r.end as unknown as bigint)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  for (let i = 0; i < len; i++) {
     const r = ranges[i];
     if (r && typeof r === 'object' && BigInt(r.start) <= target && target <= BigInt(r.end)) {
       return true;
@@ -1478,68 +1709,108 @@ export function getBalancesForIds<T extends NumberType>(idRanges: iUintRange<T>[
     return fetched;
   }
 
-  // Bounded small-input fast path avoids treap setup overhead for tiny queries/balances
-  if (initialCount <= 16 && balances.length <= 16) {
+  // Adaptive flat-array fast path for small initial queries (<= 16 rects): avoids randomized treap
+  // allocation/traversal overhead while the active remaining set stays <= 32, and upgrades seamlessly
+  // to OrderedIntervalList if fragmentation exceeds 32 rects so worst-case complexity stays O((Q+B+K) log(Q+B)).
+  if (initialCount <= 16) {
     let remainingToFetch: Rect2D[] = [];
+    let minQT = typeof idRanges[0].start === 'bigint' ? (idRanges[0].start as unknown as bigint) : BigInt(idRanges[0].start);
+    let maxQT = typeof idRanges[0].end === 'bigint' ? (idRanges[0].end as unknown as bigint) : BigInt(idRanges[0].end);
+    let minQO = typeof times[0].start === 'bigint' ? (times[0].start as unknown as bigint) : BigInt(times[0].start);
+    let maxQO = typeof times[0].end === 'bigint' ? (times[0].end as unknown as bigint) : BigInt(times[0].end);
+
     for (let i = 0; i < idRanges.length; i++) {
       const tr = idRanges[i];
-      const tStart = BigInt(tr.start);
-      const tEnd = BigInt(tr.end);
+      const tStart = typeof tr.start === 'bigint' ? (tr.start as unknown as bigint) : BigInt(tr.start);
+      const tEnd = typeof tr.end === 'bigint' ? (tr.end as unknown as bigint) : BigInt(tr.end);
+      if (tStart < minQT) minQT = tStart;
+      if (tEnd > maxQT) maxQT = tEnd;
       // complexity-ok: bounded small-input fast path (idRanges.length * times.length <= 16)
       for (let j = 0; j < times.length; j++) {
         const or = times[j];
-        remainingToFetch.push({
-          tStart,
-          tEnd,
-          oStart: BigInt(or.start),
-          oEnd: BigInt(or.end),
-          amount: 0n
-        });
+        const oStart = typeof or.start === 'bigint' ? (or.start as unknown as bigint) : BigInt(or.start);
+        const oEnd = typeof or.end === 'bigint' ? (or.end as unknown as bigint) : BigInt(or.end);
+        if (oStart < minQO) minQO = oStart;
+        if (oEnd > maxQO) maxQO = oEnd;
+        remainingToFetch.push({ tStart, tEnd, oStart, oEnd, amount: 0n });
       }
     }
 
     const overlaps: Rect2D[] = [];
+    let remainingList: OrderedIntervalList<Rect2D> | null = null;
+
     for (let bIdx = 0; bIdx < balances.length; bIdx++) {
       const balanceObj = balances[bIdx];
-      const amt = BigInt(balanceObj.amount);
+      const amt = typeof balanceObj.amount === 'bigint' ? (balanceObj.amount as unknown as bigint) : BigInt(balanceObj.amount);
       const bTokenIds = balanceObj.tokenIds;
       const bTimes = balanceObj.ownershipTimes;
       for (let i = 0; i < bTokenIds.length; i++) {
         const tr = bTokenIds[i];
-        const tStart = BigInt(tr.start);
-        const tEnd = BigInt(tr.end);
-        // complexity-ok: bounded small-input fast path (balances.length <= 16, initialCount <= 16)
+        const tStart = typeof tr.start === 'bigint' ? (tr.start as unknown as bigint) : BigInt(tr.start);
+        const tEnd = typeof tr.end === 'bigint' ? (tr.end as unknown as bigint) : BigInt(tr.end);
+        if (tEnd < minQT || tStart > maxQT) continue;
+        // complexity-ok: bounded <= 32 flat array or dynamically upgraded to OrderedIntervalList
         for (let j = 0; j < bTimes.length; j++) {
           const or = bTimes[j];
-          const currRect: Rect2D = {
-            tStart,
-            tEnd,
-            oStart: BigInt(or.start),
-            oEnd: BigInt(or.end),
-            amount: amt
-          };
-          const nextRemaining: Rect2D[] = [];
-          // complexity-ok: bounded small-input fast path (balances.length <= 16, initialCount <= 16)
-          for (let k = 0; k < remainingToFetch.length; k++) {
-            const ov = subtractRect2D(remainingToFetch[k], currRect, nextRemaining);
-            if (ov !== null) {
-              ov.amount = amt;
-              overlaps.push(ov);
+          const oStart = typeof or.start === 'bigint' ? (or.start as unknown as bigint) : BigInt(or.start);
+          const oEnd = typeof or.end === 'bigint' ? (or.end as unknown as bigint) : BigInt(or.end);
+          if (oEnd < minQO || oStart > maxQO) continue;
+
+          if (remainingList === null) {
+            const currRect: Rect2D = { tStart, tEnd, oStart, oEnd, amount: amt };
+            const nextRemaining: Rect2D[] = [];
+            // complexity-ok: bounded flat array (remainingToFetch.length <= 32)
+            for (let k = 0; k < remainingToFetch.length; k++) {
+              const ov = subtractRect2D(remainingToFetch[k], currRect, nextRemaining);
+              if (ov !== null) {
+                ov.amount = amt;
+                overlaps.push(ov);
+              }
             }
+            remainingToFetch = nextRemaining;
+            if (remainingToFetch.length === 0) break;
+            if (remainingToFetch.length > 32) {
+              remainingList = new OrderedIntervalList<Rect2D>();
+              for (let k = 0; k < remainingToFetch.length; k++) {
+                const rr = remainingToFetch[k];
+                remainingList.append(rr.tStart, rr.tEnd, rr);
+              }
+              remainingToFetch = [];
+            }
+          } else {
+            const matches = remainingList.queryOverlapsInOrder(tStart, tEnd);
+            if (matches.length === 0) continue;
+            const currRect: Rect2D = { tStart, tEnd, oStart, oEnd, amount: amt };
+            // complexity-ok: visits only overlapping remaining rects returned by interval tree
+            for (let k = 0; k < matches.length; k++) {
+              const node = matches[k];
+              const r = node.item;
+              if (r.oEnd < oStart || oEnd < r.oStart) continue;
+              const splitRemaining: Rect2D[] = [];
+              const ov = subtractRect2D(r, currRect, splitRemaining);
+              if (ov !== null) {
+                ov.amount = amt;
+                overlaps.push(ov);
+                remainingList.replaceNode(node, splitRemaining, getRectTStart, getRectTEnd);
+              }
+            }
+            if (remainingList.size === 0) break;
           }
-          remainingToFetch = nextRemaining;
-          if (remainingToFetch.length === 0) break;
         }
-        if (remainingToFetch.length === 0) break;
+        if (remainingList === null ? remainingToFetch.length === 0 : remainingList.size === 0) break;
       }
-      if (remainingToFetch.length === 0) break;
+      if (remainingList === null ? remainingToFetch.length === 0 : remainingList.size === 0) break;
     }
 
-    for (let i = 0; i < overlaps.length; i++) {
-      Array.prototype.push.call(fetched, rectToBalance(overlaps[i], convertFunction));
+    const leftover = remainingList === null ? remainingToFetch : remainingList.toArray();
+    const ovLen = overlaps.length;
+    const totalLen = ovLen + leftover.length;
+    fetched.length = totalLen;
+    for (let i = 0; i < ovLen; i++) {
+      fetched[i] = rectToBalance(overlaps[i], convertFunction);
     }
-    for (let i = 0; i < remainingToFetch.length; i++) {
-      Array.prototype.push.call(fetched, rectToBalance(remainingToFetch[i], convertFunction));
+    for (let i = 0; i < leftover.length; i++) {
+      fetched[ovLen + i] = rectToBalance(leftover[i], convertFunction);
     }
 
     return fetched;
@@ -1872,15 +2143,21 @@ export function cleanBalances<T extends NumberType>(balancesArr: iBalance<T>[]) 
   const balances = BalanceArray.From(balancesArr);
   const len = balances.length;
   if (len === 0) return balances;
+  if (len === 1) {
+    const b = balances[0];
+    if (b.tokenIds.length > 1) b.tokenIds.sortAndMerge();
+    if (b.ownershipTimes.length > 1) b.ownershipTimes.sortAndMerge();
+    return balances;
+  }
 
   const byAmount = new Map<bigint, Balance<T>[]>();
   for (let i = 0; i < len; i++) {
     const b = balances[i];
     // complexity-ok: normalizes each balance's disjoint range arrays once before Map-bucketed grouping
-    b.tokenIds.sortAndMerge();
+    if (b.tokenIds.length > 1) b.tokenIds.sortAndMerge();
     // complexity-ok: normalizes each balance's disjoint range arrays once before Map-bucketed grouping
-    b.ownershipTimes.sortAndMerge();
-    const amt = BigInt(b.amount);
+    if (b.ownershipTimes.length > 1) b.ownershipTimes.sortAndMerge();
+    const amt = typeof b.amount === 'bigint' ? (b.amount as unknown as bigint) : BigInt(b.amount);
     const group = byAmount.get(amt);
     if (group) group.push(b);
     else byAmount.set(amt, [b]);
@@ -1888,9 +2165,22 @@ export function cleanBalances<T extends NumberType>(balancesArr: iBalance<T>[]) 
 
   const sortedAmounts = Array.from(byAmount.keys()).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const newBalances = new BalanceArray<T>();
+  let outIdx = 0;
+
+  if (byAmount.size === len) {
+    newBalances.length = len;
+    for (let ai = 0; ai < sortedAmounts.length; ai++) {
+      newBalances[ai] = byAmount.get(sortedAmounts[ai])![0];
+    }
+    return newBalances;
+  }
 
   for (let ai = 0; ai < sortedAmounts.length; ai++) {
     let group = byAmount.get(sortedAmounts[ai])!;
+    if (group.length === 1) {
+      newBalances[outIdx++] = group[0];
+      continue;
+    }
     let mergedAny = true;
 
     while (mergedAny && group.length > 1) {
@@ -1911,10 +2201,11 @@ export function cleanBalances<T extends NumberType>(balancesArr: iBalance<T>[]) 
         for (const bucket of byToken.values()) {
           const base = bucket[0];
           if (bucket.length > 1) {
+            let baseLen = base.ownershipTimes.length;
             for (let k = 1; k < bucket.length; k++) {
               const ot = bucket[k].ownershipTimes;
               for (let r = 0; r < ot.length; r++) {
-                Array.prototype.push.call(base.ownershipTimes, ot[r]);
+                base.ownershipTimes[baseLen++] = ot[r];
               }
             }
             // complexity-ok: single sortAndMerge per merged Map bucket after collecting all bucket ranges
@@ -1942,10 +2233,11 @@ export function cleanBalances<T extends NumberType>(balancesArr: iBalance<T>[]) 
         for (const bucket of byTime.values()) {
           const base = bucket[0];
           if (bucket.length > 1) {
+            let baseLen = base.tokenIds.length;
             for (let k = 1; k < bucket.length; k++) {
               const ti = bucket[k].tokenIds;
               for (let r = 0; r < ti.length; r++) {
-                Array.prototype.push.call(base.tokenIds, ti[r]);
+                base.tokenIds[baseLen++] = ti[r];
               }
             }
             // complexity-ok: single sortAndMerge per merged Map bucket after collecting all bucket ranges
@@ -1958,7 +2250,7 @@ export function cleanBalances<T extends NumberType>(balancesArr: iBalance<T>[]) 
     }
 
     for (let i = 0; i < group.length; i++) {
-      Array.prototype.push.call(newBalances, group[i]);
+      newBalances[outIdx++] = group[i];
     }
   }
 
@@ -2150,14 +2442,16 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
     if (arr === null || arr === undefined) return out;
     if (!Array.isArray(arr)) {
       if (typeof arr === 'object') {
-        Array.prototype.push.call(out, arr instanceof Balance ? arr.clone() : new Balance(arr));
+        out[0] = arr instanceof Balance ? arr.clone() : new Balance(arr);
       }
       return out;
     }
-    for (let i = 0; i < arr.length; i++) {
+    const len = arr.length;
+    let writeIdx = 0;
+    for (let i = 0; i < len; i++) {
       const item = arr[i];
       if (item !== null && item !== undefined && typeof item === 'object') {
-        Array.prototype.push.call(out, item instanceof Balance ? item.clone() : new Balance(item));
+        out[writeIdx++] = item instanceof Balance ? item.clone() : new Balance(item);
       }
     }
     return out;
@@ -2269,9 +2563,10 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
    */
   updateBalances(newBalance: iBalance<T>): this {
     const newBalances = updateBalances(newBalance, this);
-    this.length = 0;
-    for (let i = 0; i < newBalances.length; i++) {
-      Array.prototype.push.call(this, newBalances[i]);
+    const len = newBalances.length;
+    this.length = len;
+    for (let i = 0; i < len; i++) {
+      this[i] = newBalances[i];
     }
     return this;
   }
@@ -2281,9 +2576,10 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
    */
   addBalances(balancesToAdd: iBalance<T>[] | BalanceArray<T>): this {
     const newBalances = addBalances(balancesToAdd, this);
-    this.length = 0;
-    for (let i = 0; i < newBalances.length; i++) {
-      Array.prototype.push.call(this, newBalances[i]);
+    const len = newBalances.length;
+    this.length = len;
+    for (let i = 0; i < len; i++) {
+      this[i] = newBalances[i];
     }
     return this;
   }
@@ -2293,9 +2589,10 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
    */
   addBalance(balanceToAdd: iBalance<T>): this {
     const newBalances = addBalance(this, balanceToAdd);
-    this.length = 0;
-    for (let i = 0; i < newBalances.length; i++) {
-      Array.prototype.push.call(this, newBalances[i]);
+    const len = newBalances.length;
+    this.length = len;
+    for (let i = 0; i < len; i++) {
+      this[i] = newBalances[i];
     }
     return this;
   }
@@ -2305,9 +2602,10 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
    */
   subtractBalances(balancesToSubtract: iBalance<T>[] | BalanceArray<T>, allowNegatives = false) {
     const newBalances = subtractBalances(balancesToSubtract, this, allowNegatives);
-    this.length = 0;
-    for (let i = 0; i < newBalances.length; i++) {
-      Array.prototype.push.call(this, newBalances[i]);
+    const len = newBalances.length;
+    this.length = len;
+    for (let i = 0; i < len; i++) {
+      this[i] = newBalances[i];
     }
     return this;
   }

@@ -729,13 +729,12 @@ function verifyCommonMintRules(value: any): StandardViolation[] {
       (Array.isArray(manual) && manual.length > 0);
     if (pb?.orderCalculationMethod && usesPredetermined) {
       const ocm = pb.orderCalculationMethod;
-      const trueCount = [
-        ocm.useOverallNumTransfers,
-        ocm.usePerToAddressNumTransfers,
-        ocm.usePerFromAddressNumTransfers,
-        ocm.usePerInitiatedByAddressNumTransfers,
-        ocm.useMerkleChallengeLeafIndex
-      ].filter((v) => v === true || v === 'true').length;
+      let trueCount = 0;
+      if (ocm.useOverallNumTransfers === true || ocm.useOverallNumTransfers === 'true') trueCount++;
+      if (ocm.usePerToAddressNumTransfers === true || ocm.usePerToAddressNumTransfers === 'true') trueCount++;
+      if (ocm.usePerFromAddressNumTransfers === true || ocm.usePerFromAddressNumTransfers === 'true') trueCount++;
+      if (ocm.usePerInitiatedByAddressNumTransfers === true || ocm.usePerInitiatedByAddressNumTransfers === 'true') trueCount++;
+      if (ocm.useMerkleChallengeLeafIndex === true || ocm.useMerkleChallengeLeafIndex === 'true') trueCount++;
 
       if (trueCount === 0) {
         violations.push({
@@ -1419,19 +1418,14 @@ const STANDARD_ALIASES: Record<string, string> = {
 function verifyApprovalMetadata(value: any): StandardViolation[] {
   const violations: StandardViolation[] = [];
   const approvals = getApprovals(value);
+  if (approvals.length === 0) return violations;
+  const collUri = value.collectionMetadata?.uri || '';
+  const usesPlaceholders = collUri.startsWith('ipfs://METADATA_');
+  if (!usesPlaceholders) return violations;
 
   for (const a of approvals) {
     const id = a.approvalId || 'unnamed';
-    // Approvals should have a URI set (placeholder or real) so they display properly in the frontend
-    if (!a.uri && a.uri !== '') {
-      // Missing entirely — not a blocker but note it
-    }
-    // More importantly: if collectionMetadata has placeholder URIs set, approvals should too
-    // The frontend renders approval cards and needs metadata for each
-    // Check: if the collection uses placeholder metadata pattern, approvals should match
-    const collUri = value.collectionMetadata?.uri || '';
-    const usesPlaceholders = collUri.startsWith('ipfs://METADATA_');
-    if (usesPlaceholders && (!a.uri || a.uri === '') && !hasInlineCustomData(a)) {
+    if ((!a.uri || a.uri === '') && !hasInlineCustomData(a)) {
       violations.push({
         standard: 'Common',
         field: `collectionApprovals[${id}].uri`,
@@ -1515,9 +1509,6 @@ function verifyReservedSymbols(value: any): StandardViolation[] {
   const aliasPaths = value.aliasPathsToAdd || [];
   for (let i = 0; i < aliasPaths.length; i++) {
     const ap = aliasPaths[i];
-    // Check for invalid characters in denom/symbol (only a-zA-Z, _, {, }, - allowed)
-    const VALID_DENOM_RE = /^[a-zA-Z_{}/-]+$/; // Note: / is invalid but IBC denoms have it
-    const INVALID_DENOM_RE = /[^a-zA-Z0-9_{}/-]/; // any truly invalid chars
     if (ap.denom && ap.denom.includes('/')) {
       violations.push({
         standard: std,
@@ -1818,20 +1809,31 @@ const TRACKING_REQUIRED_FIELDS: Record<string, string[]> = {
   ]
 };
 
+const TRACKING_REQUIRED_ENTRIES: ReadonlyArray<readonly [string, readonly string[]]> = Object.entries(TRACKING_REQUIRED_FIELDS);
+
 function verifyApprovalTrackingFields(value: any): StandardViolation[] {
   const violations: StandardViolation[] = [];
   const approvals = value.collectionApprovals || [];
 
-  for (const approval of approvals) {
+  for (let aIdx = 0; aIdx < approvals.length; aIdx++) {
+    const approval = approvals[aIdx];
     const criteria = approval.approvalCriteria;
     if (!criteria) continue;
 
-    for (const [field, requiredKeys] of Object.entries(TRACKING_REQUIRED_FIELDS)) {
+    for (let eIdx = 0; eIdx < TRACKING_REQUIRED_ENTRIES.length; eIdx++) {
+      const [field, requiredKeys] = TRACKING_REQUIRED_ENTRIES[eIdx];
       const obj = criteria[field];
       if (!obj || typeof obj !== 'object') continue;
 
-      const missing = requiredKeys.filter((k) => !(k in obj));
-      if (missing.length > 0) {
+      let missing: string[] | null = null;
+      for (let kIdx = 0; kIdx < requiredKeys.length; kIdx++) {
+        const k = requiredKeys[kIdx];
+        if (!(k in obj)) {
+          if (missing === null) missing = [k];
+          else missing.push(k);
+        }
+      }
+      if (missing !== null) {
         violations.push({
           standard: 'Common',
           field: `collectionApprovals[${approval.approvalId}].approvalCriteria.${field}`,
@@ -1886,6 +1888,18 @@ export function verifyStandardsCompliance(
   // input (reviewCollection pipeline) or raw input (direct callers like
   // the builders test suite).
   const normalized = normalizeForReview(transaction);
+  return verifyStandardsComplianceNormalized(normalized, onChainCollection);
+}
+
+/**
+ * Internal fast path for callers (such as `reviewCollection`) that have already
+ * normalized the input via `normalizeForReview`.
+ * @internal
+ */
+export function verifyStandardsComplianceNormalized(
+  normalized: any,
+  onChainCollection?: any
+): VerificationResult {
   let value: any = normalized && typeof normalized === 'object' ? normalized : null;
   if (!value) {
     return {
