@@ -356,7 +356,9 @@ const createTransactionPayloadFromTxContext = (
         fee: { amount: txContext.fee.amount, denom: txContext.fee.denom, gas: toUint64(txContext.fee.gas, 'fee.gas') },
         memo: txContext.memo,
         sequence: txContext.sender.sequence,
-        accountNumber: txContext.sender.accountNumber
+        accountNumber: txContext.sender.accountNumber,
+        protocolVersion: protocolCompat?.protocolVersion,
+        protocolCompatMode: protocolCompat?.protocolCompatMode
       });
     } catch (err) {
       // Surface in dev — silent failure here would leak into hard-to-debug

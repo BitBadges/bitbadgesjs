@@ -108,6 +108,7 @@ import {
   MsgExitSwapExternAmountOutResponse
 } from '@/proto/gamm/v1beta1/tx_pb.js';
 import { MsgCreateBalancerPool, MsgCreateBalancerPoolResponse } from '@/proto/gamm/poolmodels/balancer/tx_pb.js';
+import { registerProtoAnyResolver } from '@/core/protocolVersion.js';
 
 export const ProtoTypeRegistry: ReturnType<typeof createRegistry> = createRegistry(
   MsgSendWithAliasRouting,
@@ -222,6 +223,28 @@ export const ProtoTypeRegistry: ReturnType<typeof createRegistry> = createRegist
   ThresholdDecisionPolicy,
   PercentageDecisionPolicy
 );
+
+// Register ProtoTypeRegistry as the default google.protobuf.Any unpacker/packer
+// for protocol compatibility checks (dependency-inverted to prevent circular deps).
+registerProtoAnyResolver({
+  unpack(typeUrl: string, value: Uint8Array) {
+    const slashIdx = typeUrl.lastIndexOf('/');
+    const typeName = slashIdx >= 0 ? typeUrl.slice(slashIdx + 1) : typeUrl;
+    const msgType = ProtoTypeRegistry.findMessage(typeName);
+    if (!msgType) return undefined;
+    try {
+      return msgType.fromBinary(value);
+    } catch {
+      return undefined;
+    }
+  },
+  pack(message: unknown) {
+    if (message && typeof (message as { toBinary?: () => Uint8Array }).toBinary === 'function') {
+      return (message as { toBinary: () => Uint8Array }).toBinary();
+    }
+    return undefined;
+  }
+});
 
 /**
  * Set of utilities to convert between wrapped Protobuf Messages, Protobuf-

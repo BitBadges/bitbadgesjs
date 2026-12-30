@@ -10,13 +10,16 @@ import {
   assertProtocolCompatible,
   findUnsupportedProtocolFields,
   getDefaultChainProtocolVersion,
+  getProtoAnyResolver,
   getProtocolFeaturesForVersion,
   parseChainUpgradeVersion,
+  registerProtoAnyResolver,
   resetDefaultChainProtocolVersion,
   sanitizeForProtocolVersion,
   setDefaultChainProtocolVersion,
   supportsProtocolFeature
 } from '../protocolVersion.js';
+import { Any } from '@bufbuild/protobuf';
 import { SignatureAlgorithm } from '../../common/types.js';
 import { CollectionApproval } from '../approvals.js';
 import { ETHSignatureChallenge, MerkleChallenge, VoteProof, VotingChallenge } from '../misc.js';
@@ -27,6 +30,9 @@ import { createTransaction } from '../../transactions/messages/transaction.js';
 import { createProtoMsg } from '../../transactions/messages/utils.js';
 import { buildEIP712TypedData } from '../../eip712/build.js';
 import { wrapTxToTypedData } from '../../eip712/wrap.js';
+import { BitBadgesSigningClient } from '../../signing/BitBadgesSigningClient.js';
+import { MsgExec } from '../../proto/cosmos/authz/v1beta1/tx_pb.js';
+import { TxBody } from '../../proto/cosmos/tx/v1beta1/tx_pb.js';
 import * as protoChallenges from '../../proto/tokenization/challenges_pb.js';
 import * as protoCollections from '../../proto/tokenization/collections_pb.js';
 import * as protoQuery from '../../proto/tokenization/query_pb.js';
@@ -320,8 +326,15 @@ describe('protocol compatibility guard and sanitizer', () => {
       'ethSignatureChallenges[0].algorithm'
     ],
     [
-      'ETHSignatureChallenge.algorithm (standalone numeric 2)',
-      { algorithm: 2 },
+      'ETHSignatureChallenge.algorithm (signer heuristic numeric 2)',
+      { signer: SAMPLE_ETH_SIGNER, algorithm: 2 },
+      'ETHSignatureChallenge.algorithm',
+      'postQuantumChallengeSigs',
+      'algorithm'
+    ],
+    [
+      'ETHSignatureChallenge.algorithm (standalone unambiguous enum name)',
+      { algorithm: 'SIGNATURE_ALGORITHM_ML_DSA_65' },
       'ETHSignatureChallenge.algorithm',
       'postQuantumChallengeSigs',
       'algorithm'
@@ -675,5 +688,368 @@ describe('end-to-end transaction and EIP-712 creation in v36 and v37 modes', () 
     );
     expect(txStripped.signDirect.signBytes).toBe(txPureV36.signDirect.signBytes);
     expect(txStripped.legacyAmino.signBytes).toBe(txPureV36.legacyAmino.signBytes);
+  });
+});
+
+describe('protocolVersion hardening & regression coverage', () => {
+  it('unpacks and re-serializes google.protobuf.Any inside MsgExec & TxBody and enforces EIP-712 defense-in-depth', () => {
+    const v37Vote = makeCastVoteMsg(SAMPLE_DIGEST).toProto();
+    const v36Vote = makeCastVoteMsg().toProto();
+
+    const v37Exec = new MsgExec({
+      grantee: SAMPLE_ADDRESS,
+      msgs: [Any.pack(v37Vote)]
+    });
+    const v36Exec = new MsgExec({
+      grantee: SAMPLE_ADDRESS,
+      msgs: [Any.pack(v36Vote)]
+    });
+
+    // Detects transferDigest inside MsgExec.msgs[0] (google.protobuf.Any)
+    const execViolations = findUnsupportedProtocolFields(v37Exec, CHAIN_PROTOCOL_V36);
+    expect(execViolations).toHaveLength(1);
+    expect(execViolations[0]).toMatchObject({
+      protoField: 'MsgCastVote.transferDigest',
+      featureId: 'payloadBoundChallenges',
+      fieldPath: 'msgs[0].value.transferDigest',
+      targetVersion: 36,
+      requiredVersion: 37
+    });
+
+    // Detects inside TxBody.messages[0] (google.protobuf.Any)
+    const txBody = new TxBody({ messages: [Any.pack(v37Vote)] });
+    expect(findUnsupportedProtocolFields(txBody, CHAIN_PROTOCOL_V36)).toHaveLength(1);
+
+    // Sanitize re-serializes the packed Any without mutating the original MsgExec
+    const sanitizedExec = sanitizeForProtocolVersion(v37Exec, CHAIN_PROTOCOL_V36);
+    expect(findUnsupportedProtocolFields(sanitizedExec, CHAIN_PROTOCOL_V36)).toEqual([]);
+    const unpackedSanitized = protoTx.MsgCastVote.fromBinary(sanitizedExec.msgs[0].value);
+    expect(unpackedSanitized.transferDigest).toBe('');
+    const unpackedOriginal = protoTx.MsgCastVote.fromBinary(v37Exec.msgs[0].value);
+    expect(unpackedOriginal.transferDigest).toBe(SAMPLE_DIGEST);
+
+    // End-to-end createTransactionPayload + buildEIP712TypedData with Any-wrapped MsgExec
+    expect(() => createTransactionPayload(makeTxContext({ protocolVersion: CHAIN_PROTOCOL_V36 }), v37Exec)).toThrow(
+      ProtocolVersionError
+    );
+
+    const pureV36Payload = createTransactionPayload(makeTxContext({ protocolVersion: CHAIN_PROTOCOL_V36 }), v36Exec);
+    const strippedV36Payload = createTransactionPayload(
+      makeTxContext({ protocolVersion: CHAIN_PROTOCOL_V36, protocolCompatMode: 'strip' }),
+      v37Exec
+    );
+    expect(strippedV36Payload.signDirect.signBytes).toBe(pureV36Payload.signDirect.signBytes);
+    expect(strippedV36Payload.legacyAmino.signBytes).toBe(pureV36Payload.legacyAmino.signBytes);
+    expect(strippedV36Payload.eip712).toEqual(pureV36Payload.eip712);
+
+    const v37Payload = createTransactionPayload(makeTxContext({ protocolVersion: CHAIN_PROTOCOL_V37 }), v37Exec);
+    expect((v37Payload.eip712!.message.msg0 as any).value.msgs[0].value.transferDigest).toBe(SAMPLE_DIGEST);
+
+    // Defense-in-depth in buildEIP712TypedData even when Any resolver is absent
+    const prevResolver = getProtoAnyResolver();
+    registerProtoAnyResolver(undefined);
+    try {
+      expect(() =>
+        buildEIP712TypedData({
+          messages: [v37Exec],
+          cosmosChainId: 'bitbadges-1',
+          eip155ChainId: 50024,
+          fee: { amount: '1000', denom: 'ubadge', gas: '200000' },
+          sequence: '1',
+          accountNumber: '42',
+          protocolVersion: CHAIN_PROTOCOL_V36
+        })
+      ).toThrow(ProtocolVersionError);
+    } finally {
+      registerProtoAnyResolver(prevResolver);
+    }
+  });
+
+  it('propagates per-tx protocolVersion and protocolCompatMode through BitBadgesSigningClient simulation paths', async () => {
+    const v37Msg = makeCastVoteMsg(SAMPLE_DIGEST);
+    const postSpy = jest.fn().mockResolvedValue({
+      data: { gas_info: { gas_used: '100000' }, result: { events: [] } }
+    });
+    const getSpy = jest.fn().mockResolvedValue({
+      data: {
+        account: {
+          account_number: '42',
+          sequence: '1',
+          pub_key: { key: SAMPLE_PUBKEY }
+        }
+      }
+    });
+
+    const cosmosAdapter: any = {
+      chainType: 'cosmos',
+      address: SAMPLE_ADDRESS,
+      getPublicKey: jest.fn().mockResolvedValue(SAMPLE_PUBKEY),
+      signDirect: jest.fn().mockResolvedValue({ signature: '00'.repeat(64), publicKey: SAMPLE_PUBKEY }),
+      supportsSignDirect: () => true,
+      supportsSignAmino: () => false,
+      supportsEvmTransaction: () => false,
+      supportsSignTypedData: () => false
+    };
+
+    const client = new BitBadgesSigningClient({
+      adapter: cosmosAdapter,
+      protocolVersion: CHAIN_PROTOCOL_V37
+    });
+    (client as any).axiosInstance = { get: getSpy, post: postSpy };
+
+    // Per-tx override protocolVersion: 36 rejects during simulate() even though client defaults to 37
+    await expect(client.simulate([v37Msg], { protocolVersion: CHAIN_PROTOCOL_V36 })).rejects.toThrow(ProtocolVersionError);
+    expect(postSpy).not.toHaveBeenCalled();
+
+    // Per-tx override protocolVersion: 36 rejects during simulateAndReview()
+    await expect(client.simulateAndReview([v37Msg], { protocolVersion: CHAIN_PROTOCOL_V36 })).rejects.toThrow(
+      ProtocolVersionError
+    );
+    expect(postSpy).not.toHaveBeenCalled();
+
+    // Per-tx override protocolVersion: 36 rejects during resolveCosmosFee inside signAndBroadcast()
+    await expect(
+      client.signAndBroadcast([v37Msg], { simulate: true, protocolVersion: CHAIN_PROTOCOL_V36 })
+    ).rejects.toThrow(ProtocolVersionError);
+    expect(postSpy).not.toHaveBeenCalled();
+
+    // Per-tx override protocolCompatMode: 'strip' strips transferDigest before posting simulation payload
+    await client.simulate([v37Msg], { protocolVersion: CHAIN_PROTOCOL_V36, protocolCompatMode: 'strip' });
+    expect(postSpy).toHaveBeenCalledTimes(1);
+    const postedBody = postSpy.mock.calls[0][1];
+    expect(JSON.stringify(postedBody)).not.toContain(SAMPLE_DIGEST);
+
+    // EVM adapter path: simulateEvm & simulateCosmosForEvents honor per-tx protocolVersion
+    const evmAdapter: any = {
+      chainType: 'evm',
+      address: SAMPLE_ETH_SIGNER,
+      getPublicKey: jest.fn().mockResolvedValue(SAMPLE_PUBKEY),
+      estimateEvmGas: jest.fn().mockResolvedValue(100000n),
+      sendEvmTransaction: jest.fn().mockResolvedValue('0xhash'),
+      supportsSignDirect: () => false,
+      supportsSignAmino: () => false,
+      supportsEvmTransaction: () => true,
+      supportsSignTypedData: () => true
+    };
+    const evmClient = new BitBadgesSigningClient({
+      adapter: evmAdapter,
+      protocolVersion: CHAIN_PROTOCOL_V37
+    });
+    (evmClient as any).axiosInstance = { get: getSpy, post: postSpy };
+    await expect(evmClient.simulate([v37Msg], { protocolVersion: CHAIN_PROTOCOL_V36 })).rejects.toThrow(ProtocolVersionError);
+  });
+
+  it('prevents __proto__ own-property prototype mutation during sanitizeForProtocolVersion', () => {
+    const parsed = JSON.parse('{"__proto__": {"polluted": true}, "bindTransferPayload": true, "safe": 1}');
+    const sanitized = sanitizeForProtocolVersion(parsed, CHAIN_PROTOCOL_V36) as Record<string, unknown>;
+
+    expect('bindTransferPayload' in sanitized).toBe(false);
+    expect(sanitized.safe).toBe(1);
+    expect(Object.getPrototypeOf(sanitized)).toBe(Object.prototype);
+    expect(({} as any).polluted).toBeUndefined();
+    expect((sanitized as any).polluted).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(sanitized, '__proto__')).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(sanitized, '__proto__')?.value).toEqual({ polluted: true });
+  });
+
+  it('avoids false positives on unrelated algorithm, createdBlock, createdTimestamp, and verifiedStandards fields', () => {
+    const unrelatedPayloads = [
+      // Generic algorithm values outside explicit ETHSignatureChallenge context
+      { algorithm: 1 },
+      { algorithm: 2 },
+      { algorithm: '1' },
+      { algorithm: '2' },
+      { algorithm: 'HS256' },
+      { signer: 'alice', algorithm: 'HS256' },
+      // AddressListDoc shape
+      { listId: 'list-1', addresses: [SAMPLE_ADDRESS], createdBlock: 500, createdTimestamp: 1700000000000 },
+      // CollectionIndexDoc / lightweight reference without TokenCollection structural markers
+      { collectionId: '1', createdBlock: 500, createdTimestamp: 1700000000000 },
+      // Arbitrary CosmWasm execute message JSON
+      { execute: { mint: { createdBlock: 123, createdTimestamp: 456, verifiedStandards: ['custom'] } } }
+    ];
+
+    for (const payload of unrelatedPayloads) {
+      expect(findUnsupportedProtocolFields(payload, CHAIN_PROTOCOL_V36)).toEqual([]);
+      expect(() => assertProtocolCompatible(payload, CHAIN_PROTOCOL_V36)).not.toThrow();
+    }
+
+    // Real TokenCollection-shaped plain object IS detected
+    const realCollectionObj = {
+      collectionId: '1',
+      standards: ['Fungible Tokens'],
+      createdBlock: 500,
+      createdTimestamp: 1700000000000,
+      verifiedStandards: ['Fungible Tokens']
+    };
+    const collectionViolations = findUnsupportedProtocolFields(realCollectionObj, CHAIN_PROTOCOL_V36);
+    expect(collectionViolations.map((v) => v.protoField)).toEqual([
+      'TokenCollection.createdBlock',
+      'TokenCollection.createdTimestamp',
+      'TokenCollection.verifiedStandards'
+    ]);
+  });
+
+  it('covers all QueryResolveDenomResponse fields including wrapperPath, aliasPath, and snake_case aliases', () => {
+    const fullResp = new protoQuery.QueryResolveDenomResponse({
+      pathType: 'wrapper',
+      collectionId: '1',
+      baseDenom: 'badges:1:1',
+      matchedTokenId: '1',
+      wrapperPath: new protoCollections.CosmosCoinWrapperPath({ denom: 'badges:1:1' }),
+      aliasPath: new protoCollections.AliasPath({ denom: 'badgeslp:1' })
+    });
+
+    const violations = findUnsupportedProtocolFields(fullResp, CHAIN_PROTOCOL_V36);
+    expect(violations.map((v) => v.protoField)).toEqual([
+      'QueryResolveDenomResponse.pathType',
+      'QueryResolveDenomResponse.collectionId',
+      'QueryResolveDenomResponse.baseDenom',
+      'QueryResolveDenomResponse.matchedTokenId',
+      'QueryResolveDenomResponse.wrapperPath',
+      'QueryResolveDenomResponse.aliasPath'
+    ]);
+
+    const sanitizedResp = sanitizeForProtocolVersion(fullResp, CHAIN_PROTOCOL_V36);
+    expect(findUnsupportedProtocolFields(sanitizedResp, CHAIN_PROTOCOL_V36)).toEqual([]);
+    expect(sanitizedResp.wrapperPath).toBeUndefined();
+    expect(sanitizedResp.aliasPath).toBeUndefined();
+
+    // Snake-case JSON form on a class named QueryResolveDenomResponse
+    class QueryResolveDenomResponse {
+      path_type = 'alias';
+      collection_id = '2';
+      base_denom = 'badgeslp:2';
+      matched_token_id = '5';
+      wrapper_path = { denom: 'badges:2:5' };
+      alias_path = { denom: 'badgeslp:2' };
+    }
+    const snakeViolations = findUnsupportedProtocolFields(new QueryResolveDenomResponse(), CHAIN_PROTOCOL_V36);
+    expect(snakeViolations.map((v) => v.protoField)).toEqual([
+      'QueryResolveDenomResponse.pathType',
+      'QueryResolveDenomResponse.collectionId',
+      'QueryResolveDenomResponse.baseDenom',
+      'QueryResolveDenomResponse.matchedTokenId',
+      'QueryResolveDenomResponse.wrapperPath',
+      'QueryResolveDenomResponse.aliasPath'
+    ]);
+  });
+
+  it('rejects unrecognized protocolCompatMode values with RangeError', () => {
+    const msg = makeCastVoteMsg(SAMPLE_DIGEST);
+    expect(() =>
+      applyProtocolCompatibility(msg, { protocolVersion: 36, protocolCompatMode: 'strcit' as any })
+    ).toThrow(RangeError);
+    expect(() =>
+      applyProtocolCompatibility(msg, { protocolCompatMode: 'warn' as any })
+    ).toThrow(RangeError);
+  });
+
+  it('preserves Node Buffer instances in sanitizeForProtocolVersion without mutating original', () => {
+    const original = { raw: Buffer.from('hello-bitbadges', 'utf8'), bindTransferPayload: true };
+    const sanitized = sanitizeForProtocolVersion(original, CHAIN_PROTOCOL_V36);
+
+    expect(Buffer.isBuffer(sanitized.raw)).toBe(true);
+    expect(sanitized.raw).not.toBe(original.raw);
+    expect(sanitized.raw.toString('utf8')).toBe('hello-bitbadges');
+    sanitized.raw[0] = 0x58;
+    expect(original.raw.toString('utf8')).toBe('hello-bitbadges');
+  });
+
+  it('strips explicit zero-value v37 keys from plain Amino JSON in strip mode so EIP-712 types match v36', () => {
+    const signDocWithExplicitZeroes = {
+      account_number: '42',
+      chain_id: 'bitbadges-1',
+      fee: { amount: [{ amount: '1000', denom: 'ubadge' }], gas: '200000' },
+      memo: '',
+      msgs: [
+        {
+          type: 'tokenization/CastVote',
+          value: {
+            creator: SAMPLE_ADDRESS,
+            collectionId: '1',
+            approvalLevel: 'collection',
+            approvalId: 'vote-1',
+            proposalId: 'prop-1',
+            yesWeight: '100',
+            transferDigest: ''
+          }
+        }
+      ],
+      sequence: '1'
+    };
+
+    const cleanV36SignDoc = {
+      ...signDocWithExplicitZeroes,
+      msgs: [
+        {
+          type: 'tokenization/CastVote',
+          value: {
+            creator: SAMPLE_ADDRESS,
+            collectionId: '1',
+            approvalLevel: 'collection',
+            approvalId: 'vote-1',
+            proposalId: 'prop-1',
+            yesWeight: '100'
+          }
+        }
+      ]
+    };
+
+    // Strict mode treats explicit zero values as v36-safe
+    expect(() => assertProtocolCompatible(signDocWithExplicitZeroes, CHAIN_PROTOCOL_V36)).not.toThrow();
+
+    // Strip mode omits explicit zero-value v37 keys so EIP-712 types and message match pure v36 exactly
+    const strippedTypedData = wrapTxToTypedData(signDocWithExplicitZeroes, 50024, {
+      protocolVersion: CHAIN_PROTOCOL_V36,
+      protocolCompatMode: 'strip'
+    });
+    const pureV36TypedData = wrapTxToTypedData(cleanV36SignDoc, 50024, {
+      protocolVersion: CHAIN_PROTOCOL_V36
+    });
+    expect(strippedTypedData).toEqual(pureV36TypedData);
+    expect(JSON.stringify(strippedTypedData.types)).not.toContain('transferDigest');
+    // Original input unmutated
+    expect('transferDigest' in signDocWithExplicitZeroes.msgs[0].value).toBe(true);
+  });
+
+  it('traverses deep shared-reference diamond DAGs in linear O(V + E) time', () => {
+    // 32-level diamond DAG has 2^32 (~4.3 billion) distinct root-to-leaf paths
+    let cleanNode: Record<string, unknown> = { leaf: 'ok' };
+    for (let i = 0; i < 32; i++) {
+      cleanNode = { left: cleanNode, right: cleanNode };
+    }
+    const t0 = Date.now();
+    expect(findUnsupportedProtocolFields(cleanNode, CHAIN_PROTOCOL_V36)).toEqual([]);
+    expect(Date.now() - t0).toBeLessThan(200);
+
+    let dirtyNode: Record<string, unknown> = { bindTransferPayload: true };
+    for (let i = 0; i < 32; i++) {
+      dirtyNode = { left: dirtyNode, right: dirtyNode };
+    }
+    const t1 = Date.now();
+    const dirtyViolations = findUnsupportedProtocolFields(dirtyNode, CHAIN_PROTOCOL_V36);
+    expect(dirtyViolations).toHaveLength(1);
+    expect(Date.now() - t1).toBeLessThan(200);
+  });
+
+  it('deep-freezes PROTOCOL_FEATURES and PROTOCOL_VERSION_MANIFEST against runtime mutation', () => {
+    expect(Object.isFrozen(PROTOCOL_FEATURES)).toBe(true);
+    expect(Object.isFrozen(PROTOCOL_FEATURES.postQuantumChallengeSigs)).toBe(true);
+    expect(Object.isFrozen(PROTOCOL_FEATURES.postQuantumChallengeSigs.protoFields)).toBe(true);
+    expect(Object.isFrozen(PROTOCOL_FEATURES.resolveDenomQuery.rpcEndpoints)).toBe(true);
+    expect(Object.isFrozen(PROTOCOL_VERSION_MANIFEST)).toBe(true);
+    expect(Object.isFrozen(PROTOCOL_VERSION_MANIFEST.versions)).toBe(true);
+    expect(Object.isFrozen(PROTOCOL_VERSION_MANIFEST.features)).toBe(true);
+
+    expect(() => {
+      (PROTOCOL_FEATURES.postQuantumChallengeSigs as any).minVersion = 1;
+    }).toThrow(TypeError);
+    expect(() => {
+      (PROTOCOL_FEATURES.postQuantumChallengeSigs.protoFields as any).push('Fake.field');
+    }).toThrow(TypeError);
+    expect(() => {
+      (PROTOCOL_VERSION_MANIFEST.versions as any).v36 = 99;
+    }).toThrow(TypeError);
   });
 });

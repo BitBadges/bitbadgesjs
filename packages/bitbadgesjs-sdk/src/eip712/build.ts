@@ -38,10 +38,11 @@ export interface BuildEIP712Args {
 }
 
 export function buildEIP712TypedData(args: BuildEIP712Args): EIP712TypedData {
-  const checkedMessages = applyProtocolCompatibility(args.messages, {
-    protocolVersion: args.protocolVersion,
-    protocolCompatMode: args.protocolCompatMode
-  });
+  const protocolCompat =
+    args.protocolVersion !== undefined || args.protocolCompatMode !== undefined
+      ? { protocolVersion: args.protocolVersion, protocolCompatMode: args.protocolCompatMode }
+      : undefined;
+  const checkedMessages = applyProtocolCompatibility(args.messages, protocolCompat);
   const generated: MessageGenerated[] = checkedMessages.map((m) => {
     // Already a wrapped { message, path } envelope?
     if (m && typeof m === 'object' && 'path' in m && 'message' in m) {
@@ -54,7 +55,9 @@ export function buildEIP712TypedData(args: BuildEIP712Args): EIP712TypedData {
   const aminoMsgs = convertProtoMessagesToAmino(generated);
   const stdFee = createStdFee(args.fee.amount, args.fee.denom, args.fee.gas);
   const signDoc = makeSignDoc(aminoMsgs, stdFee, args.cosmosChainId, args.memo ?? '', args.accountNumber, args.sequence);
-  return wrapTxToTypedData(signDoc as unknown as Record<string, unknown>, args.eip155ChainId);
+  // Defense-in-depth: also enforce/strip on the flattened Amino SignDoc so unpacked Any
+  // messages or explicit zero-value higher-version fields never leak into EIP-712 types.
+  return wrapTxToTypedData(signDoc as unknown as Record<string, unknown>, args.eip155ChainId, protocolCompat);
 }
 
 /**

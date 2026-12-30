@@ -51,13 +51,26 @@ export interface ProtocolFeatureSpec<TId extends string = string> {
   readonly description: string;
 }
 
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (!Object.isFrozen(value)) {
+    Object.freeze(value);
+  }
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    deepFreeze((value as Record<string, unknown>)[key]);
+  }
+  return value;
+}
+
 /**
  * Registry of version-gated BitBadges chain protocol features anchored on the
- * canonical `bitbadgeschain` protobuf definitions.
+ * canonical `bitbadgeschain` protobuf definitions. Deeply frozen at runtime.
  *
  * @category Protocol Version
  */
-export const PROTOCOL_FEATURES = {
+export const PROTOCOL_FEATURES = deepFreeze({
   postQuantumChallengeSigs: {
     id: 'postQuantumChallengeSigs',
     minVersion: CHAIN_PROTOCOL_V37,
@@ -105,7 +118,7 @@ export const PROTOCOL_FEATURES = {
     rpcEndpoints: ['tokenization.Query/ResolveDenom'] as const,
     description: 'Query RPC resolving wrapped (badges:) and alias (badgeslp:) denoms to collection IDs and path metadata.'
   }
-} as const satisfies Record<string, ProtocolFeatureSpec>;
+} as const satisfies Record<string, ProtocolFeatureSpec>);
 
 export type ProtocolFeatureId = keyof typeof PROTOCOL_FEATURES;
 
@@ -121,6 +134,42 @@ export type ProtocolFeatureId = keyof typeof PROTOCOL_FEATURES;
 export type ProtocolCompatMode = 'strict' | 'strip' | 'off';
 
 /**
+ * Resolver interface used to unpack and re-serialize `google.protobuf.Any`
+ * payloads (e.g. inside `MsgExec`, `MsgSubmitProposal`, or `TxBody`) without
+ * creating circular module dependencies between `core/` and `transactions/`.
+ *
+ * @category Protocol Version
+ */
+export interface ProtoAnyResolver {
+  /** Unpacks a `google.protobuf.Any` `(typeUrl, value)` pair into a protobuf `Message`, or `undefined` if unknown. */
+  unpack(typeUrl: string, value: Uint8Array): unknown | undefined;
+  /** Re-serializes a sanitized protobuf `Message` back to binary bytes, or `undefined` if unsupported. */
+  pack(message: unknown, originalTypeUrl: string): Uint8Array | undefined;
+}
+
+let registeredProtoAnyResolver: ProtoAnyResolver | undefined;
+
+/**
+ * Registers the default `google.protobuf.Any` resolver used by
+ * `findUnsupportedProtocolFields` and `sanitizeForProtocolVersion`.
+ * Called automatically by `transactions/amino/objectConverter.ts`.
+ *
+ * @category Protocol Version
+ */
+export function registerProtoAnyResolver(resolver: ProtoAnyResolver | undefined): void {
+  registeredProtoAnyResolver = resolver;
+}
+
+/**
+ * Returns the currently registered `google.protobuf.Any` resolver, if any.
+ *
+ * @category Protocol Version
+ */
+export function getProtoAnyResolver(): ProtoAnyResolver | undefined {
+  return registeredProtoAnyResolver;
+}
+
+/**
  * Optional protocol compatibility configuration accepted by SDK transaction and
  * EIP-712 builders.
  *
@@ -131,12 +180,14 @@ export interface ProtocolCompatOptions {
   protocolVersion?: ChainProtocolVersion;
   /** Compatibility handling mode (`'strict' | 'strip' | 'off'`). Defaults to `'strict'` when `protocolVersion` is explicitly provided, or `'off'` when neither is provided. */
   protocolCompatMode?: ProtocolCompatMode;
+  /** Optional custom `google.protobuf.Any` resolver (defaults to the registered `ProtoTypeRegistry` resolver). */
+  anyResolver?: ProtoAnyResolver;
 }
 
 /**
  * Machine-readable JSON-serializable manifest exported for downstream tools
  * (indexer, frontend, CI compatibility gates) to validate against the exact
- * SDK protocol registry.
+ * SDK protocol registry. Deeply frozen at runtime.
  *
  * @category Protocol Version
  */
@@ -151,14 +202,14 @@ export interface ProtocolVersionManifest {
   readonly features: { readonly [K in ProtocolFeatureId]: (typeof PROTOCOL_FEATURES)[K] };
 }
 
-export const PROTOCOL_VERSION_MANIFEST: ProtocolVersionManifest = Object.freeze({
+export const PROTOCOL_VERSION_MANIFEST: ProtocolVersionManifest = deepFreeze({
   schemaVersion: 1,
   defaultVersion: DEFAULT_CHAIN_PROTOCOL_VERSION,
   latestVersion: LATEST_CHAIN_PROTOCOL_VERSION,
-  versions: Object.freeze({
+  versions: {
     v36: CHAIN_PROTOCOL_V36,
     v37: CHAIN_PROTOCOL_V37
-  }),
+  },
   features: PROTOCOL_FEATURES
 });
 
@@ -228,6 +279,13 @@ function assertValidProtocolVersion(version: number, label = 'protocolVersion'):
     throw new RangeError(`${label} must be a positive safe integer, received: ${String(version)}`);
   }
   return version;
+}
+
+function assertValidProtocolCompatMode(mode: unknown): ProtocolCompatMode {
+  if (mode !== 'off' && mode !== 'strict' && mode !== 'strip') {
+    throw new RangeError(`protocolCompatMode must be 'strict', 'strip', or 'off', received: ${String(mode)}`);
+  }
+  return mode;
 }
 
 /**
@@ -345,6 +403,11 @@ interface ProtobufLikeMessage {
   clone(): unknown;
 }
 
+interface ProtobufAnyLike {
+  typeUrl: string;
+  value: Uint8Array;
+}
+
 function isProtobufMessage(value: unknown): value is ProtobufLikeMessage {
   return (
     value !== null &&
@@ -352,6 +415,17 @@ function isProtobufMessage(value: unknown): value is ProtobufLikeMessage {
     typeof (value as ProtobufLikeMessage).getType === 'function' &&
     typeof (value as ProtobufLikeMessage).toBinary === 'function' &&
     typeof (value as ProtobufLikeMessage).clone === 'function'
+  );
+}
+
+function isProtobufAnyObject(obj: Record<string, unknown>, typeName: string | undefined): obj is Record<string, unknown> & ProtobufAnyLike {
+  if (typeName === 'google.protobuf.Any') {
+    return typeof obj.typeUrl === 'string' && obj.value instanceof Uint8Array;
+  }
+  return (
+    typeof obj.typeUrl === 'string' &&
+    obj.typeUrl.includes('/') &&
+    obj.value instanceof Uint8Array
   );
 }
 
@@ -382,7 +456,12 @@ function isDefaultSignatureAlgorithm(value: unknown): boolean {
   );
 }
 
-const KNOWN_NON_DEFAULT_SIGNATURE_ALGORITHMS = new Set<unknown>([
+const UNAMBIGUOUS_NON_DEFAULT_SIGNATURE_ALGORITHM_NAMES = new Set<unknown>([
+  'SIGNATURE_ALGORITHM_ETH_SECP256K1',
+  'SIGNATURE_ALGORITHM_ML_DSA_65'
+]);
+
+const RECOGNIZED_NON_DEFAULT_SIGNATURE_ALGORITHMS = new Set<unknown>([
   1,
   2,
   '1',
@@ -422,7 +501,7 @@ function hasAnyKey(obj: Record<string, unknown>, keys: readonly string[]): boole
   return false;
 }
 
-function isEthSignatureChallengeContext(
+function isExplicitEthSignatureChallengeContext(
   obj: Record<string, unknown>,
   typeName: string | undefined,
   parentPath: string
@@ -434,7 +513,6 @@ function isEthSignatureChallengeContext(
     return true;
   }
   return hasAnyKey(obj, [
-    'signer',
     'challengeTrackerId',
     'challenge_tracker_id',
     'bindTransferPayload',
@@ -466,6 +544,43 @@ function isVotingChallengeContext(
   ]);
 }
 
+const TOKEN_COLLECTION_MARKER_KEYS = [
+  'collectionApprovals',
+  'collection_approvals',
+  'validTokenIds',
+  'valid_token_ids',
+  'defaultBalances',
+  'default_balances',
+  'standards',
+  'manager',
+  'balancesType',
+  'balances_type',
+  'collectionPermissions',
+  'collection_permissions',
+  'collectionMetadata',
+  'collection_metadata',
+  'tokenMetadata',
+  'token_metadata',
+  'cosmosCoinWrapperPaths',
+  'cosmos_coin_wrapper_paths',
+  'aliasPaths',
+  'alias_paths'
+] as const;
+
+function isTokenCollectionContext(
+  obj: Record<string, unknown>,
+  typeName: string | undefined,
+  parentPath: string
+): boolean {
+  if (typeName && /(?:^|\.)(?:TokenCollection|BitBadgesCollection|CollectionDoc)$/.test(typeName)) {
+    return true;
+  }
+  if (/(?:^|\.)(?:collection|collections|tokenCollection|tokenCollections|token_collection|token_collections)(?:\[\d+\])?$/.test(parentPath)) {
+    return true;
+  }
+  return hasAnyKey(obj, ['collectionId', 'collection_id']) && hasAnyKey(obj, TOKEN_COLLECTION_MARKER_KEYS);
+}
+
 function resolveTransferDigestProtoField(
   obj: Record<string, unknown>,
   typeName: string | undefined,
@@ -492,18 +607,34 @@ interface MatchedFieldRule {
   readonly protoField: string;
 }
 
-function matchUnsupportedField(
+const QUERY_RESOLVE_DENOM_RESPONSE_FIELDS: Record<string, { protoField: string; kind: 'string' | 'message' }> = {
+  pathType: { protoField: 'QueryResolveDenomResponse.pathType', kind: 'string' },
+  path_type: { protoField: 'QueryResolveDenomResponse.pathType', kind: 'string' },
+  collectionId: { protoField: 'QueryResolveDenomResponse.collectionId', kind: 'string' },
+  collection_id: { protoField: 'QueryResolveDenomResponse.collectionId', kind: 'string' },
+  baseDenom: { protoField: 'QueryResolveDenomResponse.baseDenom', kind: 'string' },
+  base_denom: { protoField: 'QueryResolveDenomResponse.baseDenom', kind: 'string' },
+  matchedTokenId: { protoField: 'QueryResolveDenomResponse.matchedTokenId', kind: 'string' },
+  matched_token_id: { protoField: 'QueryResolveDenomResponse.matchedTokenId', kind: 'string' },
+  wrapperPath: { protoField: 'QueryResolveDenomResponse.wrapperPath', kind: 'message' },
+  wrapper_path: { protoField: 'QueryResolveDenomResponse.wrapperPath', kind: 'message' },
+  aliasPath: { protoField: 'QueryResolveDenomResponse.aliasPath', kind: 'message' },
+  alias_path: { protoField: 'QueryResolveDenomResponse.aliasPath', kind: 'message' }
+};
+
+function matchFieldRule(
   key: string,
   value: unknown,
   obj: Record<string, unknown>,
   typeName: string | undefined,
   parentPath: string,
-  targetVersion: ChainProtocolVersion
+  targetVersion: ChainProtocolVersion,
+  includeDefaults: boolean
 ): MatchedFieldRule | undefined {
   // 1. MerkleChallenge.leafSignerAlgorithm (v37)
   if (key === 'leafSignerAlgorithm' || key === 'leaf_signer_algorithm') {
     const spec = PROTOCOL_FEATURES.postQuantumChallengeSigs;
-    if (targetVersion < spec.minVersion && !isDefaultSignatureAlgorithm(value)) {
+    if (targetVersion < spec.minVersion && (includeDefaults || !isDefaultSignatureAlgorithm(value))) {
       return {
         featureId: spec.id,
         minVersion: spec.minVersion,
@@ -516,12 +647,40 @@ function matchUnsupportedField(
   // 2. ETHSignatureChallenge.algorithm (v37)
   if (key === 'algorithm') {
     const spec = PROTOCOL_FEATURES.postQuantumChallengeSigs;
-    if (targetVersion >= spec.minVersion || isDefaultSignatureAlgorithm(value)) {
+    if (targetVersion >= spec.minVersion) {
       return undefined;
     }
+    const isExplicitEthChallenge = isExplicitEthSignatureChallengeContext(obj, typeName, parentPath);
+    if (isExplicitEthChallenge) {
+      if (includeDefaults || !isDefaultSignatureAlgorithm(value)) {
+        return {
+          featureId: spec.id,
+          minVersion: spec.minVersion,
+          protoField: 'ETHSignatureChallenge.algorithm'
+        };
+      }
+      return undefined;
+    }
+
+    // Heuristic signer-only context: only match recognized SignatureAlgorithm values
+    if (hasAnyKey(obj, ['signer'])) {
+      if (
+        RECOGNIZED_NON_DEFAULT_SIGNATURE_ALGORITHMS.has(value) ||
+        (includeDefaults && value === 'SIGNATURE_ALGORITHM_UNSPECIFIED')
+      ) {
+        return {
+          featureId: spec.id,
+          minVersion: spec.minVersion,
+          protoField: 'ETHSignatureChallenge.algorithm'
+        };
+      }
+      return undefined;
+    }
+
+    // Outside any ETHSignatureChallenge context: ONLY trigger on unambiguous enum string names
     if (
-      isEthSignatureChallengeContext(obj, typeName, parentPath) ||
-      KNOWN_NON_DEFAULT_SIGNATURE_ALGORITHMS.has(value)
+      UNAMBIGUOUS_NON_DEFAULT_SIGNATURE_ALGORITHM_NAMES.has(value) ||
+      (includeDefaults && value === 'SIGNATURE_ALGORITHM_UNSPECIFIED')
     ) {
       return {
         featureId: spec.id,
@@ -535,7 +694,7 @@ function matchUnsupportedField(
   // 3. ETHSignatureChallenge.bindTransferPayload / VotingChallenge.bindTransferPayload (v37)
   if (key === 'bindTransferPayload' || key === 'bind_transfer_payload') {
     const spec = PROTOCOL_FEATURES.payloadBoundChallenges;
-    if (targetVersion < spec.minVersion && !isDefaultBool(value)) {
+    if (targetVersion < spec.minVersion && (includeDefaults || !isDefaultBool(value))) {
       const protoField = isVotingChallengeContext(obj, typeName, parentPath)
         ? 'VotingChallenge.bindTransferPayload'
         : 'ETHSignatureChallenge.bindTransferPayload';
@@ -551,7 +710,7 @@ function matchUnsupportedField(
   // 4. VoteProof.transferDigest / MsgCastVote.transferDigest / QueryGetVote(s)Request.transferDigest (v37)
   if (key === 'transferDigest' || key === 'transfer_digest') {
     const spec = PROTOCOL_FEATURES.payloadBoundChallenges;
-    if (targetVersion < spec.minVersion && !isDefaultString(value)) {
+    if (targetVersion < spec.minVersion && (includeDefaults || !isDefaultString(value))) {
       return {
         featureId: spec.id,
         minVersion: spec.minVersion,
@@ -561,10 +720,14 @@ function matchUnsupportedField(
     return undefined;
   }
 
-  // 5. TokenCollection.createdBlock (v37)
+  // 5. TokenCollection.createdBlock (v37) — strictly scoped to TokenCollection context
   if (key === 'createdBlock' || key === 'created_block') {
     const spec = PROTOCOL_FEATURES.collectionVerifiedStandards;
-    if (targetVersion < spec.minVersion && !isDefaultUint64(value)) {
+    if (
+      targetVersion < spec.minVersion &&
+      isTokenCollectionContext(obj, typeName, parentPath) &&
+      (includeDefaults || !isDefaultUint64(value))
+    ) {
       return {
         featureId: spec.id,
         minVersion: spec.minVersion,
@@ -574,10 +737,14 @@ function matchUnsupportedField(
     return undefined;
   }
 
-  // 6. TokenCollection.createdTimestamp (v37)
+  // 6. TokenCollection.createdTimestamp (v37) — strictly scoped to TokenCollection context
   if (key === 'createdTimestamp' || key === 'created_timestamp') {
     const spec = PROTOCOL_FEATURES.collectionVerifiedStandards;
-    if (targetVersion < spec.minVersion && !isDefaultUint64(value)) {
+    if (
+      targetVersion < spec.minVersion &&
+      isTokenCollectionContext(obj, typeName, parentPath) &&
+      (includeDefaults || !isDefaultUint64(value))
+    ) {
       return {
         featureId: spec.id,
         minVersion: spec.minVersion,
@@ -587,10 +754,14 @@ function matchUnsupportedField(
     return undefined;
   }
 
-  // 7. TokenCollection.verifiedStandards (v37)
+  // 7. TokenCollection.verifiedStandards (v37) — strictly scoped to TokenCollection context
   if (key === 'verifiedStandards' || key === 'verified_standards') {
     const spec = PROTOCOL_FEATURES.collectionVerifiedStandards;
-    if (targetVersion < spec.minVersion && !isDefaultStringArray(value)) {
+    if (
+      targetVersion < spec.minVersion &&
+      isTokenCollectionContext(obj, typeName, parentPath) &&
+      (includeDefaults ? Array.isArray(value) || value === undefined || value === null : !isDefaultStringArray(value))
+    ) {
       return {
         featureId: spec.id,
         minVersion: spec.minVersion,
@@ -603,7 +774,7 @@ function matchUnsupportedField(
   // 8. QueryResolveDenomRequest / QueryResolveDenomResponse (v37)
   if (typeName && /(?:^|\.)QueryResolveDenomRequest$/.test(typeName) && key === 'denom') {
     const spec = PROTOCOL_FEATURES.resolveDenomQuery;
-    if (targetVersion < spec.minVersion && !isDefaultString(value)) {
+    if (targetVersion < spec.minVersion && (includeDefaults || !isDefaultString(value))) {
       return {
         featureId: spec.id,
         minVersion: spec.minVersion,
@@ -613,20 +784,35 @@ function matchUnsupportedField(
   }
   if (typeName && /(?:^|\.)QueryResolveDenomResponse$/.test(typeName)) {
     const spec = PROTOCOL_FEATURES.resolveDenomQuery;
-    if (
-      targetVersion < spec.minVersion &&
-      (key === 'pathType' || key === 'collectionId' || key === 'baseDenom' || key === 'matchedTokenId') &&
-      !isDefaultString(value)
-    ) {
-      return {
-        featureId: spec.id,
-        minVersion: spec.minVersion,
-        protoField: `QueryResolveDenomResponse.${key}`
-      };
+    const fieldSpec = Object.prototype.hasOwnProperty.call(QUERY_RESOLVE_DENOM_RESPONSE_FIELDS, key)
+      ? QUERY_RESOLVE_DENOM_RESPONSE_FIELDS[key]
+      : undefined;
+    if (fieldSpec && targetVersion < spec.minVersion) {
+      const isNonDefault =
+        fieldSpec.kind === 'message'
+          ? value !== null && value !== undefined
+          : !isDefaultString(value) && value !== 0 && value !== 0n && value !== '0';
+      if (includeDefaults || isNonDefault) {
+        return {
+          featureId: spec.id,
+          minVersion: spec.minVersion,
+          protoField: fieldSpec.protoField
+        };
+      }
     }
   }
 
   return undefined;
+}
+
+function getParentContextBucket(parentPath: string): string {
+  if (/(?:^|\.)(?:ethSignatureChallenges|eth_signature_challenges)(?:\[\d+\])?$/.test(parentPath)) return 'eth';
+  if (/(?:^|\.)(?:votingChallenges|voting_challenges)(?:\[\d+\])?$/.test(parentPath)) return 'vote';
+  if (/(?:^|\.)(?:voteProofs|vote_proofs|votes)(?:\[\d+\])?$/.test(parentPath)) return 'voteProof';
+  if (/(?:^|\.)(?:collection|collections|tokenCollection|tokenCollections|token_collection|token_collections)(?:\[\d+\])?$/.test(parentPath)) {
+    return 'collection';
+  }
+  return '';
 }
 
 function joinFieldPath(parentPath: string, key: string): string {
@@ -648,8 +834,9 @@ function isOpaqueObject(value: object): boolean {
 
 /**
  * Walks an arbitrary transaction, message, challenge, or collection payload
- * (with cycle protection and zero mutation) and returns all non-default fields
- * whose minimum required protocol version exceeds `targetVersion`.
+ * (with cycle protection, O(V + E) DAG memoization, `google.protobuf.Any`
+ * unpacking, and zero mutation) and returns all non-default fields whose
+ * minimum required protocol version exceeds `targetVersion`.
  *
  * Default / zero / falsy values (`false`, `""`, `0`, `0n`, `[]`, `undefined`,
  * `"SIGNATURE_ALGORITHM_UNSPECIFIED"`) are always considered backwards-safe.
@@ -658,11 +845,15 @@ function isOpaqueObject(value: object): boolean {
  */
 export function findUnsupportedProtocolFields(
   payload: unknown,
-  targetVersion: ChainProtocolVersion = getDefaultChainProtocolVersion()
+  targetVersion: ChainProtocolVersion = getDefaultChainProtocolVersion(),
+  options?: { anyResolver?: ProtoAnyResolver }
 ): UnsupportedProtocolFieldViolation[] {
   const version = assertValidProtocolVersion(targetVersion, 'targetVersion');
+  const resolver = options?.anyResolver ?? registeredProtoAnyResolver;
   const violations: UnsupportedProtocolFieldViolation[] = [];
-  const ancestors = new WeakSet<object>();
+  // Memoizes visited objects per parent-context bucket for O(V + E) traversal
+  // across cycles and shared-reference diamond DAGs.
+  const visitedByContext = new WeakMap<object, Set<string>>();
 
   const walk = (node: unknown, currentPath: string): void => {
     if (node === null || node === undefined || typeof node !== 'object') {
@@ -671,58 +862,71 @@ export function findUnsupportedProtocolFields(
     if (isOpaqueObject(node)) {
       return;
     }
-    if (ancestors.has(node)) {
+
+    const ctxBucket = getParentContextBucket(currentPath);
+    let seenBuckets = visitedByContext.get(node);
+    if (seenBuckets) {
+      if (seenBuckets.has(ctxBucket)) {
+        return;
+      }
+      seenBuckets.add(ctxBucket);
+    } else {
+      seenBuckets = new Set<string>([ctxBucket]);
+      visitedByContext.set(node, seenBuckets);
+    }
+
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        walk(node[i], joinIndexPath(currentPath, i));
+      }
       return;
     }
-    ancestors.add(node);
 
-    try {
-      if (Array.isArray(node)) {
-        for (let i = 0; i < node.length; i++) {
-          walk(node[i], joinIndexPath(currentPath, i));
-        }
-        return;
+    if (node instanceof Map) {
+      for (const [k, v] of node.entries()) {
+        walk(v, joinFieldPath(currentPath, String(k)));
       }
+      return;
+    }
 
-      if (node instanceof Map) {
-        for (const [k, v] of node.entries()) {
-          walk(v, joinFieldPath(currentPath, String(k)));
-        }
-        return;
+    if (node instanceof Set) {
+      let idx = 0;
+      for (const item of node.values()) {
+        walk(item, joinIndexPath(currentPath, idx++));
       }
+      return;
+    }
 
-      if (node instanceof Set) {
-        let idx = 0;
-        for (const item of node.values()) {
-          walk(item, joinIndexPath(currentPath, idx++));
-        }
-        return;
+    const obj = node as Record<string, unknown>;
+    const typeName = getMessageTypeName(obj);
+
+    // Unpack google.protobuf.Any (e.g. MsgExec, MsgSubmitProposal, TxBody)
+    if (resolver && isProtobufAnyObject(obj, typeName)) {
+      const unpacked = resolver.unpack(obj.typeUrl, obj.value);
+      if (unpacked !== undefined) {
+        walk(unpacked, joinFieldPath(currentPath, 'value'));
       }
+      return;
+    }
 
-      const obj = node as Record<string, unknown>;
-      const typeName = getMessageTypeName(obj);
-
-      for (const key of Object.keys(obj)) {
-        const val = obj[key];
-        const fieldPath = joinFieldPath(currentPath, key);
-        const matched = matchUnsupportedField(key, val, obj, typeName, currentPath, version);
-        if (matched) {
-          violations.push({
-            fieldPath,
-            protoField: matched.protoField,
-            featureId: matched.featureId,
-            requiredVersion: matched.minVersion,
-            targetVersion: version,
-            value: val
-          });
-          continue;
-        }
-        if (val !== null && typeof val === 'object') {
-          walk(val, fieldPath);
-        }
+    for (const key of Object.keys(obj)) {
+      const val = obj[key];
+      const fieldPath = joinFieldPath(currentPath, key);
+      const matched = matchFieldRule(key, val, obj, typeName, currentPath, version, false);
+      if (matched) {
+        violations.push({
+          fieldPath,
+          protoField: matched.protoField,
+          featureId: matched.featureId,
+          requiredVersion: matched.minVersion,
+          targetVersion: version,
+          value: val
+        });
+        continue;
       }
-    } finally {
-      ancestors.delete(node);
+      if (val !== null && typeof val === 'object') {
+        walk(val, fieldPath);
+      }
     }
   };
 
@@ -739,9 +943,10 @@ export function findUnsupportedProtocolFields(
  */
 export function assertProtocolCompatible(
   payload: unknown,
-  targetVersion: ChainProtocolVersion = getDefaultChainProtocolVersion()
+  targetVersion: ChainProtocolVersion = getDefaultChainProtocolVersion(),
+  options?: { anyResolver?: ProtoAnyResolver }
 ): void {
-  const violations = findUnsupportedProtocolFields(payload, targetVersion);
+  const violations = findUnsupportedProtocolFields(payload, targetVersion, options);
   if (violations.length > 0) {
     throw new ProtocolVersionError(violations);
   }
@@ -758,12 +963,19 @@ function resetProtoFieldToZero(target: Record<string, unknown>, key: string, cur
     target[key] = 0n;
   } else if (Array.isArray(currentValue)) {
     target[key] = [];
+  } else if (currentValue !== null && typeof currentValue === 'object') {
+    // Nested protobuf sub-message (e.g. wrapperPath, aliasPath)
+    target[key] = undefined;
   } else {
     delete target[key];
   }
 }
 
 function cloneTypedArray(view: ArrayBufferView): ArrayBufferView {
+  // Preserve Node Buffer instances without importing 'node:buffer' (browser-safe).
+  if (typeof Buffer !== 'undefined' && Buffer.isBuffer(view)) {
+    return Buffer.from(view);
+  }
   const sliced = view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength);
   if (view instanceof DataView) {
     return new DataView(sliced);
@@ -775,22 +987,39 @@ function cloneTypedArray(view: ArrayBufferView): ArrayBufferView {
   return new Ctor(sliced);
 }
 
+function defineOwnDataProperty(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true
+  });
+}
+
 /**
  * Returns a non-mutating deep clone of `payload` with all fields requiring a
- * protocol version higher than `targetVersion` stripped (omitted on plain
- * objects / SDK classes, or reset to proto3 zero defaults on `@bufbuild/protobuf`
- * `Message` instances so wire encoding and Amino/EIP-712 output omit them).
+ * protocol version higher than `targetVersion` stripped:
+ * - On plain objects / SDK classes (including raw Amino JSON): higher-version
+ *   proto keys are omitted even if they hold explicit zero/default values so
+ *   EIP-712 type generation never emits extra `v37` fields on `v36`.
+ * - On `@bufbuild/protobuf` `Message` instances: unsupported fields are reset
+ *   to proto3 zero defaults so wire encoding and Amino/EIP-712 output omit them.
+ * - On `google.protobuf.Any` envelopes: inner messages are unpacked, sanitized,
+ *   and re-serialized via the registered `ProtoAnyResolver`.
  *
- * Caller input `payload` is never mutated. Circular references are preserved
- * safely without infinite recursion.
+ * Caller input `payload` is never mutated. Circular references and Node
+ * `Buffer` instances are preserved safely, and `__proto__` own keys never
+ * mutate object prototypes.
  *
  * @category Protocol Version
  */
 export function sanitizeForProtocolVersion<T>(
   payload: T,
-  targetVersion: ChainProtocolVersion = getDefaultChainProtocolVersion()
+  targetVersion: ChainProtocolVersion = getDefaultChainProtocolVersion(),
+  options?: { anyResolver?: ProtoAnyResolver }
 ): T {
   const version = assertValidProtocolVersion(targetVersion, 'targetVersion');
+  const resolver = options?.anyResolver ?? registeredProtoAnyResolver;
   const seen = new WeakMap<object, unknown>();
 
   const cloneAndSanitize = (node: unknown, currentPath: string): unknown => {
@@ -850,13 +1079,37 @@ export function sanitizeForProtocolVersion<T>(
     const obj = node as Record<string, unknown>;
     const typeName = getMessageTypeName(obj);
 
+    // Handle google.protobuf.Any by unpacking, sanitizing inner message, and re-packing
+    if (isProtobufAnyObject(obj, typeName)) {
+      const cloned: Record<string, unknown> = isProtobufMessage(obj)
+        ? (obj.clone() as Record<string, unknown>)
+        : Object.create(Object.getPrototypeOf(obj));
+      seen.set(node, cloned);
+      if (!isProtobufMessage(obj)) {
+        for (const key of Object.keys(obj)) {
+          defineOwnDataProperty(cloned, key, cloneAndSanitize(obj[key], joinFieldPath(currentPath, key)));
+        }
+      }
+      if (resolver) {
+        const unpacked = resolver.unpack(obj.typeUrl, obj.value);
+        if (unpacked !== undefined) {
+          const sanitizedInner = cloneAndSanitize(unpacked, joinFieldPath(currentPath, 'value'));
+          const repacked = resolver.pack(sanitizedInner, obj.typeUrl);
+          if (repacked instanceof Uint8Array) {
+            cloned.value = repacked;
+          }
+        }
+      }
+      return cloned;
+    }
+
     if (isProtobufMessage(obj)) {
       const cloned = obj.clone() as Record<string, unknown>;
       seen.set(node, cloned);
       for (const key of Object.keys(obj)) {
         const val = obj[key];
         const fieldPath = joinFieldPath(currentPath, key);
-        const matched = matchUnsupportedField(key, val, obj, typeName, currentPath, version);
+        const matched = matchFieldRule(key, val, obj, typeName, currentPath, version, false);
         if (matched) {
           resetProtoFieldToZero(cloned, key, val);
           continue;
@@ -875,12 +1128,13 @@ export function sanitizeForProtocolVersion<T>(
     for (const key of Object.keys(obj)) {
       const val = obj[key];
       const fieldPath = joinFieldPath(currentPath, key);
-      const matched = matchUnsupportedField(key, val, obj, typeName, currentPath, version);
+      // Strip higher-version keys from plain objects / SDK classes even when they hold
+      // explicit zero/default values so EIP-712 type builders never emit v37 fields on v36.
+      const matched = matchFieldRule(key, val, obj, typeName, currentPath, version, true);
       if (matched) {
-        // Strip unsupported field completely from plain objects and SDK classes
         continue;
       }
-      out[key] = cloneAndSanitize(val, fieldPath);
+      defineOwnDataProperty(out, key, cloneAndSanitize(val, fieldPath));
     }
 
     return out;
@@ -895,6 +1149,7 @@ export function sanitizeForProtocolVersion<T>(
  * - If `protocolCompatMode === 'off'` -> no-op.
  * - If `protocolCompatMode === 'strict'` (or omitted when `protocolVersion` is set) -> `assertProtocolCompatible`.
  * - If `protocolCompatMode === 'strip'` -> `sanitizeForProtocolVersion`.
+ * - Throws `RangeError` if `protocolCompatMode` is an unrecognized value.
  *
  * @category Protocol Version
  */
@@ -903,14 +1158,20 @@ export function applyProtocolCompatibility<T>(payload: T, options?: ProtocolComp
     return payload;
   }
   const hasExplicitVersion = options.protocolVersion !== undefined;
-  const mode: ProtocolCompatMode = options.protocolCompatMode ?? (hasExplicitVersion ? 'strict' : 'off');
+  const mode: ProtocolCompatMode =
+    options.protocolCompatMode !== undefined
+      ? assertValidProtocolCompatMode(options.protocolCompatMode)
+      : hasExplicitVersion
+        ? 'strict'
+        : 'off';
   if (mode === 'off') {
     return payload;
   }
   const targetVersion = options.protocolVersion ?? getDefaultChainProtocolVersion();
+  const resolverOpts = options.anyResolver ? { anyResolver: options.anyResolver } : undefined;
   if (mode === 'strict') {
-    assertProtocolCompatible(payload, targetVersion);
+    assertProtocolCompatible(payload, targetVersion, resolverOpts);
     return payload;
   }
-  return sanitizeForProtocolVersion(payload, targetVersion);
+  return sanitizeForProtocolVersion(payload, targetVersion, resolverOpts);
 }
