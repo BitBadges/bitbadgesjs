@@ -9,16 +9,40 @@ import type { Finding } from '../review-types.js';
 import type { UxCheck } from './shared.js';
 
 function unwrapJsonValue(v: unknown, key: string): unknown {
-  if ((typeof v === 'object' && v !== null) || typeof v === 'bigint') {
+  if ((typeof v === 'object' && v !== null) || typeof v === 'function' || typeof v === 'bigint') {
     const toJSON = (v as { toJSON?: unknown }).toJSON;
     if (typeof toJSON === 'function') {
       v = toJSON.call(v, key);
     }
   }
   if (typeof v === 'object' && v !== null) {
-    if (v instanceof Number) return Number(v);
-    if (v instanceof String) return String(v);
-    if (v instanceof Boolean) return v.valueOf();
+    if (v instanceof Number) {
+      try {
+        Number.prototype.valueOf.call(v);
+        return Number(v);
+      } catch {
+        // Plain object inheriting Number.prototype without [[NumberData]] slot serializes as {}
+      }
+    } else if (v instanceof String) {
+      try {
+        String.prototype.valueOf.call(v);
+        return String(v);
+      } catch {
+        // Plain object inheriting String.prototype without [[StringData]] slot serializes as {}
+      }
+    } else if (v instanceof Boolean) {
+      try {
+        return Boolean.prototype.valueOf.call(v);
+      } catch {
+        // Plain object inheriting Boolean.prototype without [[BooleanData]] slot serializes as {}
+      }
+    } else if (v instanceof BigInt) {
+      try {
+        return BigInt.prototype.valueOf.call(v);
+      } catch {
+        // Plain object inheriting BigInt.prototype without [[BigIntData]] slot serializes as {}
+      }
+    }
   }
   return v;
 }
@@ -38,9 +62,11 @@ function normalizeJsonPrimitive(v: unknown, inArray: boolean): unknown {
 }
 
 /**
- * Structural equality predicate with exact `JSON.stringify(a) === JSON.stringify(b)` semantics
- * (preserving key order, `toJSON` hooks, wrapper objects, `NaN`/`Infinity` -> `null`, omitted
- * object keys, and `null`-coerced array holes) without allocating serialized JSON strings.
+ * Structural equality predicate matching `JSON.stringify(a) === JSON.stringify(b)` on all
+ * JSON-serializable values (preserving key order, `toJSON` hooks, boxed primitives,
+ * `NaN`/`Infinity` -> `null`, omitted object keys, and `null`-coerced array holes) without
+ * allocating serialized JSON strings. Short-circuits on the first structural mismatch, so
+ * unvisited unserializable (`BigInt` / circular) subtrees behind an earlier difference return `false`.
  */
 export function jsonStringifyEqual(a: unknown, b: unknown): boolean {
   return jsonEqualWalk(a, b, '', false, false, null, null);
@@ -65,11 +91,7 @@ function jsonEqualWalk(
   if (isJsonOmitted(a)) return isJsonOmitted(b);
   if (isJsonOmitted(b)) return false;
 
-  if (a === b) {
-    if (a === null || typeof a !== 'object') return true;
-    if (seenA?.has(a) || seenB?.has(b as object)) {
-      throw new TypeError('Converting circular structure to JSON');
-    }
+  if (a === b && (a === null || typeof a !== 'object')) {
     return true;
   }
 

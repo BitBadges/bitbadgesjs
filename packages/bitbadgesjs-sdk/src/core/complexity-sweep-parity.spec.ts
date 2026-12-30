@@ -1015,12 +1015,49 @@ describe('review-ux/diff.ts jsonStringifyEqual exact JSON.stringify parity', () 
       expect(jsonStringifyEqual(a, b)).toBe(JSON.stringify(a) === JSON.stringify(b));
     }
 
-    // Circular structures must throw TypeError just like JSON.stringify
+    // Circular structures (distinct refs AND same-ref) must throw TypeError just like JSON.stringify
     const cycA: any = { x: 1 };
     cycA.self = cycA;
     const cycB: any = { x: 1 };
     cycB.self = cycB;
     expect(() => jsonStringifyEqual(cycA, cycB)).toThrow(TypeError);
+    expect(() => jsonStringifyEqual(cycA, cycA)).toThrow(TypeError);
+    expect(() => jsonStringifyEqual({ a: cycA }, { a: cycA })).toThrow(TypeError);
+
+    // Function with custom .toJSON
+    const fnWithToJson = Object.assign(() => {}, { toJSON: () => ({ fn: 1 }) });
+    expect(jsonStringifyEqual(fnWithToJson, { fn: 1 })).toBe(true);
+    expect(jsonStringifyEqual({ f: fnWithToJson }, { f: { fn: 1 } })).toBe(true);
+    expect(jsonStringifyEqual(fnWithToJson, { fn: 2 })).toBe(false);
+
+    // Prototype-only objects without internal [[NumberData]] / [[StringData]] / [[BooleanData]] slots
+    const protoNum = Object.create(Number.prototype);
+    const protoStr = Object.create(String.prototype);
+    const protoBool = Object.create(Boolean.prototype);
+    expect(jsonStringifyEqual(protoNum, {})).toBe(JSON.stringify(protoNum) === JSON.stringify({}));
+    expect(jsonStringifyEqual(protoStr, {})).toBe(JSON.stringify(protoStr) === JSON.stringify({}));
+    expect(jsonStringifyEqual(protoBool, {})).toBe(JSON.stringify(protoBool) === JSON.stringify({}));
+
+    // Boxed Boolean with overridden valueOf must read [[BooleanData]] slot (true), not custom valueOf (false)
+    const trickyBool = Object.assign(new Boolean(true), { valueOf: () => false });
+    expect(jsonStringifyEqual(trickyBool, true)).toBe(JSON.stringify(trickyBool) === JSON.stringify(true));
+    expect(jsonStringifyEqual(trickyBool, false)).toBe(JSON.stringify(trickyBool) === JSON.stringify(false));
+
+    // Same-ref BigInt, boxed Object(1n), and Object.create(BigInt.prototype) when BigInt.prototype.toJSON is absent
+    const origBigIntToJSON = (BigInt.prototype as any).toJSON;
+    try {
+      delete (BigInt.prototype as any).toJSON;
+      const biObj = { n: 1n };
+      const boxedBi = Object(1n);
+      const protoBigInt = Object.create(BigInt.prototype);
+      expect(jsonStringifyEqual(protoBigInt, {})).toBe(JSON.stringify(protoBigInt) === JSON.stringify({}));
+      expect(() => jsonStringifyEqual(biObj, biObj)).toThrow(TypeError);
+      expect(() => jsonStringifyEqual({ a: biObj }, { a: biObj })).toThrow(TypeError);
+      expect(() => jsonStringifyEqual(boxedBi, boxedBi)).toThrow(TypeError);
+      expect(() => jsonStringifyEqual(boxedBi, '1')).toThrow(TypeError);
+    } finally {
+      (BigInt.prototype as any).toJSON = origBigIntToJSON;
+    }
 
     for (let i = 0; i < 1000; i++) {
       const a = genRandomJsonValue(rng, 3);
