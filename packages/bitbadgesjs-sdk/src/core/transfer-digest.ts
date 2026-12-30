@@ -284,6 +284,102 @@ function canonicalizeBalancesForDigest<T extends NumberType>(
     const entryXKeys: Array<string | undefined> = new Array(group.length);
     const slabsByX = new Map<string, { tokenIds: CanonicalRange[]; ownershipTimes: CanonicalRange[] }>();
 
+    // For larger groups, maintain active X-interval coverage incrementally via a cover-count
+    // segment tree over coordinate-compressed X endpoints so reading merged X runs takes
+    // O(M log U_x) (output-sensitive, zero per-slab sorting) instead of O(N log N) per Y-event.
+    const useSegTree = group.length > 4;
+    let xs: bigint[] = [];
+    let segM = 0;
+    let groupXSegs: Array<Array<{ l: number; r: number }>> = [];
+    let segCover: Int32Array = new Int32Array(0);
+    let segAny: Uint8Array = new Uint8Array(0);
+    let segAll: Uint8Array = new Uint8Array(0);
+
+    if (useSegTree) {
+      const rawXs: bigint[] = [];
+      for (let idx = 0; idx < group.length; idx++) {
+        const tIds = group[idx].tokenIds;
+        // complexity-ok: one-time coordinate collection over group ranges before Y-sweep
+        for (let r = 0; r < tIds.length; r++) {
+          rawXs.push(tIds[r].start, tIds[r].end + 1n);
+        }
+      }
+      // complexity-ok: one-time X coordinate sort per distinct amount group
+      rawXs.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      xs = [rawXs[0]];
+      for (let i = 1; i < rawXs.length; i++) {
+        if (rawXs[i] !== rawXs[i - 1]) xs.push(rawXs[i]);
+      }
+      const xToIdx = new Map<bigint, number>();
+      for (let i = 0; i < xs.length; i++) xToIdx.set(xs[i], i);
+
+      segM = xs.length - 1;
+      groupXSegs = new Array(group.length);
+      for (let idx = 0; idx < group.length; idx++) {
+        const tIds = group[idx].tokenIds;
+        const segs = new Array<{ l: number; r: number }>(tIds.length);
+        // complexity-ok: one-time X range compression per entry
+        for (let r = 0; r < tIds.length; r++) {
+          segs[r] = { l: xToIdx.get(tIds[r].start)!, r: xToIdx.get(tIds[r].end + 1n)! - 1 };
+        }
+        groupXSegs[idx] = segs;
+      }
+
+      const treeLen = segM * 4;
+      segCover = new Int32Array(treeLen);
+      segAny = new Uint8Array(treeLen);
+      segAll = new Uint8Array(treeLen);
+    }
+
+    const segUpdate = (node: number, nl: number, nr: number, ql: number, qr: number, delta: number) => {
+      if (ql <= nl && nr <= qr) {
+        segCover[node] += delta;
+        if (segCover[node] > 0) {
+          segAny[node] = 1;
+          segAll[node] = 1;
+        } else if (nl === nr) {
+          segAny[node] = 0;
+          segAll[node] = 0;
+        } else {
+          const l = node << 1;
+          const r = l | 1;
+          segAny[node] = segAny[l] | segAny[r];
+          segAll[node] = segAll[l] & segAll[r];
+        }
+        return;
+      }
+      const mid = (nl + nr) >>> 1;
+      const l = node << 1;
+      const r = l | 1;
+      if (ql <= mid) segUpdate(l, nl, mid, ql, qr, delta);
+      if (qr > mid) segUpdate(r, mid + 1, nr, ql, qr, delta);
+      if (segCover[node] > 0) {
+        segAny[node] = 1;
+        segAll[node] = 1;
+      } else {
+        segAny[node] = segAny[l] | segAny[r];
+        segAll[node] = segAll[l] & segAll[r];
+      }
+    };
+
+    const segCollect = (node: number, nl: number, nr: number, out: CanonicalRange[]) => {
+      if (!segAny[node]) return;
+      if (segAll[node]) {
+        const start = xs[nl];
+        const end = xs[nr + 1] - 1n;
+        const len = out.length;
+        if (len > 0 && out[len - 1].end + 1n === start) {
+          out[len - 1].end = end;
+        } else {
+          out.push({ start, end });
+        }
+        return;
+      }
+      const mid = (nl + nr) >>> 1;
+      segCollect(node << 1, nl, mid, out);
+      segCollect((node << 1) | 1, mid + 1, nr, out);
+    };
+
     const evLen = events.length;
     let ei = 0;
     while (ei < evLen) {
@@ -295,6 +391,13 @@ function canonicalizeBalancesForDigest<T extends NumberType>(
           if (activePos[idx] === -1) {
             activePos[idx] = activeEntries.length;
             activeEntries.push(idx);
+            if (useSegTree) {
+              const segs = groupXSegs[idx];
+              // complexity-ok: O(log U_x) segment-tree insert per entering range
+              for (let s = 0; s < segs.length; s++) {
+                segUpdate(1, 0, segM - 1, segs[s].l, segs[s].r, 1);
+              }
+            }
           }
         } else {
           const pos = activePos[idx];
@@ -304,6 +407,13 @@ function canonicalizeBalancesForDigest<T extends NumberType>(
             activePos[lastIdx] = pos;
             activeEntries.pop();
             activePos[idx] = -1;
+            if (useSegTree) {
+              const segs = groupXSegs[idx];
+              // complexity-ok: O(log U_x) segment-tree remove per leaving range
+              for (let s = 0; s < segs.length; s++) {
+                segUpdate(1, 0, segM - 1, segs[s].l, segs[s].r, -1);
+              }
+            }
           }
         }
         ei++;
@@ -324,10 +434,16 @@ function canonicalizeBalancesForDigest<T extends NumberType>(
         const idx = activeEntries[0];
         mergedX = group[idx].tokenIds;
         xKey = entryXKeys[idx] ?? (entryXKeys[idx] = encodeCanonicalRangesKey(mergedX));
+      } else if (useSegTree) {
+        mergedX = [];
+        segCollect(1, 0, segM - 1, mergedX);
+        xKey = encodeCanonicalRangesKey(mergedX);
       } else {
         const coveredTokenIds: CanonicalRange[] = [];
+        // complexity-ok: bounded tiny-group fast path (group.length <= 4)
         for (let a = 0; a < activeEntries.length; a++) {
           const tIds = group[activeEntries[a]].tokenIds;
+          // complexity-ok: bounded tiny-group fast path (group.length <= 4)
           for (let r = 0; r < tIds.length; r++) {
             coveredTokenIds.push({ start: tIds[r].start, end: tIds[r].end });
           }

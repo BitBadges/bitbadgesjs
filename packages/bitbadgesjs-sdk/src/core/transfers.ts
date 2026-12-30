@@ -233,21 +233,127 @@ export const createBalanceMapForOffChainBalances = <T extends NumberType>(transf
     throw new Error('durationFromTimestamp is not supported in createBalanceMapForOffChainBalances');
   }
 
-  const transfers = getTransfersFromTransfersWithIncrements(transfersWithIncrements, 0n as T);
-  //Calculate new balances of the toAddresses
-  for (let idx = 0; idx < transfers.length; idx++) {
-    const transfer = transfers[idx];
-    for (let j = 0; j < transfer.toAddresses.length; j++) {
-      const address = transfer.toAddresses[j];
-      const bitbadgesAddress = convertToBitBadgesAddress(address);
-
-      let currBalances = balanceMap[bitbadgesAddress];
-      if (!currBalances) {
-        currBalances = new BalanceArray<T>();
-        balanceMap[bitbadgesAddress] = currBalances;
-      }
-      currBalances.addBalances(transfer.balances);
+  // Memoize Bech32 address normalization and accumulate pending balances per address
+  // so each unique recipient executes a single O(K log K) addBalances sweep instead of
+  // O(K^2 log K) incremental addBalances calls inside the transfer loop.
+  const addressCache = new Map<string, string>();
+  const resolveAddress = (addr: BitBadgesAddress): string => {
+    if (typeof addr !== 'string') {
+      return convertToBitBadgesAddress(addr);
     }
+    let cached = addressCache.get(addr);
+    if (cached === undefined) {
+      cached = convertToBitBadgesAddress(addr);
+      addressCache.set(addr, cached);
+    }
+    return cached;
+  };
+
+  interface PendingRecipient {
+    balances: iBalance<T>[];
+    activeType?: string;
+  }
+
+  const pendingByAddr = new Map<string, PendingRecipient>();
+
+  const appendBalancesForAddress = (address: BitBadgesAddress, batch: readonly iBalance<T>[]) => {
+    const bitbadgesAddress = resolveAddress(address);
+    let entry = pendingByAddr.get(bitbadgesAddress);
+    if (!entry) {
+      entry = { balances: [], activeType: undefined };
+      pendingByAddr.set(bitbadgesAddress, entry);
+    }
+    if (batch.length === 0) return;
+
+    // Validate eagerly in exact applyBalancesDelta2D order so error semantics match
+    // sequential currBalances.addBalances(batch) calls identically.
+    let sampleType: string | undefined = entry.activeType;
+    let addedAnyNonZero = false;
+    let nonZeroType: string | undefined = entry.activeType;
+    for (let i = 0; i < batch.length; i++) {
+      const b = batch[i];
+      if (b.tokenIds.length === 0) {
+        throw new Error('invalid idRanges');
+      }
+      const amtType = typeof b.amount;
+      if (sampleType !== undefined && amtType !== sampleType) {
+        throw new Error('mismatched types for uint64 addition');
+      }
+      if (sampleType === undefined) {
+        sampleType = amtType;
+      }
+      if (b.ownershipTimes.length === 0) continue;
+      const amtBig = BigInt(b.amount);
+      if (amtBig < 0n) {
+        throw new Error('Negative inputs are not allowed for uint64 addition');
+      }
+      if (amtBig === 0n) continue;
+      entry.balances.push(b);
+      addedAnyNonZero = true;
+      if (nonZeroType === undefined) {
+        nonZeroType = amtType;
+      }
+    }
+    if (addedAnyNonZero && entry.activeType === undefined) {
+      entry.activeType = nonZeroType;
+    }
+  };
+
+  for (let tIdx = 0; tIdx < transfersWithIncrements.length; tIdx++) {
+    const transferRaw = transfersWithIncrements[tIdx];
+    const { toAddressesLength, incrementTokenIdsBy, incrementOwnershipTimesBy } = transferRaw;
+    const toAddresses = transferRaw.toAddresses;
+    const baseBalances = BalanceArray.From(transferRaw.balances);
+
+    if (incrementTokenIdsBy || incrementOwnershipTimesBy) {
+      const length = toAddressesLength ? Number(toAddressesLength) : toAddresses.length;
+      const currBalances = baseBalances;
+      const incTok = incrementTokenIdsBy || 0n;
+      const incOwn = incrementOwnershipTimesBy || 0n;
+
+      for (let i = 0; i < length; i++) {
+        // Snapshot current step's balances without allocating full Transfer wrapper instances
+        const stepBatch: iBalance<T>[] = new Array(currBalances.length);
+        for (let bIdx = 0; bIdx < currBalances.length; bIdx++) {
+          const bal = currBalances[bIdx];
+          const tIds = new Array<{ start: T; end: T }>(bal.tokenIds.length);
+          for (let r = 0; r < bal.tokenIds.length; r++) {
+            const tr = bal.tokenIds[r];
+            tIds[r] = { start: tr.start, end: tr.end };
+          }
+          const oTimes = new Array<{ start: T; end: T }>(bal.ownershipTimes.length);
+          for (let r = 0; r < bal.ownershipTimes.length; r++) {
+            const or = bal.ownershipTimes[r];
+            oTimes[r] = { start: or.start, end: or.end };
+          }
+          stepBatch[bIdx] = { amount: bal.amount, tokenIds: tIds, ownershipTimes: oTimes };
+        }
+
+        appendBalancesForAddress(toAddresses[i], stepBatch);
+
+        for (let bIdx = 0; bIdx < currBalances.length; bIdx++) {
+          const bal = currBalances[bIdx];
+          for (let r = 0; r < bal.tokenIds.length; r++) {
+            const tr = bal.tokenIds[r];
+            tr.start = safeAddKeepLeft(tr.start, incTok);
+            tr.end = safeAddKeepLeft(tr.end, incTok);
+          }
+          for (let r = 0; r < bal.ownershipTimes.length; r++) {
+            const or = bal.ownershipTimes[r];
+            or.start = safeAddKeepLeft(or.start, incOwn);
+            or.end = safeAddKeepLeft(or.end, incOwn);
+          }
+        }
+      }
+    } else {
+      for (let j = 0; j < toAddresses.length; j++) {
+        appendBalancesForAddress(toAddresses[j], baseBalances);
+      }
+    }
+  }
+
+  for (const [bitbadgesAddress, entry] of pendingByAddr.entries()) {
+    balanceMap[bitbadgesAddress] = entry.balances.length > 0 ? addBalances<T>(entry.balances, []) : new BalanceArray<T>();
   }
 
   return balanceMap;
@@ -397,11 +503,12 @@ export const getTransfersFromTransfersWithIncrements = <T extends NumberType>(
       }
 
       for (let i = 0; i < length; i++) {
+        // new Transfer(...) always clones balances via BalanceArray.From(transfer.balances)
         transfers.push(
           new Transfer({
             ...transfer,
             toAddresses: [transfer.toAddresses[i]],
-            balances: currBalances.clone()
+            balances: currBalances
           })
         );
 

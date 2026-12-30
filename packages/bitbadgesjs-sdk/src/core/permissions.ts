@@ -15,9 +15,11 @@ import type {
   iUserPermissionsWithDetails
 } from '@/interfaces/types/permissions.js';
 import type { JsonReadOptions, JsonValue } from '@bufbuild/protobuf';
+import { GO_MAX_UINT_64 } from '../common/math.js';
 import { BigIntify, Stringify, type NumberType } from '../common/string-numbers.js';
 import * as prototokenization from '../proto/tokenization/permissions_pb.js';
 import { AddressList, convertListIdToBech32 } from './addressLists.js';
+import { StaticIntervalTree } from './interval-index.js';
 import type { UniversalPermission, UniversalPermissionDetails } from './overlaps.js';
 import { GetFirstMatchOnly, getOverlapsAndNonOverlaps, universalPermissionDetailsOverlap } from './overlaps.js';
 import { UintRange, UintRangeArray } from './uintRanges.js';
@@ -1238,10 +1240,73 @@ function checkNotForbiddenForAllOverlaps(
     }
   }
 
+  if (detailsToCheck.length === 0) {
+    return null;
+  }
+
   // Validate that for each updated timeline time, the current time is permitted
   // We iterate through all explicitly defined permissions (permissionDetails)
-  // Pre-filter by permanentlyForbiddenTimes and use zero-alloc 8D overlap check while
-  // preserving exact outer (permissionDetails) -> inner (detailsToCheck) error ordering.
+  // Pre-filter by permanentlyForbiddenTimes and lazily index `detailsToCheck` on its most
+  // selective active interval dimension (`O((P + D) log D)` instead of `O(P * D)`) while
+  // preserving exact outer (permissionDetails) error ordering.
+  type IntervalDim = 'tokenId' | 'timelineTime' | 'transferTime' | 'ownershipTime';
+  type DetailIndex = { dim: IntervalDim; tree: StaticIntervalTree<UniversalPermissionDetails> };
+  let indexInitialized = false;
+  let detailIndex: DetailIndex | null = null;
+
+  const buildDetailIndex = (): DetailIndex | null => {
+    if (detailsToCheck.length < 16) return null;
+
+    const candidates: IntervalDim[] = [];
+    if (usesTokenIds) candidates.push('tokenId');
+    if (usesTimelineTimes) candidates.push('timelineTime');
+    if (usesTransferTimes) candidates.push('transferTime');
+    if (usesOwnershipTimes) candidates.push('ownershipTime');
+    if (candidates.length === 0) return null;
+
+    const sampleLen = detailsToCheck.length < 32 ? detailsToCheck.length : 32;
+    let bestDim: IntervalDim | null = null;
+    let bestAvgSpan = GO_MAX_UINT_64 + 1n;
+
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const dim = candidates[ci];
+      const r0 = detailsToCheck[0][dim];
+      const firstStart = typeof r0.start === 'bigint' ? r0.start : BigInt(r0.start);
+      const firstEnd = typeof r0.end === 'bigint' ? r0.end : BigInt(r0.end);
+      let spanSum = firstEnd >= firstStart ? firstEnd - firstStart : 0n;
+      let hasVariance = !(firstStart === 1n && firstEnd === GO_MAX_UINT_64);
+
+      for (let si = 1; si < sampleLen; si++) {
+        const r = detailsToCheck[si][dim];
+        const s = typeof r.start === 'bigint' ? r.start : BigInt(r.start);
+        const e = typeof r.end === 'bigint' ? r.end : BigInt(r.end);
+        if (s !== firstStart || e !== firstEnd) hasVariance = true;
+        if (e >= s) spanSum += e - s;
+      }
+
+      if (!hasVariance) continue;
+      const avgSpan = spanSum / BigInt(sampleLen);
+      if (bestDim === null || avgSpan < bestAvgSpan) {
+        bestDim = dim;
+        bestAvgSpan = avgSpan;
+      }
+    }
+
+    if (bestDim === null) return null;
+    const entries = new Array<{ start: bigint; end: bigint; origIdx: number; item: UniversalPermissionDetails }>(detailsToCheck.length);
+    for (let di = 0; di < detailsToCheck.length; di++) {
+      const d = detailsToCheck[di];
+      const r = d[bestDim];
+      entries[di] = {
+        start: typeof r.start === 'bigint' ? r.start : BigInt(r.start),
+        end: typeof r.end === 'bigint' ? r.end : BigInt(r.end),
+        origIdx: di,
+        item: d
+      };
+    }
+    return { dim: bestDim, tree: new StaticIntervalTree(entries) };
+  };
+
   const blockTime = time ?? BigInt(Date.now());
   for (let pi = 0; pi < permissionDetails.length; pi++) {
     const permissionDetail = permissionDetails[pi];
@@ -1249,46 +1314,66 @@ function checkNotForbiddenForAllOverlaps(
       continue;
     }
 
-    for (let di = 0; di < detailsToCheck.length; di++) {
-      const detailToCheck = detailsToCheck[di];
-      if (universalPermissionDetailsOverlap(permissionDetail, detailToCheck)) {
-        const err = checkNotForbidden(permissionDetail, blockTime);
-        if (err) {
-          let errStr = err.message;
-          if (usesTimelineTimes) {
-            errStr += ` for the timeline times ${new Date(Number(permissionDetail.timelineTime.start)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.timelineTime.start)).toLocaleTimeString()} to ${new Date(Number(permissionDetail.timelineTime.end)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.timelineTime.end)).toLocaleTimeString()}`;
-          }
+    if (!indexInitialized) {
+      indexInitialized = true;
+      detailIndex = buildDetailIndex();
+    }
 
-          if (usesTransferTimes) {
-            errStr += ` for the transfer times ${new Date(Number(permissionDetail.transferTime.start)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.transferTime.start)).toLocaleTimeString()} to ${new Date(Number(permissionDetail.transferTime.end)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.transferTime.end)).toLocaleTimeString()}`;
-          }
-
-          if (usesTokenIds) {
-            errStr += ` for the token ids ${permissionDetail.tokenId.start} to ${permissionDetail.tokenId.end}`;
-          }
-
-          if (usesOwnershipTimes) {
-            errStr += ` for the ownership times ${new Date(Number(permissionDetail.ownershipTime.start)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.ownershipTime.start)).toLocaleTimeString()} to ${new Date(Number(permissionDetail.ownershipTime.end)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.ownershipTime.end)).toLocaleTimeString()}`;
-          }
-
-          if (usesToLists) {
-            errStr += ` for the to lists ${permissionDetail.toList.listId}`;
-          }
-
-          if (usesFromLists) {
-            errStr += ` for the from lists ${permissionDetail.fromList.listId}`;
-          }
-
-          if (usesInitiatedByLists) {
-            errStr += ` for the initiated by lists ${permissionDetail.initiatedByList.listId}`;
-          }
-
-          if (usesApprovalIdLists) {
-            errStr += ` for the approval id ${permissionDetail.approvalIdList.listId}`;
-          }
-
-          return new Error(errStr);
+    let hasOverlap = false;
+    if (detailIndex !== null) {
+      const pr = permissionDetail[detailIndex.dim];
+      const pStart = typeof pr.start === 'bigint' ? pr.start : BigInt(pr.start);
+      const pEnd = typeof pr.end === 'bigint' ? pr.end : BigInt(pr.end);
+      hasOverlap = detailIndex.tree.hasOverlapMatching(pStart, pEnd, (detailToCheck) =>
+        universalPermissionDetailsOverlap(permissionDetail, detailToCheck)
+      );
+    } else {
+      // complexity-ok: fallback for tiny inputs (D < 16) or when all active interval dims are identical full ranges
+      for (let di = 0; di < detailsToCheck.length; di++) {
+        if (universalPermissionDetailsOverlap(permissionDetail, detailsToCheck[di])) {
+          hasOverlap = true;
+          break;
         }
+      }
+    }
+
+    if (hasOverlap) {
+      const err = checkNotForbidden(permissionDetail, blockTime);
+      if (err) {
+        let errStr = err.message;
+        if (usesTimelineTimes) {
+          errStr += ` for the timeline times ${new Date(Number(permissionDetail.timelineTime.start)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.timelineTime.start)).toLocaleTimeString()} to ${new Date(Number(permissionDetail.timelineTime.end)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.timelineTime.end)).toLocaleTimeString()}`;
+        }
+
+        if (usesTransferTimes) {
+          errStr += ` for the transfer times ${new Date(Number(permissionDetail.transferTime.start)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.transferTime.start)).toLocaleTimeString()} to ${new Date(Number(permissionDetail.transferTime.end)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.transferTime.end)).toLocaleTimeString()}`;
+        }
+
+        if (usesTokenIds) {
+          errStr += ` for the token ids ${permissionDetail.tokenId.start} to ${permissionDetail.tokenId.end}`;
+        }
+
+        if (usesOwnershipTimes) {
+          errStr += ` for the ownership times ${new Date(Number(permissionDetail.ownershipTime.start)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.ownershipTime.start)).toLocaleTimeString()} to ${new Date(Number(permissionDetail.ownershipTime.end)).toLocaleDateString() + ' ' + new Date(Number(permissionDetail.ownershipTime.end)).toLocaleTimeString()}`;
+        }
+
+        if (usesToLists) {
+          errStr += ` for the to lists ${permissionDetail.toList.listId}`;
+        }
+
+        if (usesFromLists) {
+          errStr += ` for the from lists ${permissionDetail.fromList.listId}`;
+        }
+
+        if (usesInitiatedByLists) {
+          errStr += ` for the initiated by lists ${permissionDetail.initiatedByList.listId}`;
+        }
+
+        if (usesApprovalIdLists) {
+          errStr += ` for the approval id ${permissionDetail.approvalIdList.listId}`;
+        }
+
+        return new Error(errStr);
       }
     }
   }
