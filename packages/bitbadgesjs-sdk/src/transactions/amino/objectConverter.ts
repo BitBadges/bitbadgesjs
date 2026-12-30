@@ -108,7 +108,7 @@ import {
   MsgExitSwapExternAmountOutResponse
 } from '@/proto/gamm/v1beta1/tx_pb.js';
 import { MsgCreateBalancerPool, MsgCreateBalancerPoolResponse } from '@/proto/gamm/poolmodels/balancer/tx_pb.js';
-import { registerProtoAnyResolver } from '@/core/protocolVersion.js';
+import { createProtoAnyResolver, type ProtoAnyResolver } from '@/core/protocolVersion.js';
 
 export const ProtoTypeRegistry: ReturnType<typeof createRegistry> = createRegistry(
   MsgSendWithAliasRouting,
@@ -224,27 +224,11 @@ export const ProtoTypeRegistry: ReturnType<typeof createRegistry> = createRegist
   PercentageDecisionPolicy
 );
 
-// Register ProtoTypeRegistry as the default google.protobuf.Any unpacker/packer
-// for protocol compatibility checks (dependency-inverted to prevent circular deps).
-registerProtoAnyResolver({
-  unpack(typeUrl: string, value: Uint8Array) {
-    const slashIdx = typeUrl.lastIndexOf('/');
-    const typeName = slashIdx >= 0 ? typeUrl.slice(slashIdx + 1) : typeUrl;
-    const msgType = ProtoTypeRegistry.findMessage(typeName);
-    if (!msgType) return undefined;
-    try {
-      return msgType.fromBinary(value);
-    } catch {
-      return undefined;
-    }
-  },
-  pack(message: unknown) {
-    if (message && typeof (message as { toBinary?: () => Uint8Array }).toBinary === 'function') {
-      return (message as { toBinary: () => Uint8Array }).toBinary();
-    }
-    return undefined;
-  }
-});
+/**
+ * Side-effect-free `ProtoAnyResolver` backed by the full `ProtoTypeRegistry`.
+ * Passed explicitly by transaction and EIP-712 entrypoints (no module-load side effects).
+ */
+export const PROTO_REGISTRY_ANY_RESOLVER: ProtoAnyResolver = createProtoAnyResolver(ProtoTypeRegistry);
 
 /**
  * Set of utilities to convert between wrapped Protobuf Messages, Protobuf-

@@ -10,10 +10,8 @@ import {
   assertProtocolCompatible,
   findUnsupportedProtocolFields,
   getDefaultChainProtocolVersion,
-  getProtoAnyResolver,
   getProtocolFeaturesForVersion,
   parseChainUpgradeVersion,
-  registerProtoAnyResolver,
   resetDefaultChainProtocolVersion,
   sanitizeForProtocolVersion,
   setDefaultChainProtocolVersion,
@@ -745,24 +743,19 @@ describe('protocolVersion hardening & regression coverage', () => {
     const v37Payload = createTransactionPayload(makeTxContext({ protocolVersion: CHAIN_PROTOCOL_V37 }), v37Exec);
     expect((v37Payload.eip712!.message.msg0 as any).value.msgs[0].value.transferDigest).toBe(SAMPLE_DIGEST);
 
-    // Defense-in-depth in buildEIP712TypedData even when Any resolver is absent
-    const prevResolver = getProtoAnyResolver();
-    registerProtoAnyResolver(undefined);
-    try {
-      expect(() =>
-        buildEIP712TypedData({
-          messages: [v37Exec],
-          cosmosChainId: 'bitbadges-1',
-          eip155ChainId: 50024,
-          fee: { amount: '1000', denom: 'ubadge', gas: '200000' },
-          sequence: '1',
-          accountNumber: '42',
-          protocolVersion: CHAIN_PROTOCOL_V36
-        })
-      ).toThrow(ProtocolVersionError);
-    } finally {
-      registerProtoAnyResolver(prevResolver);
-    }
+    // Defense-in-depth in buildEIP712TypedData even when Any unpacking is disabled (anyResolver: null)
+    expect(() =>
+      buildEIP712TypedData({
+        messages: [v37Exec],
+        cosmosChainId: 'bitbadges-1',
+        eip155ChainId: 50024,
+        fee: { amount: '1000', denom: 'ubadge', gas: '200000' },
+        sequence: '1',
+        accountNumber: '42',
+        protocolVersion: CHAIN_PROTOCOL_V36,
+        anyResolver: null
+      })
+    ).toThrow(ProtocolVersionError);
   });
 
   it('propagates per-tx protocolVersion and protocolCompatMode through BitBadgesSigningClient simulation paths', async () => {
@@ -933,6 +926,35 @@ describe('protocolVersion hardening & regression coverage', () => {
       'QueryResolveDenomResponse.wrapperPath',
       'QueryResolveDenomResponse.aliasPath'
     ]);
+
+    // Wire-encoded string "0" on QueryResolveDenomResponse string fields is non-empty on v36
+    const zeroStrResp = new protoQuery.QueryResolveDenomResponse({
+      collectionId: '0',
+      matchedTokenId: '0'
+    });
+    const zeroStrViolations = findUnsupportedProtocolFields(zeroStrResp, CHAIN_PROTOCOL_V36);
+    expect(zeroStrViolations.map((v) => v.protoField)).toEqual([
+      'QueryResolveDenomResponse.collectionId',
+      'QueryResolveDenomResponse.matchedTokenId'
+    ]);
+  });
+
+  it('sanitizes shared object references independently per parent context bucket without cross-context corruption', () => {
+    const shared = { algorithm: 2, note: 'keep' };
+    const payload = {
+      unrelatedMeta: shared,
+      ethSignatureChallenges: [shared]
+    };
+
+    const sanitized = sanitizeForProtocolVersion(payload, CHAIN_PROTOCOL_V36);
+    // Unrelated context keeps generic `algorithm: 2`
+    expect(sanitized.unrelatedMeta.algorithm).toBe(2);
+    expect(sanitized.unrelatedMeta.note).toBe('keep');
+    // Explicit ETHSignatureChallenge context strips `algorithm`
+    expect('algorithm' in sanitized.ethSignatureChallenges[0]).toBe(false);
+    expect(sanitized.ethSignatureChallenges[0].note).toBe('keep');
+    // Original shared object unmutated
+    expect(shared.algorithm).toBe(2);
   });
 
   it('rejects unrecognized protocolCompatMode values with RangeError', () => {

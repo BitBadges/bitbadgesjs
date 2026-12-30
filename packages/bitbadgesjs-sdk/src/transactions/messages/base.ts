@@ -15,11 +15,13 @@ import { convertMessageToPrecompileCall, convertMessagesToExecuteMultiple, areAl
 import { buildEIP712TypedData, eip155ChainIdFromCosmosChainId } from '@/eip712/build.js';
 import type { EIP712TypedData } from '@/eip712/types.js';
 import {
+  ProtocolVersionError,
   applyProtocolCompatibility,
   type ChainProtocolVersion,
   type ProtocolCompatMode,
   type ProtocolCompatOptions
 } from '@/core/protocolVersion.js';
+import { PROTO_REGISTRY_ANY_RESOLVER } from '../amino/objectConverter.js';
 
 interface LegacyTxContext {
   chain: Chain;
@@ -287,7 +289,11 @@ export const createTransactionPayload = (
   const txContext: LegacyTxContext | null = wrapExternalTxContext(context);
   const protocolCompat: ProtocolCompatOptions | undefined =
     context.protocolVersion !== undefined || context.protocolCompatMode !== undefined
-      ? { protocolVersion: context.protocolVersion, protocolCompatMode: context.protocolCompatMode }
+      ? {
+          protocolVersion: context.protocolVersion,
+          protocolCompatMode: context.protocolCompatMode,
+          anyResolver: PROTO_REGISTRY_ANY_RESOLVER
+        }
       : undefined;
 
   return createTransactionPayloadFromTxContext(
@@ -361,6 +367,9 @@ const createTransactionPayloadFromTxContext = (
         protocolCompatMode: protocolCompat?.protocolCompatMode
       });
     } catch (err) {
+      if (err instanceof ProtocolVersionError) {
+        throw err;
+      }
       // Surface in dev — silent failure here would leak into hard-to-debug
       // signing failures downstream — but don't block payload creation.
       // testnet flag isn't directly available here; reuse the param if set.

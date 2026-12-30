@@ -9,8 +9,10 @@ import type { EIP712TypedData } from './types.js';
 import {
   applyProtocolCompatibility,
   type ChainProtocolVersion,
+  type ProtoAnyResolver,
   type ProtocolCompatMode
 } from '../core/protocolVersion.js';
+import { PROTO_REGISTRY_ANY_RESOLVER } from '../transactions/amino/objectConverter.js';
 
 /**
  * High-level helper that mirrors the inputs `createTransactionWithMultipleMessages`
@@ -35,12 +37,18 @@ export interface BuildEIP712Args {
   protocolVersion?: ChainProtocolVersion;
   /** Protocol compatibility mode (`'strict' | 'strip' | 'off'`). Defaults to `'strict'` when `protocolVersion` is passed. */
   protocolCompatMode?: ProtocolCompatMode;
+  /** Optional custom `google.protobuf.Any` resolver (defaults to `PROTO_REGISTRY_ANY_RESOLVER`). */
+  anyResolver?: ProtoAnyResolver | null;
 }
 
 export function buildEIP712TypedData(args: BuildEIP712Args): EIP712TypedData {
   const protocolCompat =
     args.protocolVersion !== undefined || args.protocolCompatMode !== undefined
-      ? { protocolVersion: args.protocolVersion, protocolCompatMode: args.protocolCompatMode }
+      ? {
+          protocolVersion: args.protocolVersion,
+          protocolCompatMode: args.protocolCompatMode,
+          anyResolver: args.anyResolver !== undefined ? args.anyResolver : PROTO_REGISTRY_ANY_RESOLVER
+        }
       : undefined;
   const checkedMessages = applyProtocolCompatibility(args.messages, protocolCompat);
   const generated: MessageGenerated[] = checkedMessages.map((m) => {

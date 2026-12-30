@@ -20,6 +20,33 @@
  * @category Protocol Version
  */
 
+import { createRegistry } from '@bufbuild/protobuf';
+import { MsgExec as AuthzMsgExec } from '../proto/cosmos/authz/v1beta1/tx_pb.js';
+import { MsgSubmitProposal as GovMsgSubmitProposal } from '../proto/cosmos/gov/v1/tx_pb.js';
+import {
+  MsgExec as GroupMsgExec,
+  MsgSubmitProposal as GroupMsgSubmitProposal
+} from '../proto/cosmos/group/v1/tx_pb.js';
+import { TxBody as CosmosTxBody } from '../proto/cosmos/tx/v1beta1/tx_pb.js';
+import { MsgExecuteUniversalUpdateCollection } from '../proto/managersplitter/tx_pb.js';
+import { TokenCollection as ProtoTokenCollection } from '../proto/tokenization/collections_pb.js';
+import {
+  QueryGetVoteRequest as ProtoQueryGetVoteRequest,
+  QueryGetVotesRequest as ProtoQueryGetVotesRequest,
+  QueryResolveDenomRequest as ProtoQueryResolveDenomRequest,
+  QueryResolveDenomResponse as ProtoQueryResolveDenomResponse
+} from '../proto/tokenization/query_pb.js';
+import {
+  MsgCastVote as ProtoMsgCastVote,
+  MsgCreateCollection as ProtoMsgCreateCollection,
+  MsgSetCollectionApprovals as ProtoMsgSetCollectionApprovals,
+  MsgSetIncomingApproval as ProtoMsgSetIncomingApproval,
+  MsgSetOutgoingApproval as ProtoMsgSetOutgoingApproval,
+  MsgUniversalUpdateCollection as ProtoMsgUniversalUpdateCollection,
+  MsgUpdateCollection as ProtoMsgUpdateCollection,
+  MsgUpdateUserApprovals as ProtoMsgUpdateUserApprovals
+} from '../proto/tokenization/tx_pb.js';
+
 export type ChainProtocolVersion = number;
 
 /** Mainnet v36 chain protocol version. */
@@ -147,27 +174,66 @@ export interface ProtoAnyResolver {
   pack(message: unknown, originalTypeUrl: string): Uint8Array | undefined;
 }
 
-let registeredProtoAnyResolver: ProtoAnyResolver | undefined;
-
 /**
- * Registers the default `google.protobuf.Any` resolver used by
- * `findUnsupportedProtocolFields` and `sanitizeForProtocolVersion`.
- * Called automatically by `transactions/amino/objectConverter.ts`.
+ * Creates a side-effect-free `ProtoAnyResolver` backed by a `@bufbuild/protobuf`
+ * message registry (`findMessage`).
  *
  * @category Protocol Version
  */
-export function registerProtoAnyResolver(resolver: ProtoAnyResolver | undefined): void {
-  registeredProtoAnyResolver = resolver;
+export function createProtoAnyResolver(registry: {
+  findMessage(typeName: string): { fromBinary(bytes: Uint8Array): unknown } | undefined;
+}): ProtoAnyResolver {
+  return {
+    unpack(typeUrl: string, value: Uint8Array): unknown | undefined {
+      const slashIdx = typeUrl.lastIndexOf('/');
+      const typeName = slashIdx >= 0 ? typeUrl.slice(slashIdx + 1) : typeUrl;
+      const msgType = registry.findMessage(typeName);
+      if (!msgType) return undefined;
+      try {
+        return msgType.fromBinary(value);
+      } catch {
+        return undefined;
+      }
+    },
+    pack(message: unknown): Uint8Array | undefined {
+      if (message && typeof (message as { toBinary?: () => Uint8Array }).toBinary === 'function') {
+        return (message as { toBinary: () => Uint8Array }).toBinary();
+      }
+      return undefined;
+    }
+  };
 }
 
+const DEFAULT_PROTOCOL_ANY_REGISTRY = createRegistry(
+  ProtoMsgCastVote,
+  ProtoMsgUniversalUpdateCollection,
+  ProtoMsgCreateCollection,
+  ProtoMsgUpdateCollection,
+  ProtoMsgSetCollectionApprovals,
+  ProtoMsgUpdateUserApprovals,
+  ProtoMsgSetIncomingApproval,
+  ProtoMsgSetOutgoingApproval,
+  ProtoTokenCollection,
+  ProtoQueryGetVoteRequest,
+  ProtoQueryGetVotesRequest,
+  ProtoQueryResolveDenomRequest,
+  ProtoQueryResolveDenomResponse,
+  AuthzMsgExec,
+  GovMsgSubmitProposal,
+  GroupMsgSubmitProposal,
+  GroupMsgExec,
+  MsgExecuteUniversalUpdateCollection,
+  CosmosTxBody
+);
+
 /**
- * Returns the currently registered `google.protobuf.Any` resolver, if any.
+ * Side-effect-free default `google.protobuf.Any` resolver covering all v37-capable
+ * tokenization messages and nested `Any`-bearing container messages (`MsgExec`,
+ * `MsgSubmitProposal`, `MsgExecuteUniversalUpdateCollection`, `TxBody`).
  *
  * @category Protocol Version
  */
-export function getProtoAnyResolver(): ProtoAnyResolver | undefined {
-  return registeredProtoAnyResolver;
-}
+export const DEFAULT_PROTO_ANY_RESOLVER: ProtoAnyResolver = createProtoAnyResolver(DEFAULT_PROTOCOL_ANY_REGISTRY);
 
 /**
  * Optional protocol compatibility configuration accepted by SDK transaction and
@@ -180,8 +246,8 @@ export interface ProtocolCompatOptions {
   protocolVersion?: ChainProtocolVersion;
   /** Compatibility handling mode (`'strict' | 'strip' | 'off'`). Defaults to `'strict'` when `protocolVersion` is explicitly provided, or `'off'` when neither is provided. */
   protocolCompatMode?: ProtocolCompatMode;
-  /** Optional custom `google.protobuf.Any` resolver (defaults to the registered `ProtoTypeRegistry` resolver). */
-  anyResolver?: ProtoAnyResolver;
+  /** Optional custom `google.protobuf.Any` resolver (defaults to `DEFAULT_PROTO_ANY_RESOLVER`; pass `null` to disable `Any` unpacking). */
+  anyResolver?: ProtoAnyResolver | null;
 }
 
 /**
@@ -791,7 +857,7 @@ function matchFieldRule(
       const isNonDefault =
         fieldSpec.kind === 'message'
           ? value !== null && value !== undefined
-          : !isDefaultString(value) && value !== 0 && value !== 0n && value !== '0';
+          : !isDefaultString(value);
       if (includeDefaults || isNonDefault) {
         return {
           featureId: spec.id,
@@ -846,10 +912,10 @@ function isOpaqueObject(value: object): boolean {
 export function findUnsupportedProtocolFields(
   payload: unknown,
   targetVersion: ChainProtocolVersion = getDefaultChainProtocolVersion(),
-  options?: { anyResolver?: ProtoAnyResolver }
+  options?: { anyResolver?: ProtoAnyResolver | null }
 ): UnsupportedProtocolFieldViolation[] {
   const version = assertValidProtocolVersion(targetVersion, 'targetVersion');
-  const resolver = options?.anyResolver ?? registeredProtoAnyResolver;
+  const resolver = options?.anyResolver === undefined ? DEFAULT_PROTO_ANY_RESOLVER : options.anyResolver;
   const violations: UnsupportedProtocolFieldViolation[] = [];
   // Memoizes visited objects per parent-context bucket for O(V + E) traversal
   // across cycles and shared-reference diamond DAGs.
@@ -944,7 +1010,7 @@ export function findUnsupportedProtocolFields(
 export function assertProtocolCompatible(
   payload: unknown,
   targetVersion: ChainProtocolVersion = getDefaultChainProtocolVersion(),
-  options?: { anyResolver?: ProtoAnyResolver }
+  options?: { anyResolver?: ProtoAnyResolver | null }
 ): void {
   const violations = findUnsupportedProtocolFields(payload, targetVersion, options);
   if (violations.length > 0) {
@@ -1016,11 +1082,14 @@ function defineOwnDataProperty(target: Record<string, unknown>, key: string, val
 export function sanitizeForProtocolVersion<T>(
   payload: T,
   targetVersion: ChainProtocolVersion = getDefaultChainProtocolVersion(),
-  options?: { anyResolver?: ProtoAnyResolver }
+  options?: { anyResolver?: ProtoAnyResolver | null }
 ): T {
   const version = assertValidProtocolVersion(targetVersion, 'targetVersion');
-  const resolver = options?.anyResolver ?? registeredProtoAnyResolver;
-  const seen = new WeakMap<object, unknown>();
+  const resolver = options?.anyResolver === undefined ? DEFAULT_PROTO_ANY_RESOLVER : options.anyResolver;
+  // Keyed by (node, parentContextBucket) so a shared object referenced in both a
+  // context-sensitive path (e.g. ethSignatureChallenges) and an unrelated path is
+  // sanitized accurately for each context while still preserving cycles.
+  const seenByContext = new WeakMap<object, Map<string, unknown>>();
 
   const cloneAndSanitize = (node: unknown, currentPath: string): unknown => {
     if (node === null || node === undefined || typeof node !== 'object') {
@@ -1040,9 +1109,18 @@ export function sanitizeForProtocolVersion<T>(
       return cloneTypedArray(node);
     }
 
-    if (seen.has(node)) {
-      return seen.get(node);
+    const ctxBucket = getParentContextBucket(currentPath);
+    let seenForNode = seenByContext.get(node);
+    if (seenForNode?.has(ctxBucket)) {
+      return seenForNode.get(ctxBucket);
     }
+    const remember = (clonedVal: unknown): void => {
+      if (!seenForNode) {
+        seenForNode = new Map<string, unknown>();
+        seenByContext.set(node, seenForNode);
+      }
+      seenForNode.set(ctxBucket, clonedVal);
+    };
 
     if (Array.isArray(node)) {
       const out: unknown[] = [];
@@ -1050,7 +1128,7 @@ export function sanitizeForProtocolVersion<T>(
       if (proto !== Array.prototype) {
         Object.setPrototypeOf(out, proto);
       }
-      seen.set(node, out);
+      remember(out);
       for (let i = 0; i < node.length; i++) {
         out.push(cloneAndSanitize(node[i], joinIndexPath(currentPath, i)));
       }
@@ -1059,7 +1137,7 @@ export function sanitizeForProtocolVersion<T>(
 
     if (node instanceof Map) {
       const out = new Map<unknown, unknown>();
-      seen.set(node, out);
+      remember(out);
       for (const [k, v] of node.entries()) {
         out.set(k, cloneAndSanitize(v, joinFieldPath(currentPath, String(k))));
       }
@@ -1068,7 +1146,7 @@ export function sanitizeForProtocolVersion<T>(
 
     if (node instanceof Set) {
       const out = new Set<unknown>();
-      seen.set(node, out);
+      remember(out);
       let idx = 0;
       for (const item of node.values()) {
         out.add(cloneAndSanitize(item, joinIndexPath(currentPath, idx++)));
@@ -1084,7 +1162,7 @@ export function sanitizeForProtocolVersion<T>(
       const cloned: Record<string, unknown> = isProtobufMessage(obj)
         ? (obj.clone() as Record<string, unknown>)
         : Object.create(Object.getPrototypeOf(obj));
-      seen.set(node, cloned);
+      remember(cloned);
       if (!isProtobufMessage(obj)) {
         for (const key of Object.keys(obj)) {
           defineOwnDataProperty(cloned, key, cloneAndSanitize(obj[key], joinFieldPath(currentPath, key)));
@@ -1105,7 +1183,7 @@ export function sanitizeForProtocolVersion<T>(
 
     if (isProtobufMessage(obj)) {
       const cloned = obj.clone() as Record<string, unknown>;
-      seen.set(node, cloned);
+      remember(cloned);
       for (const key of Object.keys(obj)) {
         const val = obj[key];
         const fieldPath = joinFieldPath(currentPath, key);
@@ -1123,7 +1201,7 @@ export function sanitizeForProtocolVersion<T>(
 
     const proto = Object.getPrototypeOf(obj);
     const out: Record<string, unknown> = proto === Object.prototype ? {} : Object.create(proto);
-    seen.set(node, out);
+    remember(out);
 
     for (const key of Object.keys(obj)) {
       const val = obj[key];
@@ -1168,7 +1246,7 @@ export function applyProtocolCompatibility<T>(payload: T, options?: ProtocolComp
     return payload;
   }
   const targetVersion = options.protocolVersion ?? getDefaultChainProtocolVersion();
-  const resolverOpts = options.anyResolver ? { anyResolver: options.anyResolver } : undefined;
+  const resolverOpts = options.anyResolver !== undefined ? { anyResolver: options.anyResolver } : undefined;
   if (mode === 'strict') {
     assertProtocolCompatible(payload, targetVersion, resolverOpts);
     return payload;

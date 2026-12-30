@@ -3,7 +3,7 @@ import { PubKey as SECP256k1 } from '@/proto/cosmos/crypto/secp256k1/keys_pb.js'
 import { PubKey as ETHSECP256k1 } from '@/proto/cosmos/evm/crypto/v1/ethsecp256k1/keys_pb.js';
 import { SignMode } from '@/proto/cosmos/tx/signing/v1beta1/signing_pb.js';
 import { AuthInfo, Fee, ModeInfo, ModeInfo_Single, SignDoc, SignerInfo, TxBody } from '@/proto/cosmos/tx/v1beta1/tx_pb.js';
-import { convertProtoMessageToObject, ProtoTypeRegistry } from '@/transactions/amino/objectConverter.js';
+import { convertProtoMessageToObject, PROTO_REGISTRY_ANY_RESOLVER, ProtoTypeRegistry } from '@/transactions/amino/objectConverter.js';
 import { AminoTypes } from '@/transactions/amino/registry.js';
 import type { Any, FieldInfo, MessageType } from '@bufbuild/protobuf';
 import { getBytes, keccak256 as keccak256Hex, sha256 as sha256Hex } from 'ethers';
@@ -376,7 +376,12 @@ export function createTransactionWithMultipleMessages(
   pubKeyType: SignerPubKeyType = 'secp256k1',
   protocolCompat?: ProtocolCompatOptions
 ) {
-  const checkedMessages = applyProtocolCompatibility(messages, protocolCompat);
+  const checkedMessages = applyProtocolCompatibility(
+    messages,
+    protocolCompat
+      ? { anyResolver: PROTO_REGISTRY_ANY_RESOLVER, ...protocolCompat }
+      : undefined
+  );
   const body = createBodyWithMultipleMessages(checkedMessages, memo);
   const feeMessage = createFee(fee, denom, gasLimit);
   const pubKeyDecoded = Buffer.from(pubKey, 'base64');

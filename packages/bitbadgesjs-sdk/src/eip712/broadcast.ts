@@ -24,8 +24,10 @@ import { stripRecoveryByte } from './recover.js';
 import {
   applyProtocolCompatibility,
   type ChainProtocolVersion,
+  type ProtoAnyResolver,
   type ProtocolCompatMode
 } from '@/core/protocolVersion.js';
+import { PROTO_REGISTRY_ANY_RESOLVER } from '@/transactions/amino/objectConverter.js';
 
 export interface BuildEip712TxRawArgs {
   /** Proto messages (already wrapped via `createProtoMsg`) included in the tx. */
@@ -43,13 +45,21 @@ export interface BuildEip712TxRawArgs {
   protocolVersion?: ChainProtocolVersion;
   /** Protocol compatibility mode (`'strict' | 'strip' | 'off'`). Defaults to `'strict'` when `protocolVersion` is passed. */
   protocolCompatMode?: ProtocolCompatMode;
+  /** Optional custom `google.protobuf.Any` resolver (defaults to `PROTO_REGISTRY_ANY_RESOLVER`). */
+  anyResolver?: ProtoAnyResolver | null;
 }
 
 export function buildEip712TxRaw(args: BuildEip712TxRawArgs): TxRaw {
-  const checkedMessages = applyProtocolCompatibility(args.messages, {
-    protocolVersion: args.protocolVersion,
-    protocolCompatMode: args.protocolCompatMode
-  });
+  const checkedMessages = applyProtocolCompatibility(
+    args.messages,
+    args.protocolVersion !== undefined || args.protocolCompatMode !== undefined
+      ? {
+          protocolVersion: args.protocolVersion,
+          protocolCompatMode: args.protocolCompatMode,
+          anyResolver: args.anyResolver !== undefined ? args.anyResolver : PROTO_REGISTRY_ANY_RESOLVER
+        }
+      : undefined
+  );
   const body = createBodyWithMultipleMessages(checkedMessages, args.memo ?? '');
   const feeMessage = createFee(args.fee.amount, args.fee.denom, args.fee.gas);
   const signerInfo = createSignerInfoEthsecp256k1(args.compressedPubKey, args.sequence, LEGACY_AMINO);
