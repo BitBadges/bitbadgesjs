@@ -971,7 +971,9 @@ export class Balance<T extends NumberType> extends BaseNumberTypeClass<Balance<T
   }
 
   toArray(): BalanceArray<T> {
-    return BalanceArray.From([this.clone()]);
+    const out = new BalanceArray<T>(1);
+    out[0] = this.clone();
+    return out;
   }
 }
 
@@ -1369,13 +1371,15 @@ export function areBalancesEqual<T extends NumberType>(expected: iBalance<T>[], 
  * @category Balances
  */
 export function updateBalances<T extends NumberType>(newBalance: iBalance<T>, balances: iBalance<T>[]): BalanceArray<T> {
-  let balanceArr = BalanceArray.From(balances).clone();
+  // deleteBalances never mutates `balances` and always returns a fresh BalanceArray of new Balance instances.
+  const balanceArr = deleteBalances(newBalance.tokenIds, newBalance.ownershipTimes, balances);
+  if (BigInt(newBalance.amount) === 0n) {
+    return balanceArr;
+  }
 
-  // We do a delete then set. Can maybe optimize in future.
-  balanceArr = deleteBalances(newBalance.tokenIds, newBalance.ownershipTimes, balanceArr);
-  balanceArr = setBalance(newBalance, balanceArr);
-
-  return balanceArr;
+  balanceArr.push(newBalance);
+  // cleanBalances returns a new BalanceArray already sorted ascending by BigInt(amount).
+  return cleanBalances(balanceArr);
 }
 
 function getConverterFunctionForBalances<T extends NumberType>(balance: iBalance<T> | iBalance<T>[]): (item: NumberType) => T {
@@ -1444,30 +1448,6 @@ export function subtractBalances<T extends NumberType>(
   allowUnderflow?: boolean
 ): BalanceArray<T> {
   return applyBalancesDelta2D(balances, balancesToSubtract, 'subtract', !!allowUnderflow);
-}
-
-/**
- * Sets a balance to the existing balances.
- *
- * IMPORTANT: This does not check if the balance already exists. It assumes it does not. Use the delete functions first if necesary.
- * Use updateBalances if you want to update an existing balance.
- *
- * @hidden
- *
- * @category Balances
- */
-function setBalance<T extends NumberType>(newBalance: iBalance<T>, balances: iBalance<T>[]): BalanceArray<T> {
-  let newBalances = BalanceArray.From(balances).clone();
-
-  if (BigInt(newBalance.amount) === 0n) {
-    return newBalances;
-  }
-
-  newBalances.push(newBalance);
-  newBalances = cleanBalances(newBalances);
-  newBalances = sortBalancesByAmount(newBalances);
-
-  return newBalances;
 }
 
 const getRectTStart = (r: Rect2D): bigint => r.tStart;
@@ -1819,6 +1799,57 @@ function deleteBalances<T extends NumberType>(
   return out;
 }
 
+function sortBalancesInPlaceByAmount<T extends NumberType>(balances: iBalance<T>[]): void {
+  const len = balances.length;
+  if (len <= 1) return;
+
+  const first = balances[0];
+  let allBigInt = typeof first.amount === 'bigint';
+  let prev = allBigInt ? (first.amount as unknown as bigint) : BigInt(first.amount);
+  let sorted = true;
+
+  for (let i = 1; i < len; i++) {
+    const amtVal = balances[i].amount;
+    const isBI = typeof amtVal === 'bigint';
+    if (!isBI) allBigInt = false;
+    const cur = isBI ? (amtVal as unknown as bigint) : BigInt(amtVal);
+    if (cur < prev) {
+      sorted = false;
+      if (allBigInt) {
+        for (let j = i + 1; j < len; j++) {
+          if (typeof balances[j].amount !== 'bigint') {
+            allBigInt = false;
+            break;
+          }
+        }
+      }
+      break;
+    }
+    prev = cur;
+  }
+  if (sorted) return;
+
+  if (allBigInt) {
+    balances.sort((a, b) => {
+      const aa = a.amount as unknown as bigint;
+      const ba = b.amount as unknown as bigint;
+      return aa < ba ? -1 : aa > ba ? 1 : 0;
+    });
+    return;
+  }
+
+  // Pre-parse BigInt once per element in O(N) instead of O(N log N) inside comparator
+  const decorated = new Array<{ item: iBalance<T>; amt: bigint }>(len);
+  for (let i = 0; i < len; i++) {
+    const item = balances[i];
+    decorated[i] = { item, amt: BigInt(item.amount) };
+  }
+  decorated.sort((a, b) => (a.amt < b.amt ? -1 : a.amt > b.amt ? 1 : 0));
+  for (let i = 0; i < len; i++) {
+    balances[i] = decorated[i].item;
+  }
+}
+
 /**
  * Sorts balances by their amount property. Returns a new BalanceArray.
  *
@@ -1828,12 +1859,8 @@ function deleteBalances<T extends NumberType>(
  * @category Balances
  */
 export function sortBalancesByAmount<T extends NumberType>(balances: iBalance<T>[]) {
-  return BalanceArray.From(
-    balances.sort((a, b) => {
-      const diff = BigInt(a.amount) - BigInt(b.amount);
-      return diff > 0n ? 1 : diff < 0n ? -1 : 0;
-    })
-  );
+  sortBalancesInPlaceByAmount(balances);
+  return BalanceArray.From(balances);
 }
 
 /**
@@ -2296,10 +2323,7 @@ export class BalanceArray<T extends NumberType> extends BaseTypedArray<BalanceAr
    * {@inheritDoc sortBalancesByAmount}
    */
   sortBalancesByAmount() {
-    this.sort((a, b) => {
-      const diff = BigInt(a.amount) - BigInt(b.amount);
-      return diff > 0n ? 1 : diff < 0n ? -1 : 0;
-    });
+    sortBalancesInPlaceByAmount(this);
     return this;
   }
 

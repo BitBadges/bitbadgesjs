@@ -782,18 +782,59 @@ export class CollectionApprovalPermission<T extends NumberType>
     this.permanentlyForbiddenTimes = UintRangeArray.From(msg.permanentlyForbiddenTimes);
   }
 
+  clone(): CollectionApprovalPermission<T> {
+    if (this.constructor !== CollectionApprovalPermission) {
+      return super.clone() as CollectionApprovalPermission<T>;
+    }
+    const out = Object.create(CollectionApprovalPermission.prototype) as CollectionApprovalPermission<T>;
+    out.fromListId = this.fromListId;
+    out.toListId = this.toListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes = this.transferTimes?.constructor === UintRangeArray ? this.transferTimes.clone() : UintRangeArray.From(this.transferTimes);
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.approvalId = this.approvalId;
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.clone()
+        : UintRangeArray.From(this.permanentlyPermittedTimes);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.clone()
+        : UintRangeArray.From(this.permanentlyForbiddenTimes);
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CollectionApprovalPermission<U> {
-    return new CollectionApprovalPermission({
-      fromListId: this.fromListId,
-      toListId: this.toListId,
-      initiatedByListId: this.initiatedByListId,
-      transferTimes: this.transferTimes.convert(convertFunction),
-      tokenIds: this.tokenIds.convert(convertFunction),
-      ownershipTimes: this.ownershipTimes.convert(convertFunction),
-      approvalId: this.approvalId,
-      permanentlyPermittedTimes: this.permanentlyPermittedTimes.convert(convertFunction),
-      permanentlyForbiddenTimes: this.permanentlyForbiddenTimes.convert(convertFunction)
-    });
+    if (this.constructor !== CollectionApprovalPermission || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionApprovalPermission<U>;
+    }
+    const out = Object.create(CollectionApprovalPermission.prototype) as CollectionApprovalPermission<U>;
+    out.fromListId = this.fromListId;
+    out.toListId = this.toListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes =
+      this.transferTimes?.constructor === UintRangeArray
+        ? this.transferTimes.convert(convertFunction)
+        : UintRangeArray.From(this.transferTimes).convert(convertFunction);
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.ownershipTimes =
+      this.ownershipTimes?.constructor === UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.approvalId = this.approvalId;
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyPermittedTimes).convert(convertFunction);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyForbiddenTimes).convert(convertFunction);
+    return out;
   }
 
   toProto(): prototokenization.CollectionApprovalPermission {
@@ -911,11 +952,66 @@ export class CollectionApprovalPermissionWithDetails<T extends NumberType>
   }
 
   clone(): CollectionApprovalPermissionWithDetails<T> {
-    return super.clone() as CollectionApprovalPermissionWithDetails<T>;
+    if (this.constructor !== CollectionApprovalPermissionWithDetails) {
+      return super.clone() as CollectionApprovalPermissionWithDetails<T>;
+    }
+    const out = Object.create(CollectionApprovalPermissionWithDetails.prototype) as CollectionApprovalPermissionWithDetails<T>;
+    out.fromListId = this.fromListId;
+    out.toListId = this.toListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes = this.transferTimes?.constructor === UintRangeArray ? this.transferTimes.clone() : UintRangeArray.From(this.transferTimes);
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.approvalId = this.approvalId;
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.clone()
+        : UintRangeArray.From(this.permanentlyPermittedTimes);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.clone()
+        : UintRangeArray.From(this.permanentlyForbiddenTimes);
+    out.toList = this.toList?.constructor === AddressList ? this.toList.clone() : new AddressList(deepCopyPrimitives(this.toList));
+    out.fromList = this.fromList?.constructor === AddressList ? this.fromList.clone() : new AddressList(deepCopyPrimitives(this.fromList));
+    out.initiatedByList =
+      this.initiatedByList?.constructor === AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
+    return out;
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CollectionApprovalPermissionWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionApprovalPermissionWithDetails<U>;
+    if (this.constructor !== CollectionApprovalPermissionWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionApprovalPermissionWithDetails<U>;
+    }
+    const out = Object.create(CollectionApprovalPermissionWithDetails.prototype) as CollectionApprovalPermissionWithDetails<U>;
+    out.fromListId = this.fromListId;
+    out.toListId = this.toListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes =
+      this.transferTimes?.constructor === UintRangeArray
+        ? this.transferTimes.convert(convertFunction)
+        : UintRangeArray.From(this.transferTimes).convert(convertFunction);
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.ownershipTimes =
+      this.ownershipTimes?.constructor === UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.approvalId = this.approvalId;
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyPermittedTimes).convert(convertFunction);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyForbiddenTimes).convert(convertFunction);
+    out.toList = this.toList?.constructor === AddressList ? this.toList.clone() : new AddressList(deepCopyPrimitives(this.toList));
+    out.fromList = this.fromList?.constructor === AddressList ? this.fromList.clone() : new AddressList(deepCopyPrimitives(this.fromList));
+    out.initiatedByList =
+      this.initiatedByList?.constructor === AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
+    return out;
   }
 
   castToUniversalPermission(): UniversalPermission {
@@ -958,11 +1054,62 @@ export class UserIncomingApprovalPermissionWithDetails<T extends NumberType>
   }
 
   clone(): UserIncomingApprovalPermissionWithDetails<T> {
-    return super.clone() as UserIncomingApprovalPermissionWithDetails<T>;
+    if (this.constructor !== UserIncomingApprovalPermissionWithDetails) {
+      return super.clone() as UserIncomingApprovalPermissionWithDetails<T>;
+    }
+    const out = Object.create(UserIncomingApprovalPermissionWithDetails.prototype) as UserIncomingApprovalPermissionWithDetails<T>;
+    out.fromListId = this.fromListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.approvalId = this.approvalId;
+    out.transferTimes = this.transferTimes?.constructor === UintRangeArray ? this.transferTimes.clone() : UintRangeArray.From(this.transferTimes);
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.clone()
+        : UintRangeArray.From(this.permanentlyPermittedTimes);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.clone()
+        : UintRangeArray.From(this.permanentlyForbiddenTimes);
+    out.fromList = this.fromList?.constructor === AddressList ? this.fromList.clone() : new AddressList(deepCopyPrimitives(this.fromList));
+    out.initiatedByList =
+      this.initiatedByList?.constructor === AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
+    return out;
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserIncomingApprovalPermissionWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserIncomingApprovalPermissionWithDetails<U>;
+    if (this.constructor !== UserIncomingApprovalPermissionWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserIncomingApprovalPermissionWithDetails<U>;
+    }
+    const out = Object.create(UserIncomingApprovalPermissionWithDetails.prototype) as UserIncomingApprovalPermissionWithDetails<U>;
+    out.fromListId = this.fromListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.approvalId = this.approvalId;
+    out.transferTimes =
+      this.transferTimes?.constructor === UintRangeArray
+        ? this.transferTimes.convert(convertFunction)
+        : UintRangeArray.From(this.transferTimes).convert(convertFunction);
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.ownershipTimes =
+      this.ownershipTimes?.constructor === UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyPermittedTimes).convert(convertFunction);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyForbiddenTimes).convert(convertFunction);
+    out.fromList = this.fromList?.constructor === AddressList ? this.fromList.clone() : new AddressList(deepCopyPrimitives(this.fromList));
+    out.initiatedByList =
+      this.initiatedByList?.constructor === AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
+    return out;
   }
 
   castToCollectionApprovalPermission(address: string): CollectionApprovalPermissionWithDetails<T> {
@@ -991,11 +1138,62 @@ export class UserOutgoingApprovalPermissionWithDetails<T extends NumberType>
   }
 
   clone(): UserOutgoingApprovalPermissionWithDetails<T> {
-    return super.clone() as UserOutgoingApprovalPermissionWithDetails<T>;
+    if (this.constructor !== UserOutgoingApprovalPermissionWithDetails) {
+      return super.clone() as UserOutgoingApprovalPermissionWithDetails<T>;
+    }
+    const out = Object.create(UserOutgoingApprovalPermissionWithDetails.prototype) as UserOutgoingApprovalPermissionWithDetails<T>;
+    out.toListId = this.toListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes = this.transferTimes?.constructor === UintRangeArray ? this.transferTimes.clone() : UintRangeArray.From(this.transferTimes);
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.approvalId = this.approvalId;
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.clone()
+        : UintRangeArray.From(this.permanentlyPermittedTimes);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.clone()
+        : UintRangeArray.From(this.permanentlyForbiddenTimes);
+    out.toList = this.toList?.constructor === AddressList ? this.toList.clone() : new AddressList(deepCopyPrimitives(this.toList));
+    out.initiatedByList =
+      this.initiatedByList?.constructor === AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
+    return out;
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserOutgoingApprovalPermissionWithDetails<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserOutgoingApprovalPermissionWithDetails<U>;
+    if (this.constructor !== UserOutgoingApprovalPermissionWithDetails || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserOutgoingApprovalPermissionWithDetails<U>;
+    }
+    const out = Object.create(UserOutgoingApprovalPermissionWithDetails.prototype) as UserOutgoingApprovalPermissionWithDetails<U>;
+    out.toListId = this.toListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes =
+      this.transferTimes?.constructor === UintRangeArray
+        ? this.transferTimes.convert(convertFunction)
+        : UintRangeArray.From(this.transferTimes).convert(convertFunction);
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.ownershipTimes =
+      this.ownershipTimes?.constructor === UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.approvalId = this.approvalId;
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyPermittedTimes).convert(convertFunction);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyForbiddenTimes).convert(convertFunction);
+    out.toList = this.toList?.constructor === AddressList ? this.toList.clone() : new AddressList(deepCopyPrimitives(this.toList));
+    out.initiatedByList =
+      this.initiatedByList?.constructor === AddressList ? this.initiatedByList.clone() : new AddressList(deepCopyPrimitives(this.initiatedByList));
+    return out;
   }
 
   castToCollectionApprovalPermission(address: string): CollectionApprovalPermissionWithDetails<T> {

@@ -84,7 +84,7 @@ export function resolveCoin(symbolOrDenom: string): ResolvedCoin {
 }
 
 /**
- * Convert a display-unit amount (e.g. 10 USDC) to base units (e.g. 10000000 uusdc).
+ * Convert a display-unit amount (e.g. 10 USDC) to base units (e.g. "10000000" for 6 decimals).
  */
 export function toBaseUnits(displayAmount: number, decimals: number): string {
   const num = Number(displayAmount);

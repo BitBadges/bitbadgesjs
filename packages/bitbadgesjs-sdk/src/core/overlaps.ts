@@ -163,7 +163,7 @@ function removeOverlapsFromDetailsIndexed(
     for (let m = 0; m < matches.length; m++) {
       const node = matches[m];
       if (!universalPermissionDetailsOverlap(node.item, ov)) continue;
-      const [remaining] = universalRemoveOverlapsCore(ov, node.item, false);
+      const [remaining] = universalRemoveOverlapsCore(ov, node.item, false, true);
       list.replaceNode(node, remaining, getStart, getEnd);
     }
   }
@@ -191,7 +191,7 @@ export function getOverlapsAndNonOverlaps(
       for (let j = 0; j < secondDetails.length; j++) {
         const newPermission = secondDetails[j];
         if (!universalPermissionDetailsOverlap(oldPermission, newPermission)) continue;
-        const [, overlaps] = universalRemoveOverlaps(newPermission, oldPermission);
+        const [, overlaps] = universalRemoveOverlapsCore(newPermission, oldPermission, true, true);
         // complexity-ok: bounded small-input fast path (<= 16 x 16)
         for (let k = 0; k < overlaps.length; k++) {
           allOverlaps.push({
@@ -228,7 +228,7 @@ export function getOverlapsAndNonOverlaps(
     for (let c = 0; c < candidates.length; c++) {
       const newPermission = candidates[c];
       if (!universalPermissionDetailsOverlap(oldPermission, newPermission)) continue;
-      const [, overlaps] = universalRemoveOverlaps(newPermission, oldPermission);
+      const [, overlaps] = universalRemoveOverlapsCore(newPermission, oldPermission, true, true);
       // complexity-ok: emits overlapping segments for matched pair
       for (let k = 0; k < overlaps.length; k++) {
         allOverlaps.push({
@@ -249,18 +249,59 @@ export function getOverlapsAndNonOverlaps(
   return [allOverlaps, inOldButNotNew, inNewButNotOld];
 }
 
+interface HandledListSets {
+  toSet?: Set<string>;
+  fromSet?: Set<string>;
+  initSet?: Set<string>;
+  apprSet?: Set<string>;
+}
+
+function buildHandledListSets(handled: UniversalPermissionDetails): HandledListSets {
+  return {
+    toSet: handled.toList.addresses.length > 0 ? new Set(handled.toList.addresses) : undefined,
+    fromSet: handled.fromList.addresses.length > 0 ? new Set(handled.fromList.addresses) : undefined,
+    initSet: handled.initiatedByList.addresses.length > 0 ? new Set(handled.initiatedByList.addresses) : undefined,
+    apprSet: handled.approvalIdList.addresses.length > 0 ? new Set(handled.approvalIdList.addresses) : undefined
+  };
+}
+
+function universalPermissionDetailsOverlapWithSets(
+  a: UniversalPermissionDetails,
+  b: UniversalPermissionDetails,
+  bSets?: HandledListSets
+): boolean {
+  if (toBigIntFast(b.timelineTime.end) < toBigIntFast(a.timelineTime.start) || toBigIntFast(b.timelineTime.start) > toBigIntFast(a.timelineTime.end)) {
+    return false;
+  }
+  if (toBigIntFast(b.tokenId.end) < toBigIntFast(a.tokenId.start) || toBigIntFast(b.tokenId.start) > toBigIntFast(a.tokenId.end)) {
+    return false;
+  }
+  if (toBigIntFast(b.transferTime.end) < toBigIntFast(a.transferTime.start) || toBigIntFast(b.transferTime.start) > toBigIntFast(a.transferTime.end)) {
+    return false;
+  }
+  if (toBigIntFast(b.ownershipTime.end) < toBigIntFast(a.ownershipTime.start) || toBigIntFast(b.ownershipTime.start) > toBigIntFast(a.ownershipTime.end)) {
+    return false;
+  }
+  if (!AddressList.hasOverlap(a.toList, b.toList, bSets?.toSet)) return false;
+  if (!AddressList.hasOverlap(a.fromList, b.fromList, bSets?.fromSet)) return false;
+  if (!AddressList.hasOverlap(a.initiatedByList, b.initiatedByList, bSets?.initSet)) return false;
+  if (!AddressList.hasOverlap(a.approvalIdList, b.approvalIdList, bSets?.apprSet)) return false;
+  return true;
+}
+
 export function universalRemoveOverlapFromValuesRemainingOnly(
   handled: UniversalPermissionDetails,
   valuesToCheck: UniversalPermissionDetails[]
 ): UniversalPermissionDetails[] {
   const newValuesToCheck: UniversalPermissionDetails[] = [];
+  const handledSets = valuesToCheck.length > 1 ? buildHandledListSets(handled) : undefined;
   for (let i = 0; i < valuesToCheck.length; i++) {
     const valueToCheck = valuesToCheck[i];
-    if (!universalPermissionDetailsOverlap(valueToCheck, handled)) {
+    if (!universalPermissionDetailsOverlapWithSets(valueToCheck, handled, handledSets)) {
       newValuesToCheck.push(valueToCheck);
       continue;
     }
-    const [remaining] = universalRemoveOverlapsCore(handled, valueToCheck, false);
+    const [remaining] = universalRemoveOverlapsCore(handled, valueToCheck, false, true, handledSets);
     for (let j = 0; j < remaining.length; j++) {
       newValuesToCheck.push(remaining[j]);
     }
@@ -274,13 +315,14 @@ export function universalRemoveOverlapFromValues(
 ): [UniversalPermissionDetails[], UniversalPermissionDetails[]] {
   const newValuesToCheck: UniversalPermissionDetails[] = [];
   const removed: UniversalPermissionDetails[] = [];
+  const handledSets = valuesToCheck.length > 1 ? buildHandledListSets(handled) : undefined;
   for (let i = 0; i < valuesToCheck.length; i++) {
     const valueToCheck = valuesToCheck[i];
-    if (!universalPermissionDetailsOverlap(valueToCheck, handled)) {
+    if (!universalPermissionDetailsOverlapWithSets(valueToCheck, handled, handledSets)) {
       newValuesToCheck.push(valueToCheck);
       continue;
     }
-    const [remaining, overlaps] = universalRemoveOverlapsCore(handled, valueToCheck, true);
+    const [remaining, overlaps] = universalRemoveOverlapsCore(handled, valueToCheck, true, true, handledSets);
     for (let j = 0; j < remaining.length; j++) {
       newValuesToCheck.push(remaining[j]);
     }
@@ -295,49 +337,61 @@ export function universalRemoveOverlapFromValues(
 function universalRemoveOverlapsCore(
   handled: UniversalPermissionDetails,
   valueToCheck: UniversalPermissionDetails,
-  needRemoved: boolean
+  needRemoved: boolean,
+  skipOverlapCheck = false,
+  handledSets?: HandledListSets
 ): [UniversalPermissionDetails[], UniversalPermissionDetails[]] {
   // Zero-allocation short-circuit across all 4 UintRange dims first, then all 4 AddressList dims.
   const vTimS = toBigIntFast(valueToCheck.timelineTime.start);
   const vTimE = toBigIntFast(valueToCheck.timelineTime.end);
   const hTimS = toBigIntFast(handled.timelineTime.start);
   const hTimE = toBigIntFast(handled.timelineTime.end);
-  if (hTimE < vTimS || hTimS > vTimE) return [[valueToCheck], []];
+  if (!skipOverlapCheck && (hTimE < vTimS || hTimS > vTimE)) return [[valueToCheck], []];
 
   const vTokS = toBigIntFast(valueToCheck.tokenId.start);
   const vTokE = toBigIntFast(valueToCheck.tokenId.end);
   const hTokS = toBigIntFast(handled.tokenId.start);
   const hTokE = toBigIntFast(handled.tokenId.end);
-  if (hTokE < vTokS || hTokS > vTokE) return [[valueToCheck], []];
+  if (!skipOverlapCheck && (hTokE < vTokS || hTokS > vTokE)) return [[valueToCheck], []];
 
   const vTrfS = toBigIntFast(valueToCheck.transferTime.start);
   const vTrfE = toBigIntFast(valueToCheck.transferTime.end);
   const hTrfS = toBigIntFast(handled.transferTime.start);
   const hTrfE = toBigIntFast(handled.transferTime.end);
-  if (hTrfE < vTrfS || hTrfS > vTrfE) return [[valueToCheck], []];
+  if (!skipOverlapCheck && (hTrfE < vTrfS || hTrfS > vTrfE)) return [[valueToCheck], []];
 
   const vOwnS = toBigIntFast(valueToCheck.ownershipTime.start);
   const vOwnE = toBigIntFast(valueToCheck.ownershipTime.end);
   const hOwnS = toBigIntFast(handled.ownershipTime.start);
   const hOwnE = toBigIntFast(handled.ownershipTime.end);
-  if (hOwnE < vOwnS || hOwnS > vOwnE) return [[valueToCheck], []];
+  if (!skipOverlapCheck && (hOwnE < vOwnS || hOwnS > vOwnE)) return [[valueToCheck], []];
 
-  if (!AddressList.hasOverlap(valueToCheck.toList, handled.toList)) return [[valueToCheck], []];
-  if (!AddressList.hasOverlap(valueToCheck.fromList, handled.fromList)) return [[valueToCheck], []];
-  if (!AddressList.hasOverlap(valueToCheck.initiatedByList, handled.initiatedByList)) return [[valueToCheck], []];
-  if (!AddressList.hasOverlap(valueToCheck.approvalIdList, handled.approvalIdList)) return [[valueToCheck], []];
+  if (!skipOverlapCheck) {
+    if (!AddressList.hasOverlap(valueToCheck.toList, handled.toList, handledSets?.toSet)) return [[valueToCheck], []];
+    if (!AddressList.hasOverlap(valueToCheck.fromList, handled.fromList, handledSets?.fromSet)) return [[valueToCheck], []];
+    if (!AddressList.hasOverlap(valueToCheck.initiatedByList, handled.initiatedByList, handledSets?.initSet)) return [[valueToCheck], []];
+    if (!AddressList.hasOverlap(valueToCheck.approvalIdList, handled.approvalIdList, handledSets?.apprSet)) return [[valueToCheck], []];
+  }
 
-  // All 8 dimensions overlap: compute exact splits
-  const [toListAfterRemoval, removedToList] = AddressList.getOverlapDetails(valueToCheck.toList, handled.toList);
+  // All 8 dimensions overlap: compute exact splits without allocating unused third AddressList
+  const [toListAfterRemoval, removedToList] = AddressList.getOverlapPair(valueToCheck.toList, handled.toList, handledSets?.toSet);
   if (removedToList.isEmpty()) return [[valueToCheck], []];
 
-  const [fromListAfterRemoval, removedFromList] = AddressList.getOverlapDetails(valueToCheck.fromList, handled.fromList);
+  const [fromListAfterRemoval, removedFromList] = AddressList.getOverlapPair(valueToCheck.fromList, handled.fromList, handledSets?.fromSet);
   if (removedFromList.isEmpty()) return [[valueToCheck], []];
 
-  const [initiatedByListAfterRemoval, removedInitiatedByList] = AddressList.getOverlapDetails(valueToCheck.initiatedByList, handled.initiatedByList);
+  const [initiatedByListAfterRemoval, removedInitiatedByList] = AddressList.getOverlapPair(
+    valueToCheck.initiatedByList,
+    handled.initiatedByList,
+    handledSets?.initSet
+  );
   if (removedInitiatedByList.isEmpty()) return [[valueToCheck], []];
 
-  const [approvalIdListAfterRemoval, removedApprovalIdList] = AddressList.getOverlapDetails(valueToCheck.approvalIdList, handled.approvalIdList);
+  const [approvalIdListAfterRemoval, removedApprovalIdList] = AddressList.getOverlapPair(
+    valueToCheck.approvalIdList,
+    handled.approvalIdList,
+    handledSets?.apprSet
+  );
   if (removedApprovalIdList.isEmpty()) return [[valueToCheck], []];
 
   const ovTimS = vTimS > hTimS ? vTimS : hTimS;
@@ -847,7 +901,17 @@ export interface MergedUniversalPermissionDetails {
 }
 
 function unionUintRangeArrays(a: UintRangeArray<bigint>, b: UintRangeArray<bigint>): UintRangeArray<bigint> {
-  const combined = UintRangeArray.From([...a.clone(), ...b.clone()]);
+  const aLen = a.length;
+  const bLen = b.length;
+  const combined = new UintRangeArray<bigint>(aLen + bLen);
+  for (let i = 0; i < aLen; i++) {
+    const r = a[i];
+    combined[i] = new UintRange<bigint>({ start: r.start, end: r.end });
+  }
+  for (let i = 0; i < bLen; i++) {
+    const r = b[i];
+    combined[aLen + i] = new UintRange<bigint>({ start: r.start, end: r.end });
+  }
   combined.sortAndMerge();
   return combined;
 }
@@ -1116,6 +1180,24 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
     return id;
   };
 
+  // Intern AddressList keys into compact numeric IDs (memoized by reference & canonical encoding)
+  // so bucketKey construction and equality comparisons stay O(1) instead of copying multi-KB address strings.
+  const listRefToKey = new Map<AddressList, string>();
+  const listEncToId = new Map<string, string>();
+  let nextListId = 0;
+  const getInternedAddressListKey = (list: AddressList): string => {
+    const byRef = listRefToKey.get(list);
+    if (byRef !== undefined) return byRef;
+    const enc = encodeAddressListKey(list);
+    let id = listEncToId.get(enc);
+    if (id === undefined) {
+      id = String(nextListId++);
+      listEncToId.set(enc, id);
+    }
+    listRefToKey.set(list, id);
+    return id;
+  };
+
   let items: MergeItem[] = new Array(len);
   for (let i = 0; i < len; i++) {
     const d = merged[i];
@@ -1127,10 +1209,10 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
         encodeUintRangeArrayKey(d.timelineTimes),
         encodeUintRangeArrayKey(d.transferTimes),
         encodeUintRangeArrayKey(d.ownershipTimes),
-        encodeAddressListKey(d.toList),
-        encodeAddressListKey(d.fromList),
-        encodeAddressListKey(d.initiatedByList),
-        encodeAddressListKey(d.approvalIdList)
+        getInternedAddressListKey(d.toList),
+        getInternedAddressListKey(d.fromList),
+        getInternedAddressListKey(d.initiatedByList),
+        getInternedAddressListKey(d.approvalIdList)
       ],
       staticKey
     };
@@ -1270,7 +1352,7 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
               arbitraryValue: base.detail.arbitraryValue
             };
             const newKeys: MergeItem['keys'] = [...base.keys];
-            newKeys[dim] = encodeAddressListKey(unionList);
+            newKeys[dim] = getInternedAddressListKey(unionList);
             nextItems.push({ detail: newDetail, keys: newKeys, staticKey: base.staticKey });
           } else {
             reduceDuplicateMergeBucket(
@@ -1292,7 +1374,7 @@ export function MergeUniversalPermissionDetails(permissions: UniversalPermission
                   arbitraryValue: a.detail.arbitraryValue
                 };
                 const newKeys: MergeItem['keys'] = [...a.keys];
-                newKeys[dim] = encodeAddressListKey(unionList);
+                newKeys[dim] = getInternedAddressListKey(unionList);
                 return { detail: newDetail, keys: newKeys, staticKey: a.staticKey };
               },
               nextItems
