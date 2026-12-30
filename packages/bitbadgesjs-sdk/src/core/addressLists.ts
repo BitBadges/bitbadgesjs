@@ -700,9 +700,33 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
     return AddressList.getReservedList(addressListId);
   }
 
+  private static makeReservedFast(listId: string, addresses: string[], whitelist: boolean): AddressList {
+    const out = Object.create(AddressList.prototype) as AddressList;
+    out.listId = listId;
+    out.addresses = addresses;
+    out.whitelist = whitelist;
+    out.uri = '';
+    out.customData = '';
+    out.createdBy = '';
+    return out;
+  }
+
   private static getReservedList(addressListId: string, allowAliases?: boolean): AddressList {
+    // O(1) zero-overhead fast paths for the most frequent reserved list IDs
+    if (addressListId === 'All' || addressListId === 'AllWithMint') {
+      return AddressList.makeReservedFast(addressListId, [], false);
+    }
+    if (addressListId === 'Mint') {
+      return AddressList.makeReservedFast('Mint', ['Mint'], true);
+    }
+    if (addressListId === '!Mint') {
+      return AddressList.makeReservedFast('!Mint', ['Mint'], false);
+    }
+    if (addressListId === 'None') {
+      return AddressList.makeReservedFast('None', [], true);
+    }
+
     let inverted = false;
-    let addressList: AddressList | undefined = undefined;
     const addressListIdCopy = addressListId;
 
     if (addressListId[0] === '!' && !addressListId.startsWith('!(')) {
@@ -714,15 +738,9 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
     }
 
     if (addressListId === 'Mint') {
-      addressList = new AddressList({
-        listId: 'Mint',
-        addresses: ['Mint'],
-        whitelist: true,
-        uri: '',
-        customData: '',
-        createdBy: ''
-      });
-    } else if (addressListId.startsWith('AllWithout')) {
+      return AddressList.makeReservedFast(addressListIdCopy, ['Mint'], !inverted);
+    }
+    if (addressListId.startsWith('AllWithout')) {
       const rest = addressListId.slice(10);
       const addresses = rest.split(':');
       let allAreValid = rest.length > 0 && addresses.every((address) => address.length > 0);
@@ -736,71 +754,35 @@ export class AddressList extends CustomTypeClass<AddressList> implements iAddres
       }
 
       if (allAreValid) {
-        addressList = new AddressList({
-          listId: addressListId,
-          addresses,
-          whitelist: false,
-          uri: '',
-          customData: '',
-          createdBy: ''
-        });
+        return AddressList.makeReservedFast(addressListIdCopy, addresses, inverted);
       }
-    } else if (addressListId === 'AllWithMint' || addressListId === 'All') {
-      addressList = new AddressList({
-        listId: addressListId,
-        addresses: [],
-        whitelist: false,
-        uri: '',
-        customData: '',
-        createdBy: ''
-      });
-    } else if (addressListId === 'None') {
-      addressList = new AddressList({
-        listId: 'None',
-        addresses: [],
-        whitelist: true,
-        uri: '',
-        customData: '',
-        createdBy: ''
-      });
-    } else {
-      //split by :
-      const addressesToCheck = addressListId.split(':');
-      let allAreValid = true;
-      //For tracker IDs, we allow aliasses(aka non valid addresses)
-      if (!allowAliases) {
-        for (const address of addressesToCheck) {
-          if (address != 'Mint' && !convertToBitBadgesAddress(address)) {
-            allAreValid = false;
-            break;
-          }
+      throw new Error(`Invalid address list ID: ${addressListId}`);
+    }
+    if (addressListId === 'AllWithMint' || addressListId === 'All') {
+      return AddressList.makeReservedFast(addressListIdCopy, [], inverted);
+    }
+    if (addressListId === 'None') {
+      return AddressList.makeReservedFast(addressListIdCopy, [], !inverted);
+    }
+
+    //split by :
+    const addressesToCheck = addressListId.split(':');
+    let allAreValid = true;
+    //For tracker IDs, we allow aliasses(aka non valid addresses)
+    if (!allowAliases) {
+      for (const address of addressesToCheck) {
+        if (address != 'Mint' && !convertToBitBadgesAddress(address)) {
+          allAreValid = false;
+          break;
         }
       }
-
-      if (allAreValid) {
-        addressList = new AddressList({
-          listId: addressListId,
-          addresses: addressesToCheck,
-          whitelist: true,
-          uri: '',
-          customData: '',
-          createdBy: ''
-        });
-      }
     }
 
-    if (inverted && addressList) {
-      addressList.whitelist = !addressList.whitelist;
-    }
-
-    if (!addressList) {
+    if (!allAreValid) {
       throw new Error(`Invalid address list ID: ${addressListId}`);
     }
 
-    return new AddressList({
-      ...addressList,
-      listId: addressListIdCopy
-    });
+    return AddressList.makeReservedFast(addressListIdCopy, addressesToCheck, !inverted);
   }
 
   /**

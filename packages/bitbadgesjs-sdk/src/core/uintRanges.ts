@@ -551,13 +551,72 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
    * Invert a list of UintRanges (i.e. get all values in some bounds not in current list) in-place.
    */
   invert(bounds: iUintRange<T>) {
-    const a = [{ start: typeof bounds.start === 'bigint' ? (bounds.start as unknown as bigint) : BigInt(bounds.start), end: typeof bounds.end === 'bigint' ? (bounds.end as unknown as bigint) : BigInt(bounds.end) }];
-    const b = UintRangeArray.normalizeToBigIntIntervals(this);
+    const aStart = typeof bounds.start === 'bigint' ? (bounds.start as unknown as bigint) : BigInt(bounds.start);
+    const aEnd = typeof bounds.end === 'bigint' ? (bounds.end as unknown as bigint) : BigInt(bounds.end);
+    const len = this.length;
+
+    // Fast path for empty or single non-inverted bigint range within non-inverted bigint bounds
+    if (typeof bounds.start === 'bigint' && aStart <= aEnd) {
+      if (len === 0) {
+        const r = Object.create(UintRange.prototype) as UintRange<T>;
+        r.start = aStart as unknown as T;
+        r.end = aEnd as unknown as T;
+        this.length = 1;
+        this[0] = r;
+        return this;
+      }
+      if (len === 1) {
+        const item = this[0];
+        if (item !== null && item !== undefined && typeof item === 'object') {
+          const bStart = typeof item.start === 'bigint' ? (item.start as unknown as bigint) : BigInt(item.start);
+          const bEnd = typeof item.end === 'bigint' ? (item.end as unknown as bigint) : BigInt(item.end);
+          if (bStart <= bEnd) {
+            if (bEnd < aStart || bStart > aEnd) {
+              const r = Object.create(UintRange.prototype) as UintRange<T>;
+              r.start = aStart as unknown as T;
+              r.end = aEnd as unknown as T;
+              this[0] = r;
+              return this;
+            }
+            if (bStart <= aStart && bEnd >= aEnd) {
+              this.length = 0;
+              return this;
+            }
+            if (bStart > aStart && bEnd < aEnd) {
+              const r1 = Object.create(UintRange.prototype) as UintRange<T>;
+              r1.start = aStart as unknown as T;
+              r1.end = (bStart - 1n) as unknown as T;
+              const r2 = Object.create(UintRange.prototype) as UintRange<T>;
+              r2.start = (bEnd + 1n) as unknown as T;
+              r2.end = aEnd as unknown as T;
+              this.length = 2;
+              this[0] = r1;
+              this[1] = r2;
+              return this;
+            }
+            const r = Object.create(UintRange.prototype) as UintRange<T>;
+            if (bStart > aStart) {
+              r.start = aStart as unknown as T;
+              r.end = (bStart - 1n) as unknown as T;
+            } else {
+              r.start = (bEnd + 1n) as unknown as T;
+              r.end = aEnd as unknown as T;
+            }
+            this[0] = r;
+            return this;
+          }
+        }
+      }
+    }
+
+    const a = [{ start: aStart, end: aEnd }];
+    const b = UintRangeArray.getCanonicalBigIntIntervals(this);
     const convert = UintRangeArray.makeConverter<T>(bounds.start);
-    const [remaining] = UintRangeArray.sweepOverlapDetails<T>(a, b, convert, true, false, false);
-    this.length = 0;
-    for (let i = 0; i < remaining.length; i++) {
-      Array.prototype.push.call(this, remaining[i]);
+    const remaining = UintRangeArray.sweepRemainingAOnly<T>(a, b, convert);
+    const rLen = remaining.length;
+    this.length = rLen;
+    for (let i = 0; i < rLen; i++) {
+      this[i] = remaining[i];
     }
     return this;
   }
@@ -653,9 +712,192 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
     return raw;
   }
 
+  /**
+   * Zero-allocation read-only view when `input` is already a canonical (sorted, disjoint, non-adjacent,
+   * non-inverted) bigint range array; otherwise normalizes into a fresh canonical bigint array.
+   */
+  private static getCanonicalBigIntIntervals<U extends NumberType>(
+    input: iUintRange<U>[] | iUintRange<U> | UintRangeArray<U> | null | undefined
+  ): ReadonlyArray<{ start: bigint; end: bigint }> {
+    if (Array.isArray(input)) {
+      const len = input.length;
+      if (len === 0) return [];
+      const first = input[0];
+      if (first !== null && first !== undefined && typeof first === 'object' && typeof first.start === 'bigint' && typeof first.end === 'bigint') {
+        if (len === 1) {
+          return input as unknown as ReadonlyArray<{ start: bigint; end: bigint }>;
+        }
+        let prevEnd = first.end as unknown as bigint;
+        if ((first.start as unknown as bigint) <= prevEnd) {
+          let isCanonical = true;
+          for (let i = 1; i < len; i++) {
+            const item = input[i];
+            if (item === null || item === undefined || typeof item !== 'object' || typeof item.start !== 'bigint' || typeof item.end !== 'bigint') {
+              isCanonical = false;
+              break;
+            }
+            const s = item.start as unknown as bigint;
+            const e = item.end as unknown as bigint;
+            if (s <= prevEnd + 1n || s > e) {
+              isCanonical = false;
+              break;
+            }
+            prevEnd = e;
+          }
+          if (isCanonical) {
+            return input as unknown as ReadonlyArray<{ start: bigint; end: bigint }>;
+          }
+        }
+      }
+    }
+    return UintRangeArray.normalizeToBigIntIntervals(input);
+  }
+
+  private static makeRange<U extends NumberType>(start: U, end: U): UintRange<U> {
+    return new UintRange<U>({ start, end });
+  }
+
+  private static sweepOverlapsOnly<U extends NumberType>(
+    a: ReadonlyArray<{ start: bigint; end: bigint }>,
+    b: ReadonlyArray<{ start: bigint; end: bigint }>,
+    convert: (v: bigint) => U
+  ): UintRangeArray<U> {
+    const overlaps = new UintRangeArray<U>();
+    const n = a.length;
+    const m = b.length;
+    if (n === 0 || m === 0) return overlaps;
+
+    let i = 0;
+    let j = 0;
+    let aStart = a[0].start;
+    let aEnd = a[0].end;
+    let bStart = b[0].start;
+    let bEnd = b[0].end;
+    let writeIdx = 0;
+
+    while (i < n && j < m) {
+      if (aEnd < bStart) {
+        i++;
+        if (i < n) {
+          aStart = a[i].start;
+          aEnd = a[i].end;
+        }
+      } else if (bEnd < aStart) {
+        j++;
+        if (j < m) {
+          bStart = b[j].start;
+          bEnd = b[j].end;
+        }
+      } else {
+        const ovStart = aStart > bStart ? aStart : bStart;
+        const ovEnd = aEnd < bEnd ? aEnd : bEnd;
+        overlaps[writeIdx++] = UintRangeArray.makeRange<U>(convert(ovStart), convert(ovEnd));
+
+        if (aEnd === ovEnd) {
+          i++;
+          if (i < n) {
+            aStart = a[i].start;
+            aEnd = a[i].end;
+          }
+        } else {
+          aStart = ovEnd + 1n;
+        }
+
+        if (bEnd === ovEnd) {
+          j++;
+          if (j < m) {
+            bStart = b[j].start;
+            bEnd = b[j].end;
+          }
+        } else {
+          bStart = ovEnd + 1n;
+        }
+      }
+    }
+
+    return overlaps;
+  }
+
+  private static sweepRemainingAOnly<U extends NumberType>(
+    a: ReadonlyArray<{ start: bigint; end: bigint }>,
+    b: ReadonlyArray<{ start: bigint; end: bigint }>,
+    convert: (v: bigint) => U
+  ): UintRangeArray<U> {
+    const remaining = new UintRangeArray<U>();
+    const n = a.length;
+    const m = b.length;
+    if (n === 0) return remaining;
+
+    let writeIdx = 0;
+    if (m === 0) {
+      for (let i = 0; i < n; i++) {
+        remaining[writeIdx++] = UintRangeArray.makeRange<U>(convert(a[i].start), convert(a[i].end));
+      }
+      return remaining;
+    }
+
+    let i = 0;
+    let j = 0;
+    let aStart = a[0].start;
+    let aEnd = a[0].end;
+    let bStart = b[0].start;
+    let bEnd = b[0].end;
+
+    while (i < n && j < m) {
+      if (aEnd < bStart) {
+        remaining[writeIdx++] = UintRangeArray.makeRange<U>(convert(aStart), convert(aEnd));
+        i++;
+        if (i < n) {
+          aStart = a[i].start;
+          aEnd = a[i].end;
+        }
+      } else if (bEnd < aStart) {
+        j++;
+        if (j < m) {
+          bStart = b[j].start;
+          bEnd = b[j].end;
+        }
+      } else {
+        if (aStart < bStart) {
+          remaining[writeIdx++] = UintRangeArray.makeRange<U>(convert(aStart), convert(bStart - 1n));
+        }
+
+        const ovEnd = aEnd < bEnd ? aEnd : bEnd;
+        if (aEnd === ovEnd) {
+          i++;
+          if (i < n) {
+            aStart = a[i].start;
+            aEnd = a[i].end;
+          }
+        } else {
+          aStart = ovEnd + 1n;
+        }
+
+        if (bEnd === ovEnd) {
+          j++;
+          if (j < m) {
+            bStart = b[j].start;
+            bEnd = b[j].end;
+          }
+        } else {
+          bStart = ovEnd + 1n;
+        }
+      }
+    }
+
+    if (i < n) {
+      remaining[writeIdx++] = UintRangeArray.makeRange<U>(convert(aStart), convert(aEnd));
+      for (i = i + 1; i < n; i++) {
+        remaining[writeIdx++] = UintRangeArray.makeRange<U>(convert(a[i].start), convert(a[i].end));
+      }
+    }
+
+    return remaining;
+  }
+
   private static sweepOverlapDetails<U extends NumberType>(
-    a: Array<{ start: bigint; end: bigint }>,
-    b: Array<{ start: bigint; end: bigint }>,
+    a: ReadonlyArray<{ start: bigint; end: bigint }>,
+    b: ReadonlyArray<{ start: bigint; end: bigint }>,
     convert: (v: bigint) => U,
     wantRemA: boolean,
     wantOverlaps: boolean,
@@ -769,8 +1011,8 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
    * Returns a tuple of [remainingInThis, overlaps, remainingInOther].
    */
   getOverlapDetails(idsToRemove: iUintRange<T>[] | iUintRange<T> | UintRangeArray<T>): [UintRangeArray<T>, UintRangeArray<T>, UintRangeArray<T>] {
-    const a = UintRangeArray.normalizeToBigIntIntervals(this);
-    const b = UintRangeArray.normalizeToBigIntIntervals(idsToRemove);
+    const a = UintRangeArray.getCanonicalBigIntIntervals(this);
+    const b = UintRangeArray.getCanonicalBigIntIntervals(idsToRemove);
     const convert = UintRangeArray.makeConverter<T>(UintRangeArray.resolveSample(this, idsToRemove));
     return UintRangeArray.sweepOverlapDetails<T>(a, b, convert, true, true, true);
   }
@@ -779,26 +1021,117 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
    * Gets the overlap between the current range and another
    */
   getOverlaps(idsToRemove: iUintRange<T> | iUintRange<T>[] | UintRangeArray<T>): UintRangeArray<T> {
-    if (this.length === 0) return new UintRangeArray<T>();
-    const b = UintRangeArray.normalizeToBigIntIntervals(idsToRemove);
+    const len = this.length;
+    if (len === 0 || idsToRemove === null || idsToRemove === undefined) return new UintRangeArray<T>();
+
+    // Fast path for 1-vs-1 non-inverted ranges (most common case across approvals/balances/permissions)
+    if (len === 1) {
+      const a0 = this[0];
+      let b0: iUintRange<T> | undefined;
+      if (Array.isArray(idsToRemove)) {
+        if (idsToRemove.length === 0) return new UintRangeArray<T>();
+        if (idsToRemove.length === 1) b0 = idsToRemove[0];
+      } else if (typeof idsToRemove === 'object') {
+        b0 = idsToRemove;
+      }
+      if (a0 !== null && a0 !== undefined && typeof a0 === 'object' && b0 !== null && b0 !== undefined && typeof b0 === 'object') {
+        const aStart = typeof a0.start === 'bigint' ? (a0.start as unknown as bigint) : BigInt(a0.start);
+        const aEnd = typeof a0.end === 'bigint' ? (a0.end as unknown as bigint) : BigInt(a0.end);
+        const bStart = typeof b0.start === 'bigint' ? (b0.start as unknown as bigint) : BigInt(b0.start);
+        const bEnd = typeof b0.end === 'bigint' ? (b0.end as unknown as bigint) : BigInt(b0.end);
+        if (aStart <= aEnd && bStart <= bEnd) {
+          if (aEnd < bStart || bEnd < aStart) return new UintRangeArray<T>();
+          const ovStart = aStart > bStart ? aStart : bStart;
+          const ovEnd = aEnd < bEnd ? aEnd : bEnd;
+          const out = new UintRangeArray<T>(1);
+          const sample = a0.start;
+          if (typeof sample === 'bigint') {
+            out[0] = UintRangeArray.makeRange<T>(ovStart as unknown as T, ovEnd as unknown as T);
+          } else if (typeof sample === 'string') {
+            out[0] = UintRangeArray.makeRange<T>(ovStart.toString() as unknown as T, ovEnd.toString() as unknown as T);
+          } else {
+            out[0] = UintRangeArray.makeRange<T>(Number(ovStart) as unknown as T, Number(ovEnd) as unknown as T);
+          }
+          return out;
+        }
+      }
+    }
+
+    const b = UintRangeArray.getCanonicalBigIntIntervals(idsToRemove);
     if (b.length === 0) return new UintRangeArray<T>();
-    const a = UintRangeArray.normalizeToBigIntIntervals(this);
+    const a = UintRangeArray.getCanonicalBigIntIntervals(this);
     const convert = UintRangeArray.makeConverter<T>(UintRangeArray.resolveSample(this, idsToRemove));
-    return UintRangeArray.sweepOverlapDetails<T>(a, b, convert, false, true, false)[1];
+    return UintRangeArray.sweepOverlapsOnly<T>(a, b, convert);
   }
 
   /**
    * Remove a range from the current range in-place
    */
   remove(idsToRemove: iUintRange<T>[] | iUintRange<T> | UintRangeArray<T>): this {
-    if (this.length === 0) return this;
-    const a = UintRangeArray.normalizeToBigIntIntervals(this);
-    const b = UintRangeArray.normalizeToBigIntIntervals(idsToRemove);
+    const len = this.length;
+    if (len === 0) return this;
+
+    // Fast path for 1-vs-1 non-inverted bigint ranges
+    if (len === 1 && idsToRemove !== null && idsToRemove !== undefined) {
+      const a0 = this[0];
+      let b0: iUintRange<T> | undefined;
+      if (Array.isArray(idsToRemove)) {
+        if (idsToRemove.length === 0) {
+          if (a0 !== null && a0 !== undefined && typeof a0 === 'object' && typeof a0.start === 'bigint' && typeof a0.end === 'bigint') {
+            return this;
+          }
+        } else if (idsToRemove.length === 1) {
+          b0 = idsToRemove[0];
+        }
+      } else if (typeof idsToRemove === 'object') {
+        b0 = idsToRemove;
+      }
+      if (
+        a0 !== null &&
+        a0 !== undefined &&
+        typeof a0 === 'object' &&
+        typeof a0.start === 'bigint' &&
+        typeof a0.end === 'bigint' &&
+        b0 !== null &&
+        b0 !== undefined &&
+        typeof b0 === 'object'
+      ) {
+        const aStart = a0.start as unknown as bigint;
+        const aEnd = a0.end as unknown as bigint;
+        const bStart = typeof b0.start === 'bigint' ? (b0.start as unknown as bigint) : BigInt(b0.start);
+        const bEnd = typeof b0.end === 'bigint' ? (b0.end as unknown as bigint) : BigInt(b0.end);
+        if (aStart <= aEnd && bStart <= bEnd) {
+          if (bEnd < aStart || bStart > aEnd) {
+            return this;
+          }
+          if (bStart <= aStart && bEnd >= aEnd) {
+            this.length = 0;
+            return this;
+          }
+          if (bStart > aStart && bEnd < aEnd) {
+            this.length = 2;
+            this[0] = UintRangeArray.makeRange<T>(aStart as unknown as T, (bStart - 1n) as unknown as T);
+            this[1] = UintRangeArray.makeRange<T>((bEnd + 1n) as unknown as T, aEnd as unknown as T);
+            return this;
+          }
+          if (bStart > aStart) {
+            this[0] = UintRangeArray.makeRange<T>(aStart as unknown as T, (bStart - 1n) as unknown as T);
+          } else {
+            this[0] = UintRangeArray.makeRange<T>((bEnd + 1n) as unknown as T, aEnd as unknown as T);
+          }
+          return this;
+        }
+      }
+    }
+
+    const a = UintRangeArray.getCanonicalBigIntIntervals(this);
+    const b = UintRangeArray.getCanonicalBigIntIntervals(idsToRemove);
     const convert = UintRangeArray.makeConverter<T>(UintRangeArray.resolveSample(this, idsToRemove));
-    const [remaining] = UintRangeArray.sweepOverlapDetails<T>(a, b, convert, true, false, false);
-    this.length = 0;
-    for (let i = 0; i < remaining.length; i++) {
-      Array.prototype.push.call(this, remaining[i]);
+    const remaining = UintRangeArray.sweepRemainingAOnly<T>(a, b, convert);
+    const rLen = remaining.length;
+    this.length = rLen;
+    for (let i = 0; i < rLen; i++) {
+      this[i] = remaining[i];
     }
     return this;
   }
@@ -814,20 +1147,55 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
       return [BigInt(-1), false];
     }
 
-    // Check in O(N) with zero allocations if `this` is already canonical (sorted, disjoint, non-adjacent)
+    const target = typeof id === 'bigint' ? id : BigInt(id);
+    const first = this[0];
+    const allBigIntFirst = typeof first.start === 'bigint' && typeof first.end === 'bigint';
+
+    // Single O(N) zero-allocation pass: verifies canonicality (sorted, disjoint, non-adjacent)
+    // while simultaneously recording the unique matching index if `this` is canonical.
     let isCanonical = true;
-    let prevEnd = BigInt(this[0].end);
-    for (let i = 1; i < len; i++) {
-      const s = BigInt(this[i].start);
-      if (s <= prevEnd + 1n) {
-        isCanonical = false;
-        break;
-      }
-      prevEnd = BigInt(this[i].end);
+    let foundIdx = -1;
+    let s0 = allBigIntFirst ? (first.start as unknown as bigint) : BigInt(first.start);
+    let prevEnd = allBigIntFirst ? (first.end as unknown as bigint) : BigInt(first.end);
+    if (s0 <= target && target <= prevEnd) {
+      foundIdx = 0;
     }
 
-    const ranges = isCanonical ? this : this.clone().sortAndMerge();
-    const target = BigInt(id);
+    if (allBigIntFirst) {
+      for (let i = 1; i < len; i++) {
+        const r = this[i];
+        const s = typeof r.start === 'bigint' ? (r.start as unknown as bigint) : BigInt(r.start);
+        const e = typeof r.end === 'bigint' ? (r.end as unknown as bigint) : BigInt(r.end);
+        if (s <= prevEnd + 1n) {
+          isCanonical = false;
+          break;
+        }
+        if (foundIdx === -1 && s <= target && target <= e) {
+          foundIdx = i;
+        }
+        prevEnd = e;
+      }
+    } else {
+      for (let i = 1; i < len; i++) {
+        const r = this[i];
+        const s = BigInt(r.start);
+        const e = BigInt(r.end);
+        if (s <= prevEnd + 1n) {
+          isCanonical = false;
+          break;
+        }
+        if (foundIdx === -1 && s <= target && target <= e) {
+          foundIdx = i;
+        }
+        prevEnd = e;
+      }
+    }
+
+    if (isCanonical) {
+      return foundIdx !== -1 ? [BigInt(foundIdx), true] : [-1n, false];
+    }
+
+    const ranges = this.clone().sortAndMerge();
 
     // Binary search because ID ranges are sorted and disjoint
     let low = 0;
@@ -835,17 +1203,20 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
     while (low <= high) {
       const median = (low + high) >>> 1;
       const currRange = ranges[median];
-      const start = BigInt(currRange.start);
+      const start = typeof currRange.start === 'bigint' ? (currRange.start as unknown as bigint) : BigInt(currRange.start);
       if (target < start) {
         high = median - 1;
-      } else if (target > BigInt(currRange.end)) {
-        low = median + 1;
       } else {
-        return [BigInt(median), true];
+        const end = typeof currRange.end === 'bigint' ? (currRange.end as unknown as bigint) : BigInt(currRange.end);
+        if (target > end) {
+          low = median + 1;
+        } else {
+          return [BigInt(median), true];
+        }
       }
     }
 
-    return [BigInt(-1), false];
+    return [-1n, false];
   }
 
   /**
@@ -855,7 +1226,7 @@ export class UintRangeArray<T extends NumberType> extends BaseTypedArray<UintRan
     const len = this.length;
     if (len === 0) return false;
 
-    const target = BigInt(val);
+    const target = typeof val === 'bigint' ? val : BigInt(val);
     if (typeof this[0].start === 'bigint' && typeof this[0].end === 'bigint') {
       for (let i = 0; i < len; i++) {
         const r = this[i];

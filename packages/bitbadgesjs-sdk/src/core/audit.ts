@@ -157,6 +157,59 @@ function extractCollection(input: Record<string, unknown>): CollectionValue {
 }
 
 // ---------------------------------------------------------------------------
+// Module-level constants (hoisted out of hot auditCollection loop)
+// ---------------------------------------------------------------------------
+
+const AUDIT_PERM_NAMES = [
+  'canDeleteCollection',
+  'canArchiveCollection',
+  'canUpdateStandards',
+  'canUpdateCustomData',
+  'canUpdateManager',
+  'canUpdateCollectionMetadata',
+  'canUpdateValidTokenIds',
+  'canUpdateTokenMetadata',
+  'canUpdateCollectionApprovals',
+  'canAddMoreAliasPaths',
+  'canAddMoreCosmosCoinWrapperPaths'
+] as const;
+
+const NUMERIC_STRING_KEYS = new Set([
+  'start',
+  'end',
+  'amount',
+  'collectionId',
+  'totalSupply',
+  'decimals',
+  'overallApprovalAmount',
+  'perInitiatedByAddressApprovalAmount',
+  'perToAddressApprovalAmount',
+  'perFromAddressApprovalAmount',
+  'overallMaxNumTransfers',
+  'perInitiatedByAddressMaxNumTransfers',
+  'perToAddressMaxNumTransfers',
+  'perFromAddressMaxNumTransfers',
+  'intervalLength',
+  'startTime',
+  'maxSupplyPerId',
+  'incrementTokenIdsBy',
+  'incrementOwnershipTimesBy',
+  'durationFromTimestamp',
+  'chargePeriodLength'
+]);
+
+const AUDIT_SEVERITY_ORDER: Record<AuditSeverity, number> = { critical: 0, warning: 1, info: 2 };
+
+function formatAuditPath(parts: Array<string | number>): string {
+  let out = 'collection';
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    out += typeof p === 'number' ? `[${p}]` : `.${p}`;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Main audit function
 // ---------------------------------------------------------------------------
 
@@ -179,8 +232,29 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // field names, and converts all numeric fields to bigints via the
     // Msg class's registered .convert(BigIntify). Idempotent.
     const col = normalizeForReview(input.collection) as CollectionValue;
+    return auditNormalizedCollection(col, input.context);
+  } catch (error) {
+    return {
+      success: false,
+      findings: [],
+      summary: { critical: 0, warning: 0, info: 0, verdict: 'ERROR' },
+      permissionSummary: {},
+      approvalSummary: [],
+      error: `Audit failed: ${error instanceof Error ? error.message : String(error)}`
+    };
+  }
+}
+
+/**
+ * Internal fast path for callers (such as `reviewCollection`) that have already
+ * normalized the collection via `normalizeForReview`.
+ * @internal
+ */
+export function auditNormalizedCollection(colInput: unknown, contextInput?: string): AuditResult {
+  try {
+    const col = colInput as CollectionValue;
     const findings: AuditFinding[] = [];
-    const context = (input.context || '').toLowerCase();
+    const context = (contextInput || '').toLowerCase();
 
     const perms = col.collectionPermissions || {};
     const approvals = col.collectionApprovals || [];
@@ -189,6 +263,16 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     const backingDenom = backingPath?.conversion?.sideA?.denom;
     const backingAddress = backingDenom ? generateAliasAddressForIBCBackedDenom(backingDenom) : backingPath?.address;
 
+    // Evaluate each permission state once upfront and reuse across all checks and summary.
+    const permissionSummary: Record<string, string> = {};
+    const neutralPerms: string[] = [];
+    for (let i = 0; i < AUDIT_PERM_NAMES.length; i++) {
+      const p = AUDIT_PERM_NAMES[i];
+      const state = permissionState(perms[p], p);
+      permissionSummary[p] = state;
+      if (state === 'NEUTRAL') neutralPerms.push(p);
+    }
+
     // ========================================
     // 1. MANAGER & CENTRALIZATION ANALYSIS
     // ========================================
@@ -196,7 +280,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // 1a. Manager exists. Tagged agentOnly because the frontend permissions
     // tab already shows the manager state — this finding just restates it.
     if (col.manager) {
-      const managerState = permissionState(perms.canUpdateManager, 'canUpdateManager');
+      const managerState = permissionSummary.canUpdateManager;
       if (managerState === 'NEUTRAL') {
         findings.push({
           severity: 'warning',
@@ -219,22 +303,6 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     }
 
     // 1b. What can the manager actually do? Audit each permission
-    const permNames = [
-      'canDeleteCollection',
-      'canArchiveCollection',
-      'canUpdateStandards',
-      'canUpdateCustomData',
-      'canUpdateManager',
-      'canUpdateCollectionMetadata',
-      'canUpdateValidTokenIds',
-      'canUpdateTokenMetadata',
-      'canUpdateCollectionApprovals',
-      'canAddMoreAliasPaths',
-      'canAddMoreCosmosCoinWrapperPaths'
-    ];
-
-    const neutralPerms = permNames.filter((p) => isNeutral(perms[p], p));
-
     if (neutralPerms.length > 0) {
       findings.push({
         severity: 'info',
@@ -252,7 +320,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // ========================================
 
     // 2a. canUpdateValidTokenIds — agentOnly, see permissions tab note above.
-    const validTokenIdState = permissionState(perms.canUpdateValidTokenIds, 'canUpdateValidTokenIds');
+    const validTokenIdState = permissionSummary.canUpdateValidTokenIds;
     if (validTokenIdState !== 'FORBIDDEN') {
       findings.push({
         severity: 'warning',
@@ -297,7 +365,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // mutable? An approval is "mutable" when canUpdateCollectionApprovals
     // is PERMITTED, or it's NEUTRAL without a scoped forbidden lock
     // covering that subset.
-    const approvalPermState = permissionState(perms.canUpdateCollectionApprovals, 'canUpdateCollectionApprovals');
+    const approvalPermState = permissionSummary.canUpdateCollectionApprovals;
     const approvalPerms = perms.canUpdateCollectionApprovals || [];
     const hasScopedMintLock = hasScopedMintApprovalLock(approvalPerms);
     // Blanket lock: every scope field the CollectionApprovalPermission
@@ -305,7 +373,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // transferTimes, tokenIds, ownershipTimes, approvalId) is set to its
     // wildcard value AND permanentlyForbiddenTimes covers forever, under
     // first-match-wins ordering.
-    const hasBlanketLock = hasCollectionApprovalBlanketLock(approvalPerms);
+    const hasBlanketLock = approvalPermState === 'FORBIDDEN' || hasCollectionApprovalBlanketLock(approvalPerms);
     // Backing lock: BOTH fromListId: backingAddress (deposits) and
     // toListId: backingAddress (withdrawals) — or 'All' — must be
     // permanently forbidden across all remaining scope dimensions under
@@ -323,14 +391,33 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     const backingMutable = !hasBackingLock;
     const transferMutable = !hasBlanketLock;
 
-    const hasMintApproval = approvals.some((a) => a.fromListId === 'Mint');
-    const hasBackingApproval2 = approvals.some((a) => {
+    let hasMintApproval = false;
+    let hasBackingApproval2 = false;
+    let hasNonMintApproval = false;
+    let hasBackingApproval = false;
+    let hasUnbackingApproval = false;
+    let hasTransferApprovalNonBacking = false;
+    for (let i = 0; i < approvals.length; i++) {
+      const a = approvals[i];
       const crit = a.approvalCriteria as Record<string, unknown> | undefined;
-      return !!crit?.allowBackedMinting;
-    });
-    const hasNonMintApproval = approvals.some(
-      (a) => a.fromListId !== 'Mint' && !(a.approvalCriteria as Record<string, unknown>)?.allowBackedMinting
-    );
+      const backed = !!crit?.allowBackedMinting;
+      if (a.fromListId === 'Mint') {
+        hasMintApproval = true;
+      } else if (!backed) {
+        hasNonMintApproval = true;
+        hasTransferApprovalNonBacking = true;
+      }
+      if (a.fromListId === '!Mint') {
+        hasTransferApprovalNonBacking = true;
+      }
+      if (backed) {
+        hasBackingApproval2 = true;
+        if (backingAddress) {
+          if (a.fromListId === backingAddress && a.toListId !== backingAddress) hasBackingApproval = true;
+          if (a.toListId === backingAddress && a.fromListId !== backingAddress) hasUnbackingApproval = true;
+        }
+      }
+    }
 
     if (mintMutable && hasMintApproval) {
       findings.push({
@@ -561,21 +648,6 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     const standards = col.standards || [];
     const isSmartToken = standards.some((s) => s.toLowerCase().includes('smart token'));
 
-    // Use the canonical backing address from cosmosCoinBackedPath to
-    // identify backing / unbacking approvals structurally. An approval is:
-    //   - backing   (deposit)    when allowBackedMinting && fromListId == backingAddr
-    //   - unbacking (withdrawal) when allowBackedMinting && toListId   == backingAddr
-    // This is more reliable than guessing based on '!' prefixes on the
-    // opposite list, which misses valid shapes like `fromListId: 'AllWithoutMint'`.
-    const hasBackingApproval = approvals.some((a) => {
-      const crit = a.approvalCriteria as Record<string, unknown> | undefined;
-      return !!backingAddress && !!crit?.allowBackedMinting && a.fromListId === backingAddress && a.toListId !== backingAddress;
-    });
-    const hasUnbackingApproval = approvals.some((a) => {
-      const crit = a.approvalCriteria as Record<string, unknown> | undefined;
-      return !!backingAddress && !!crit?.allowBackedMinting && a.toListId === backingAddress && a.fromListId !== backingAddress;
-    });
-
     if (isSmartToken || invariants.cosmosCoinBackedPath) {
       if (!hasBackingApproval) {
         findings.push({
@@ -609,10 +681,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     //   - Backed minting approvals (backing/unbacking) — these let users
     //     deposit/withdraw from the backing address, which is a real
     //     transfer path out of the soulbound interpretation
-    const hasTransferApproval =
-      approvals.some(
-        (a) => a.fromListId === '!Mint' || (a.fromListId !== 'Mint' && !(a.approvalCriteria as Record<string, unknown>)?.allowBackedMinting)
-      ) || hasBackingApproval || hasUnbackingApproval;
+    const hasTransferApproval = hasTransferApprovalNonBacking || hasBackingApproval || hasUnbackingApproval;
 
     if (!hasTransferApproval && approvals.length > 0) {
       findings.push({
@@ -723,33 +792,11 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // 7. SERIALIZATION CHECKS
     // ========================================
 
-    const numericStringKeys = new Set([
-      'start',
-      'end',
-      'amount',
-      'collectionId',
-      'totalSupply',
-      'decimals',
-      'overallApprovalAmount',
-      'perInitiatedByAddressApprovalAmount',
-      'perToAddressApprovalAmount',
-      'perFromAddressApprovalAmount',
-      'overallMaxNumTransfers',
-      'perInitiatedByAddressMaxNumTransfers',
-      'perToAddressMaxNumTransfers',
-      'perFromAddressMaxNumTransfers',
-      'intervalLength',
-      'startTime',
-      'maxSupplyPerId',
-      'incrementTokenIdsBy',
-      'incrementOwnershipTimesBy',
-      'durationFromTimestamp',
-      'chargePeriodLength'
-    ]);
-
-    function checkNumericStrings(obj: unknown, path: string): void {
+    const pathParts: Array<string | number> = [];
+    function checkNumericStrings(obj: unknown): void {
       if (obj === null || obj === undefined) return;
       if (typeof obj === 'number') {
+        const path = formatAuditPath(pathParts);
         findings.push({
           severity: 'critical',
           category: 'serialization',
@@ -759,37 +806,55 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
         });
         return;
       }
+      if (typeof obj !== 'object') return;
       if (Array.isArray(obj)) {
-        obj.forEach((item, i) => checkNumericStrings(item, `${path}[${i}]`));
+        for (let i = 0; i < obj.length; i++) {
+          const item = obj[i];
+          if (item !== null && item !== undefined && (typeof item === 'object' || typeof item === 'number')) {
+            pathParts.push(i);
+            checkNumericStrings(item);
+            pathParts.pop();
+          }
+        }
         return;
       }
-      if (typeof obj === 'object') {
-        for (const [key, val] of Object.entries(obj as Record<string, unknown>)) {
-          // Skip off-chain plugin config -- numbers are valid there
-          if (key === 'claimConfig' || key === 'plugins' || key === 'publicParams' || key === 'privateParams') continue;
-          if (numericStringKeys.has(key)) {
-            if (typeof val === 'number') {
-              findings.push({
-                severity: 'critical',
-                category: 'serialization',
-                title: `Numeric value for "${key}" at ${path}.${key}`,
-                detail: `Value ${val} must be a string "${val}". BitBadges uses string-encoded uint64 everywhere.`,
-                recommendation: `Change ${key}: ${val} to ${key}: "${val}".`
-              });
-            }
+      const rec = obj as Record<string, unknown>;
+      for (const key in rec) {
+        if (!Object.prototype.hasOwnProperty.call(rec, key)) continue;
+        // Skip off-chain plugin config -- numbers are valid there
+        if (key === 'claimConfig' || key === 'plugins' || key === 'publicParams' || key === 'privateParams') continue;
+        const val = rec[key];
+        if (val === null || val === undefined) continue;
+        const t = typeof val;
+        if (t === 'number') {
+          if (NUMERIC_STRING_KEYS.has(key)) {
+            const path = formatAuditPath(pathParts);
+            findings.push({
+              severity: 'critical',
+              category: 'serialization',
+              title: `Numeric value for "${key}" at ${path}.${key}`,
+              detail: `Value ${val} must be a string "${val}". BitBadges uses string-encoded uint64 everywhere.`,
+              recommendation: `Change ${key}: ${val} to ${key}: "${val}".`
+            });
           }
-          checkNumericStrings(val, `${path}.${key}`);
+          pathParts.push(key);
+          checkNumericStrings(val);
+          pathParts.pop();
+        } else if (t === 'object') {
+          pathParts.push(key);
+          checkNumericStrings(val);
+          pathParts.pop();
         }
       }
     }
-    checkNumericStrings(col, 'collection');
+    checkNumericStrings(col);
 
     // ========================================
     // 8. CONTEXT-SPECIFIC CHECKS
     // ========================================
 
     if (context.includes('nft') || context.includes('art') || context.includes('pfp') || standards.includes('NFTs')) {
-      if (isPermitted(perms.canUpdateTokenMetadata, 'canUpdateTokenMetadata')) {
+      if (permissionSummary.canUpdateTokenMetadata === 'PERMITTED') {
         findings.push({
           severity: 'warning',
           category: 'context',
@@ -830,8 +895,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     const defaultBalances = col.defaultBalances as Record<string, unknown> | undefined;
     if (defaultBalances) {
       if (!defaultBalances.autoApproveAllIncomingTransfers) {
-        const hasMint = approvals.some((a) => a.fromListId === 'Mint');
-        if (hasMint) {
+        if (hasMintApproval) {
           findings.push({
             severity: 'critical',
             category: 'approval-bug',
@@ -850,9 +914,15 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
     // BUILD SUMMARY
     // ========================================
 
-    const critical = findings.filter((f) => f.severity === 'critical').length;
-    const warning = findings.filter((f) => f.severity === 'warning').length;
-    const info = findings.filter((f) => f.severity === 'info').length;
+    let critical = 0;
+    let warning = 0;
+    let info = 0;
+    for (let i = 0; i < findings.length; i++) {
+      const sev = findings[i].severity;
+      if (sev === 'critical') critical++;
+      else if (sev === 'warning') warning++;
+      else info++;
+    }
 
     let verdict: string;
     if (critical > 0) {
@@ -861,12 +931,6 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
       verdict = `WARNING: ${warning} warning(s) found. Review before deploying.`;
     } else {
       verdict = 'PASS: No critical or warning issues found.';
-    }
-
-    // Permission summary
-    const permissionSummary: Record<string, string> = {};
-    for (const p of permNames) {
-      permissionSummary[p] = permissionState(perms[p], p);
     }
 
     // Approval summary
@@ -893,10 +957,7 @@ export function auditCollection(input: { collection: Record<string, unknown>; co
 
     return {
       success: true,
-      findings: findings.sort((a, b) => {
-        const order: Record<AuditSeverity, number> = { critical: 0, warning: 1, info: 2 };
-        return order[a.severity] - order[b.severity];
-      }),
+      findings: findings.sort((a, b) => AUDIT_SEVERITY_ORDER[a.severity] - AUDIT_SEVERITY_ORDER[b.severity]),
       summary: { critical, warning, info, verdict },
       permissionSummary,
       approvalSummary

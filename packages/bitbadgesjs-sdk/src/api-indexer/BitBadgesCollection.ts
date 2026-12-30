@@ -799,10 +799,7 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanDeleteCollection(time?: NumberType) {
-    return ActionPermission.check(
-      this.collectionPermissions.canDeleteCollection.map((x) => x.convert(BigIntify)),
-      time ? BigInt(time) : BigInt(Date.now())
-    );
+    return ActionPermission.check(this.collectionPermissions.canDeleteCollection, time ? BigInt(time) : BigInt(Date.now()));
   }
 
   /**
@@ -811,10 +808,7 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanArchiveCollection(time?: NumberType) {
-    return ActionPermission.check(
-      this.collectionPermissions.canArchiveCollection.map((x) => x.convert(BigIntify)),
-      time ? BigInt(time) : BigInt(Date.now())
-    );
+    return ActionPermission.check(this.collectionPermissions.canArchiveCollection, time ? BigInt(time) : BigInt(Date.now()));
   }
 
   /**
@@ -823,10 +817,7 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanUpdateManager(time?: NumberType) {
-    return ActionPermission.check(
-      this.collectionPermissions.canUpdateManager.map((x) => x.convert(BigIntify)),
-      time ? BigInt(time) : BigInt(Date.now())
-    );
+    return ActionPermission.check(this.collectionPermissions.canUpdateManager, time ? BigInt(time) : BigInt(Date.now()));
   }
 
   /**
@@ -835,10 +826,7 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanUpdateStandards(time?: NumberType) {
-    return ActionPermission.check(
-      this.collectionPermissions.canUpdateStandards.map((x) => x.convert(BigIntify)),
-      time ? BigInt(time) : BigInt(Date.now())
-    );
+    return ActionPermission.check(this.collectionPermissions.canUpdateStandards, time ? BigInt(time) : BigInt(Date.now()));
   }
   /**
    * Checks if this permission is executable for the provided values at a specific time (Date.now() by default).
@@ -846,10 +834,7 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanUpdateCustomData(time?: NumberType) {
-    return ActionPermission.check(
-      this.collectionPermissions.canUpdateCustomData.map((x) => x.convert(BigIntify)),
-      time ? BigInt(time) : BigInt(Date.now())
-    );
+    return ActionPermission.check(this.collectionPermissions.canUpdateCustomData, time ? BigInt(time) : BigInt(Date.now()));
   }
   /**
    * Checks if this permission is executable for the provided values at a specific time (Date.now() by default).
@@ -857,10 +842,7 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanUpdateCollectionMetadata(time?: NumberType) {
-    return ActionPermission.check(
-      this.collectionPermissions.canUpdateCollectionMetadata.map((x) => x.convert(BigIntify)),
-      time ? BigInt(time) : BigInt(Date.now())
-    );
+    return ActionPermission.check(this.collectionPermissions.canUpdateCollectionMetadata, time ? BigInt(time) : BigInt(Date.now()));
   }
   /**
    * Checks if this permission is executable for the provided values at a specific time (Date.now() by default).
@@ -936,10 +918,7 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanAddMoreAliasPaths(time?: NumberType) {
-    return ActionPermission.check(
-      this.collectionPermissions.canAddMoreAliasPaths.map((x) => x.convert(BigIntify)),
-      time ? BigInt(time) : BigInt(Date.now())
-    );
+    return ActionPermission.check(this.collectionPermissions.canAddMoreAliasPaths, time ? BigInt(time) : BigInt(Date.now()));
   }
 
   /**
@@ -948,10 +927,7 @@ export class BitBadgesCollection<T extends NumberType>
    * Wrapper for {@link ActionPermission.check}.
    */
   checkCanAddMoreCosmosCoinWrapperPaths(time?: NumberType) {
-    return ActionPermission.check(
-      this.collectionPermissions.canAddMoreCosmosCoinWrapperPaths.map((x) => x.convert(BigIntify)),
-      time ? BigInt(time) : BigInt(Date.now())
-    );
+    return ActionPermission.check(this.collectionPermissions.canAddMoreCosmosCoinWrapperPaths, time ? BigInt(time) : BigInt(Date.now()));
   }
 
   /**

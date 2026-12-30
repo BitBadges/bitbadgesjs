@@ -50,8 +50,48 @@ export class UserPermissions<T extends NumberType> extends BaseNumberTypeClass<U
     this.canUpdateAutoApproveAllIncomingTransfers = msg.canUpdateAutoApproveAllIncomingTransfers.map((x) => new ActionPermission(x));
   }
 
+  clone(): UserPermissions<T> {
+    if (this.constructor !== UserPermissions) return super.clone();
+    const out = Object.create(UserPermissions.prototype) as UserPermissions<T>;
+    out.canUpdateOutgoingApprovals = this.canUpdateOutgoingApprovals.map((x) =>
+      x?.constructor === UserOutgoingApprovalPermission ? x.clone() : new UserOutgoingApprovalPermission(deepCopyPrimitives(x))
+    );
+    out.canUpdateIncomingApprovals = this.canUpdateIncomingApprovals.map((x) =>
+      x?.constructor === UserIncomingApprovalPermission ? x.clone() : new UserIncomingApprovalPermission(deepCopyPrimitives(x))
+    );
+    out.canUpdateAutoApproveSelfInitiatedOutgoingTransfers = this.canUpdateAutoApproveSelfInitiatedOutgoingTransfers.map((x) =>
+      x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
+    );
+    out.canUpdateAutoApproveSelfInitiatedIncomingTransfers = this.canUpdateAutoApproveSelfInitiatedIncomingTransfers.map((x) =>
+      x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
+    );
+    out.canUpdateAutoApproveAllIncomingTransfers = this.canUpdateAutoApproveAllIncomingTransfers.map((x) =>
+      x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x))
+    );
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserPermissions<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserPermissions<U>;
+    if (this.constructor !== UserPermissions || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserPermissions<U>;
+    }
+    const out = Object.create(UserPermissions.prototype) as UserPermissions<U>;
+    out.canUpdateOutgoingApprovals = this.canUpdateOutgoingApprovals.map((x) =>
+      (x?.constructor === UserOutgoingApprovalPermission ? x : new UserOutgoingApprovalPermission(x)).convert(convertFunction)
+    );
+    out.canUpdateIncomingApprovals = this.canUpdateIncomingApprovals.map((x) =>
+      (x?.constructor === UserIncomingApprovalPermission ? x : new UserIncomingApprovalPermission(x)).convert(convertFunction)
+    );
+    out.canUpdateAutoApproveSelfInitiatedOutgoingTransfers = this.canUpdateAutoApproveSelfInitiatedOutgoingTransfers.map((x) =>
+      (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
+    );
+    out.canUpdateAutoApproveSelfInitiatedIncomingTransfers = this.canUpdateAutoApproveSelfInitiatedIncomingTransfers.map((x) =>
+      (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
+    );
+    out.canUpdateAutoApproveAllIncomingTransfers = this.canUpdateAutoApproveAllIncomingTransfers.map((x) =>
+      (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)
+    );
+    return out;
   }
 
   toProto(): prototokenization.UserPermissions {
@@ -166,8 +206,55 @@ export class UserOutgoingApprovalPermission<T extends NumberType>
     this.permanentlyForbiddenTimes = UintRangeArray.From(msg.permanentlyForbiddenTimes);
   }
 
+  clone(): UserOutgoingApprovalPermission<T> {
+    if (this.constructor !== UserOutgoingApprovalPermission) return super.clone();
+    const out = Object.create(UserOutgoingApprovalPermission.prototype) as UserOutgoingApprovalPermission<T>;
+    out.toListId = this.toListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes = this.transferTimes?.constructor === UintRangeArray ? this.transferTimes.clone() : UintRangeArray.From(this.transferTimes);
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.approvalId = this.approvalId;
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.clone()
+        : UintRangeArray.From(this.permanentlyPermittedTimes);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.clone()
+        : UintRangeArray.From(this.permanentlyForbiddenTimes);
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserOutgoingApprovalPermission<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserOutgoingApprovalPermission<U>;
+    if (this.constructor !== UserOutgoingApprovalPermission || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserOutgoingApprovalPermission<U>;
+    }
+    const out = Object.create(UserOutgoingApprovalPermission.prototype) as UserOutgoingApprovalPermission<U>;
+    out.toListId = this.toListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.transferTimes =
+      this.transferTimes?.constructor === UintRangeArray
+        ? this.transferTimes.convert(convertFunction)
+        : UintRangeArray.From(this.transferTimes).convert(convertFunction);
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.ownershipTimes =
+      this.ownershipTimes?.constructor === UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.approvalId = this.approvalId;
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyPermittedTimes).convert(convertFunction);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyForbiddenTimes).convert(convertFunction);
+    return out;
   }
 
   toProto(): prototokenization.UserOutgoingApprovalPermission {
@@ -297,8 +384,55 @@ export class UserIncomingApprovalPermission<T extends NumberType>
     this.permanentlyForbiddenTimes = UintRangeArray.From(msg.permanentlyForbiddenTimes);
   }
 
+  clone(): UserIncomingApprovalPermission<T> {
+    if (this.constructor !== UserIncomingApprovalPermission) return super.clone();
+    const out = Object.create(UserIncomingApprovalPermission.prototype) as UserIncomingApprovalPermission<T>;
+    out.fromListId = this.fromListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.approvalId = this.approvalId;
+    out.transferTimes = this.transferTimes?.constructor === UintRangeArray ? this.transferTimes.clone() : UintRangeArray.From(this.transferTimes);
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.ownershipTimes = this.ownershipTimes?.constructor === UintRangeArray ? this.ownershipTimes.clone() : UintRangeArray.From(this.ownershipTimes);
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.clone()
+        : UintRangeArray.From(this.permanentlyPermittedTimes);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.clone()
+        : UintRangeArray.From(this.permanentlyForbiddenTimes);
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): UserIncomingApprovalPermission<U> {
-    return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserIncomingApprovalPermission<U>;
+    if (this.constructor !== UserIncomingApprovalPermission || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as UserIncomingApprovalPermission<U>;
+    }
+    const out = Object.create(UserIncomingApprovalPermission.prototype) as UserIncomingApprovalPermission<U>;
+    out.fromListId = this.fromListId;
+    out.initiatedByListId = this.initiatedByListId;
+    out.approvalId = this.approvalId;
+    out.transferTimes =
+      this.transferTimes?.constructor === UintRangeArray
+        ? this.transferTimes.convert(convertFunction)
+        : UintRangeArray.From(this.transferTimes).convert(convertFunction);
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.ownershipTimes =
+      this.ownershipTimes?.constructor === UintRangeArray
+        ? this.ownershipTimes.convert(convertFunction)
+        : UintRangeArray.From(this.ownershipTimes).convert(convertFunction);
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyPermittedTimes).convert(convertFunction);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyForbiddenTimes).convert(convertFunction);
+    return out;
   }
 
   toProto(): prototokenization.UserIncomingApprovalPermission {
@@ -438,20 +572,60 @@ export class CollectionPermissions<T extends NumberType> extends BaseNumberTypeC
     this.canAddMoreCosmosCoinWrapperPaths = arr(msg.canAddMoreCosmosCoinWrapperPaths).map((x) => new ActionPermission(x));
   }
 
+  clone(): CollectionPermissions<T> {
+    if (this.constructor !== CollectionPermissions) return super.clone();
+    const out = Object.create(CollectionPermissions.prototype) as CollectionPermissions<T>;
+    const cloneAction = (a: ActionPermission<T>[] | undefined): ActionPermission<T>[] =>
+      Array.isArray(a) ? a.map((x) => (x?.constructor === ActionPermission ? x.clone() : new ActionPermission(deepCopyPrimitives(x)))) : [];
+    const cloneTokAction = (a: TokenIdsActionPermission<T>[] | undefined): TokenIdsActionPermission<T>[] =>
+      Array.isArray(a)
+        ? a.map((x) => (x?.constructor === TokenIdsActionPermission ? x.clone() : new TokenIdsActionPermission(deepCopyPrimitives(x))))
+        : [];
+    out.canDeleteCollection = cloneAction(this.canDeleteCollection);
+    out.canArchiveCollection = cloneAction(this.canArchiveCollection);
+    out.canUpdateStandards = cloneAction(this.canUpdateStandards);
+    out.canUpdateCustomData = cloneAction(this.canUpdateCustomData);
+    out.canUpdateManager = cloneAction(this.canUpdateManager);
+    out.canUpdateCollectionMetadata = cloneAction(this.canUpdateCollectionMetadata);
+    out.canUpdateValidTokenIds = cloneTokAction(this.canUpdateValidTokenIds);
+    out.canUpdateTokenMetadata = cloneTokAction(this.canUpdateTokenMetadata);
+    out.canUpdateCollectionApprovals = Array.isArray(this.canUpdateCollectionApprovals)
+      ? this.canUpdateCollectionApprovals.map((x) =>
+          x?.constructor === CollectionApprovalPermission ? x.clone() : new CollectionApprovalPermission(deepCopyPrimitives(x))
+        )
+      : [];
+    out.canAddMoreAliasPaths = cloneAction(this.canAddMoreAliasPaths);
+    out.canAddMoreCosmosCoinWrapperPaths = cloneAction(this.canAddMoreCosmosCoinWrapperPaths);
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): CollectionPermissions<U> {
-    return new CollectionPermissions({
-      canDeleteCollection: this.canDeleteCollection.map((x) => x.convert(convertFunction)),
-      canArchiveCollection: this.canArchiveCollection.map((x) => x.convert(convertFunction)),
-      canUpdateStandards: this.canUpdateStandards.map((x) => x.convert(convertFunction)),
-      canUpdateCustomData: this.canUpdateCustomData.map((x) => x.convert(convertFunction)),
-      canUpdateManager: this.canUpdateManager.map((x) => x.convert(convertFunction)),
-      canUpdateCollectionMetadata: this.canUpdateCollectionMetadata.map((x) => x.convert(convertFunction)),
-      canUpdateValidTokenIds: this.canUpdateValidTokenIds.map((x) => x.convert(convertFunction)),
-      canUpdateTokenMetadata: this.canUpdateTokenMetadata.map((x) => x.convert(convertFunction)),
-      canUpdateCollectionApprovals: this.canUpdateCollectionApprovals.map((x) => x.convert(convertFunction)),
-      canAddMoreAliasPaths: this.canAddMoreAliasPaths.map((x) => x.convert(convertFunction)),
-      canAddMoreCosmosCoinWrapperPaths: this.canAddMoreCosmosCoinWrapperPaths.map((x) => x.convert(convertFunction))
-    });
+    if (this.constructor !== CollectionPermissions || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as CollectionPermissions<U>;
+    }
+    const out = Object.create(CollectionPermissions.prototype) as CollectionPermissions<U>;
+    const convAction = (a: ActionPermission<T>[] | undefined): ActionPermission<U>[] =>
+      Array.isArray(a) ? a.map((x) => (x?.constructor === ActionPermission ? x : new ActionPermission(x)).convert(convertFunction)) : [];
+    const convTokAction = (a: TokenIdsActionPermission<T>[] | undefined): TokenIdsActionPermission<U>[] =>
+      Array.isArray(a)
+        ? a.map((x) => (x?.constructor === TokenIdsActionPermission ? x : new TokenIdsActionPermission(x)).convert(convertFunction))
+        : [];
+    out.canDeleteCollection = convAction(this.canDeleteCollection);
+    out.canArchiveCollection = convAction(this.canArchiveCollection);
+    out.canUpdateStandards = convAction(this.canUpdateStandards);
+    out.canUpdateCustomData = convAction(this.canUpdateCustomData);
+    out.canUpdateManager = convAction(this.canUpdateManager);
+    out.canUpdateCollectionMetadata = convAction(this.canUpdateCollectionMetadata);
+    out.canUpdateValidTokenIds = convTokAction(this.canUpdateValidTokenIds);
+    out.canUpdateTokenMetadata = convTokAction(this.canUpdateTokenMetadata);
+    out.canUpdateCollectionApprovals = Array.isArray(this.canUpdateCollectionApprovals)
+      ? this.canUpdateCollectionApprovals.map((x) =>
+          (x?.constructor === CollectionApprovalPermission ? x : new CollectionApprovalPermission(x)).convert(convertFunction)
+        )
+      : [];
+    out.canAddMoreAliasPaths = convAction(this.canAddMoreAliasPaths);
+    out.canAddMoreCosmosCoinWrapperPaths = convAction(this.canAddMoreCosmosCoinWrapperPaths);
+    return out;
   }
 
   toProto(): prototokenization.CollectionPermissions {
@@ -553,11 +727,34 @@ export class ActionPermission<T extends NumberType> extends BaseNumberTypeClass<
     this.permanentlyForbiddenTimes = UintRangeArray.From(msg.permanentlyForbiddenTimes);
   }
 
+  clone(): ActionPermission<T> {
+    if (this.constructor !== ActionPermission) return super.clone();
+    const out = Object.create(ActionPermission.prototype) as ActionPermission<T>;
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.clone()
+        : UintRangeArray.From(this.permanentlyPermittedTimes);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.clone()
+        : UintRangeArray.From(this.permanentlyForbiddenTimes);
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): ActionPermission<U> {
-    return new ActionPermission({
-      permanentlyPermittedTimes: this.permanentlyPermittedTimes.convert(convertFunction),
-      permanentlyForbiddenTimes: this.permanentlyForbiddenTimes.convert(convertFunction)
-    });
+    if (this.constructor !== ActionPermission || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as ActionPermission<U>;
+    }
+    const out = Object.create(ActionPermission.prototype) as ActionPermission<U>;
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyPermittedTimes).convert(convertFunction);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyForbiddenTimes).convert(convertFunction);
+    return out;
   }
 
   toProto(): prototokenization.ActionPermission {
@@ -601,7 +798,7 @@ export class ActionPermission<T extends NumberType> extends BaseNumberTypeClass<
     return validateUniversalPermissionUpdate(GetFirstMatchOnly(castedPermissions), GetFirstMatchOnly(castedNewPermissions));
   }
 
-  static check<T extends NumberType>(permissions: ActionPermission<T>[], time?: T): Error | null {
+  static check<T extends NumberType>(permissions: ActionPermission<T>[], time?: NumberType): Error | null {
     const castedPermissions = permissions.map((x) => x.castToUniversalPermission());
     return checkUniversalPermissionPermits(castedPermissions, time);
   }
@@ -667,12 +864,39 @@ export class TokenIdsActionPermission<T extends NumberType>
     this.permanentlyForbiddenTimes = UintRangeArray.From(msg.permanentlyForbiddenTimes);
   }
 
+  clone(): TokenIdsActionPermission<T> {
+    if (this.constructor !== TokenIdsActionPermission) return super.clone();
+    const out = Object.create(TokenIdsActionPermission.prototype) as TokenIdsActionPermission<T>;
+    out.tokenIds = this.tokenIds?.constructor === UintRangeArray ? this.tokenIds.clone() : UintRangeArray.From(this.tokenIds);
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.clone()
+        : UintRangeArray.From(this.permanentlyPermittedTimes);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.clone()
+        : UintRangeArray.From(this.permanentlyForbiddenTimes);
+    return out;
+  }
+
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): TokenIdsActionPermission<U> {
-    return new TokenIdsActionPermission({
-      tokenIds: this.tokenIds.convert(convertFunction),
-      permanentlyPermittedTimes: this.permanentlyPermittedTimes.convert(convertFunction),
-      permanentlyForbiddenTimes: this.permanentlyForbiddenTimes.convert(convertFunction)
-    });
+    if (this.constructor !== TokenIdsActionPermission || options?.keepOriginalObject) {
+      return convertClassPropertiesAndMaintainNumberTypes(this, convertFunction, options) as TokenIdsActionPermission<U>;
+    }
+    const out = Object.create(TokenIdsActionPermission.prototype) as TokenIdsActionPermission<U>;
+    out.tokenIds =
+      this.tokenIds?.constructor === UintRangeArray
+        ? this.tokenIds.convert(convertFunction)
+        : UintRangeArray.From(this.tokenIds).convert(convertFunction);
+    out.permanentlyPermittedTimes =
+      this.permanentlyPermittedTimes?.constructor === UintRangeArray
+        ? this.permanentlyPermittedTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyPermittedTimes).convert(convertFunction);
+    out.permanentlyForbiddenTimes =
+      this.permanentlyForbiddenTimes?.constructor === UintRangeArray
+        ? this.permanentlyForbiddenTimes.convert(convertFunction)
+        : UintRangeArray.From(this.permanentlyForbiddenTimes).convert(convertFunction);
+    return out;
   }
 
   toProto(): prototokenization.TokenIdsActionPermission {

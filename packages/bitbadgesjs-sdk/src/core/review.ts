@@ -17,8 +17,12 @@
  * untouched — they keep working identically for direct callers.
  */
 
-import { auditCollection, type AuditFinding, type AuditSeverity } from './audit.js';
-import { verifyStandardsCompliance, type StandardViolation } from '../api-indexer/verify-standards.js';
+import { auditCollection, auditNormalizedCollection, type AuditFinding, type AuditSeverity } from './audit.js';
+import {
+  verifyStandardsCompliance,
+  verifyStandardsComplianceNormalized,
+  type StandardViolation
+} from '../api-indexer/verify-standards.js';
 import { runUxChecks } from './review-ux/index.js';
 import type { Finding, FindingSource, Localized, ReviewContext, ReviewResult, Severity } from './review-types.js';
 import { normalizeForReview, extractCollectionValue } from './review-normalize.js';
@@ -95,32 +99,33 @@ export function fromStandardsFinding(v: StandardViolation): Finding {
 
 export function reviewCollection(collection: unknown, context?: ReviewContext): ReviewResult {
   const ctx: ReviewContext = context || {};
-  const skip = new Set<FindingSource>(ctx.skipSources || []);
+  const skipSources = ctx.skipSources;
+  const skip = skipSources && skipSources.length > 0 ? new Set<FindingSource>(skipSources) : null;
   // Single normalization pass: bigint/number → string, alias path mirror.
   // Every downstream check sees a canonical shape.
   const value = normalizeForReview(collection);
 
   const findings: Finding[] = [];
 
-  if (!skip.has('audit')) {
+  if (!skip || !skip.has('audit')) {
     try {
-      const audit = auditCollection({ collection: value as Record<string, unknown> });
+      const audit = auditNormalizedCollection(value);
       for (const f of audit.findings || []) findings.push(fromAuditFinding(f));
     } catch {
       // auditCollection is defensive; swallow errors to keep review resilient
     }
   }
 
-  if (!skip.has('standards')) {
+  if (!skip || !skip.has('standards')) {
     try {
-      const std = verifyStandardsCompliance(value, ctx.onChainCollection);
+      const std = verifyStandardsComplianceNormalized(value, ctx.onChainCollection);
       for (const v of std.violations || []) findings.push(fromStandardsFinding(v));
     } catch {
       // standards may not apply
     }
   }
 
-  if (!skip.has('ux')) {
+  if (!skip || !skip.has('ux')) {
     try {
       const ux = runUxChecks(value, ctx);
       for (const f of ux) findings.push(f);
