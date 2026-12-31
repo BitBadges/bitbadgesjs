@@ -24,6 +24,7 @@ import { z } from 'zod';
 import type { Preset, RenderedApproval } from './types.js';
 
 const MAX_UINT64 = '18446744073709551615';
+const MAX_UINT128 = '340282366920938463463374607431768211455';
 const FOREVER = [{ start: '1', end: MAX_UINT64 }];
 const TOKEN_1 = [{ start: '1', end: '1' }];
 const TOKEN_2 = [{ start: '2', end: '2' }];
@@ -51,7 +52,7 @@ function incrementedBalances(startBalances: Array<Record<string, unknown>>): Rec
     recurringOwnershipTimes: { startTime: '0', intervalLength: '0', chargePeriodLength: '0' },
     allowOverrideWithAnyValidToken: false,
     allowAmountScaling: true,
-    maxScalingMultiplier: MAX_UINT64
+    maxScalingMultiplier: MAX_UINT128
   };
 }
 

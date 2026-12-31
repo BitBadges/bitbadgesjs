@@ -9,7 +9,13 @@
  * `cli/index.ts` and verified in cli-core / cli-discovery specs.
  */
 
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as crypto from 'node:crypto';
 import { accountCommand, summarizeSectionErrors } from './account.js';
+import { saveConfig } from '../utils/config.js';
+import { setSession } from '../utils/auth-store.js';
 
 function getSub(name: string) {
   const sub = accountCommand.commands.find((c) => c.name() === name);
@@ -152,5 +158,72 @@ describe('summarizeSectionErrors (bb account all)', () => {
     const r = summarizeSectionErrors([{ user: {} }, { collected: { tokens: [] }, created: { error: 'created: 500' }, managing: { tokens: [] } }]);
     expect(r.total).toBe(4);
     expect(r.failed.map((f) => f.error)).toEqual(['created: 500']);
+  });
+});
+
+describe('account me network resolution & flag forwarding', () => {
+  const ORIG_CFG_DIR = process.env.BITBADGES_CONFIG_DIR;
+  const ORIG_API_URL = process.env.BITBADGES_API_URL;
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = path.join(os.tmpdir(), `bb-acct-me-${crypto.randomBytes(4).toString('hex')}`);
+    fs.mkdirSync(tmpDir, { recursive: true });
+    process.env.BITBADGES_CONFIG_DIR = tmpDir;
+    delete process.env.BITBADGES_API_URL;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (ORIG_CFG_DIR === undefined) delete process.env.BITBADGES_CONFIG_DIR;
+    else process.env.BITBADGES_CONFIG_DIR = ORIG_CFG_DIR;
+    if (ORIG_API_URL === undefined) delete process.env.BITBADGES_API_URL;
+    else process.env.BITBADGES_API_URL = ORIG_API_URL;
+  });
+
+  it('forwards --mainnet to `account all` and uses the mainnet session even when config.network is testnet', async () => {
+    const mainnetAddr = 'bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu';
+    const testnetAddr = 'bb10r39fueph9fq7a6lgswu4zdsg8t3gxlqvvvyvn';
+    saveConfig({ network: 'testnet' });
+    setSession('mainnet', {
+      address: mainnetAddr,
+      nativeAddress: mainnetAddr,
+      chain: 'Cosmos',
+      cookieName: 'bitbadges',
+      cookieValue: 'sid-main',
+      scopes: [],
+      indexerUrl: 'https://api.bitbadges.io/api/v0',
+      expiresAt: Date.now() + 3_600_000,
+      createdAt: Date.now()
+    });
+    setSession('testnet', {
+      address: testnetAddr,
+      nativeAddress: testnetAddr,
+      chain: 'Cosmos',
+      cookieName: 'bitbadges',
+      cookieValue: 'sid-test',
+      scopes: [],
+      indexerUrl: 'https://api-testnet.bitbadges.io/api/v0',
+      expiresAt: Date.now() + 3_600_000,
+      createdAt: Date.now()
+    });
+
+    const allCmd = getSub('all');
+    const parseSpy = jest.spyOn(allCmd, 'parseAsync').mockResolvedValue(allCmd);
+
+    await accountCommand.parseAsync(['me', '--mainnet'], { from: 'user' });
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+    const [forwardedArgv] = parseSpy.mock.calls[0];
+    expect(forwardedArgv).toContain('--address');
+    expect(forwardedArgv).toContain(mainnetAddr);
+    expect(forwardedArgv).toContain('--mainnet');
+
+    parseSpy.mockClear();
+    await accountCommand.parseAsync(['me'], { from: 'user' });
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+    const [testnetArgv] = parseSpy.mock.calls[0];
+    expect(testnetArgv).toContain(testnetAddr);
+    expect(testnetArgv).not.toContain('--mainnet');
   });
 });

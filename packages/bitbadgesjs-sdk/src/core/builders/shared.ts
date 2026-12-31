@@ -914,7 +914,7 @@ export function scalingBalances(amount: string, maxMultiplier?: string) {
       recurringOwnershipTimes: { startTime: '0', intervalLength: '0', chargePeriodLength: '0' },
       allowOverrideWithAnyValidToken: false,
       allowAmountScaling: true,
-      maxScalingMultiplier: maxMultiplier || MAX_UINT64
+      maxScalingMultiplier: maxMultiplier || MAX_UINT128
     },
     orderCalculationMethod: {
       useOverallNumTransfers: true,

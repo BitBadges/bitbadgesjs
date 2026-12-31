@@ -109,6 +109,38 @@ describe('resolveNetwork', () => {
   it('default is mainnet', () => {
     expect(resolveNetwork({})).toBe('mainnet');
   });
+
+  it('inherits persisted config.network and config.url when no flag is passed', () => {
+    saveConfig({ network: 'testnet' });
+    expect(resolveNetwork({})).toBe('testnet');
+    expect(resolveEffectiveNetwork({})).toBe('testnet');
+
+    saveConfig({ network: 'local' });
+    expect(resolveNetwork({})).toBe('local');
+    expect(resolveEffectiveNetwork({})).toBe('local');
+
+    saveConfig({ url: 'https://api-testnet.bitbadges.io' });
+    expect(resolveNetwork({})).toBe('testnet');
+
+    // Explicit --mainnet / --network mainnet still overrides persisted config
+    saveConfig({ network: 'testnet', url: 'https://api-testnet.bitbadges.io' });
+    expect(resolveNetwork({ mainnet: true })).toBe('mainnet');
+    expect(resolveNetwork({ network: 'mainnet' })).toBe('mainnet');
+  });
+
+  it('resolves BITBADGES_API_URL and --url to their canonical network', () => {
+    process.env.BITBADGES_API_URL = 'https://api-testnet.bitbadges.io';
+    expect(resolveNetwork({})).toBe('testnet');
+    expect(resolveEffectiveNetwork({})).toBe('testnet');
+
+    process.env.BITBADGES_API_URL = 'http://localhost:3001';
+    expect(resolveNetwork({})).toBe('local');
+    expect(resolveEffectiveNetwork({})).toBe('local');
+    delete process.env.BITBADGES_API_URL;
+
+    expect(resolveNetwork({ url: 'https://api-testnet.bitbadges.io' })).toBe('testnet');
+    expect(resolveNetwork({ url: 'http://localhost:3001' })).toBe('local');
+  });
 });
 
 describe('getApiUrl', () => {
@@ -174,6 +206,18 @@ describe('getApiUrl', () => {
     saveConfig({ network: 'testnet', url: 'https://api-testnet.bitbadges.io' });
     expect(getApiUrl({ mainnet: true })).toBe('https://api.bitbadges.io');
     expect(getApiUrl({ network: 'mainnet' })).toBe('https://api.bitbadges.io');
+  });
+
+  it('resolves config.network to its canonical URL and preserves custom config.url alongside config.network', () => {
+    saveConfig({ network: 'testnet' });
+    expect(getApiUrl({})).toBe('https://api-testnet.bitbadges.io');
+
+    saveConfig({ network: 'local' });
+    expect(getApiUrl({})).toBe('http://localhost:3001');
+
+    saveConfig({ network: 'testnet', url: 'http://custom-testnet-proxy/api/v0' });
+    expect(getApiUrl({})).toBe('http://custom-testnet-proxy');
+    expect(resolveNetwork({})).toBe('testnet');
   });
 });
 

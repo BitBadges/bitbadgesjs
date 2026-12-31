@@ -13,6 +13,7 @@
 
 import { CollectionDoc } from './docs-types/docs.js';
 import { validateBountyCollection } from '../core/bounties.js';
+import { validateCrowdfundCollection } from '../core/crowdfunds.js';
 import { validatePaymentRequestCollection } from '../core/payment-requests.js';
 import { doesCollectionFollowSubscriptionProtocol } from '../core/subscriptions.js';
 import { validatePaymentRequestV2Collection } from '../core/payment-requests-v2.js';
@@ -36,6 +37,7 @@ function hasInlineCustomData(m: any): boolean {
 const MAX_UINT64 = 18446744073709551615n;
 const FOREVER = [{ start: 1n, end: MAX_UINT64 }];
 const BURN_ADDRESS = 'bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7gvmv';
+const DEAD_BURN_ADDRESS = 'bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqph4dk6m3uu';
 
 // ============================================================
 // Types
@@ -69,7 +71,7 @@ function isSingleToken(tokenIds: any[]): boolean {
 }
 
 function getApprovals(value: any): any[] {
-  return value?.collectionApprovals || [];
+  return Array.isArray(value?.collectionApprovals) ? value.collectionApprovals : [];
 }
 
 function getStandards(value: any): string[] {
@@ -789,23 +791,146 @@ function verifyCrowdfund(value: any): StandardViolation[] {
   const std = 'Crowdfund';
   const approvals = getApprovals(value);
 
-  // Must have 2 token IDs (refund + progress)
-  const tokenIds = value.validTokenIds;
-  if (!Array.isArray(tokenIds) || tokenIds.length !== 1 || tokenIds[0]?.start !== 1n || tokenIds[0]?.end !== 2n) {
-    violations.push({ standard: std, field: 'validTokenIds', message: 'Crowdfund collections MUST have validTokenIds = [{ start: "1", end: "2" }] (refund + progress tokens).' });
+  const protocolResult = validateCrowdfundCollection({
+    ...value,
+    collectionPermissions: value?.collectionPermissions ?? {},
+    collectionApprovals: approvals
+  });
+  for (const message of protocolResult.errors) {
+    violations.push({ standard: std, field: 'crowdfund', message });
   }
 
-  // Must have at least 4 approvals
-  if (approvals.length < 4) {
-    violations.push({ standard: std, field: 'collectionApprovals', message: `Crowdfund requires at least 4 approvals (deposit-refund, deposit-progress, success, refund). Found ${approvals.length}.` });
-  }
+  let activeCount = 0;
+  let hasContributionWithCoins = false;
+  let hasFiniteContribution = false;
+  let hasEscrowReleaseOrRefund = false;
+  let hasNonConformingEscrowApproval = false;
+  let maxContributionEnd: bigint | null = null;
 
-  // Check mint approvals have overrides
-  for (const a of getMintApprovals(value)) {
-    const ac = a.approvalCriteria || {};
-    if (ac.overridesFromOutgoingApprovals !== true && ac.overridesFromOutgoingApprovals !== 'true') {
-      violations.push({ standard: std, field: `collectionApprovals[${a.approvalId}].overridesFromOutgoingApprovals`, message: `Mint approval "${a.approvalId}" MUST have overridesFromOutgoingApprovals: true.` });
+  for (const a of approvals) {
+    if (!isApprovalActive(a)) continue;
+    activeCount++;
+
+    if (listIdIsExactMint(a.fromListId)) {
+      const ac = a.approvalCriteria || {};
+      if (!isTruthyBool(ac.overridesFromOutgoingApprovals)) {
+        violations.push({
+          standard: std,
+          field: `collectionApprovals[${a.approvalId}].overridesFromOutgoingApprovals`,
+          message: `Mint approval "${a.approvalId}" MUST have overridesFromOutgoingApprovals: true.`
+        });
+      }
+      if (a.fromListId === 'Mint' && hasInboundEscrowCoinTransfer(a.approvalCriteria, value?.mintEscrowAddress)) {
+        hasContributionWithCoins = true;
+        if (hasFiniteTransferTimes(a.transferTimes)) {
+          hasFiniteContribution = true;
+          for (const r of a.transferTimes) {
+            if (!rangeIsValid(r)) continue;
+            const end = toBigIntOrNull(r.end);
+            if (end !== null && (maxContributionEnd === null || end > maxContributionEnd)) {
+              maxContributionEnd = end;
+            }
+          }
+        }
+      }
+    } else if (
+      (isUnspendableBurnAddress(a.toListId) || hasEscrowFundedCoinTransfer(a.approvalCriteria)) &&
+      isTruthyBool(a.approvalCriteria?.overridesFromOutgoingApprovals)
+    ) {
+      violations.push({
+        standard: std,
+        field: `collectionApprovals[${a.approvalId}].overridesFromOutgoingApprovals`,
+        message: `Post-mint burn/escrow approval "${a.approvalId}" MUST NOT set overridesFromOutgoingApprovals: true.`
+      });
     }
+
+    if (hasEscrowFundedCoinTransfer(a.approvalCriteria)) {
+      hasEscrowReleaseOrRefund = true;
+    }
+  }
+
+  if (hasEscrowReleaseOrRefund) {
+    for (const a of approvals) {
+      if (!isApprovalActive(a) || !hasEscrowFundedCoinTransfer(a.approvalCriteria)) continue;
+      if (!isUnspendableBurnAddress(a.toListId)) {
+        hasNonConformingEscrowApproval = true;
+        continue;
+      }
+      if (listIdMayIncludeMint(a.fromListId) && (a.fromListId !== 'Mint' || !isConcreteAddressListId(a.initiatedByListId))) {
+        hasNonConformingEscrowApproval = true;
+        continue;
+      }
+      if (hasFiniteContribution && maxContributionEnd !== null && Array.isArray(a.transferTimes)) {
+        for (const r of a.transferTimes) {
+          if (rangeIsValid(r) && (toBigIntOrNull(r.start) ?? 0n) <= maxContributionEnd) {
+            hasNonConformingEscrowApproval = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (activeCount < 4) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: `Crowdfund requires at least 4 active approvals (deposit-refund, deposit-progress, success, refund); found ${activeCount}.`
+    });
+  }
+
+  if (!hasContributionWithCoins) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Crowdfund MUST have an active contribution approval (fromListId == "Mint" with coinTransfers funding escrow).'
+    });
+  } else if (!hasFiniteContribution) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Crowdfund contribution approval MUST have a finite deadline (all transferTimes.end < MAX_UINT64).'
+    });
+  }
+
+  if (!hasEscrowReleaseOrRefund) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Crowdfund MUST have an active escrow release or refund approval using coinTransfers with overrideFromWithApproverAddress: true.'
+    });
+  }
+
+  if (hasNonConformingEscrowApproval) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Every active escrow-funded approval MUST target an unspendable burn address strictly after the contribution deadline (and require a concrete initiator when minting).'
+    });
+  }
+
+  if (isTruthyBool(value?.isArchived)) {
+    violations.push({
+      standard: std,
+      field: 'isArchived',
+      message: 'Crowdfund collections cannot be archived.'
+    });
+  }
+
+  if (!isArchivePermissionFrozen(value)) {
+    violations.push({
+      standard: std,
+      field: 'collectionPermissions.canArchiveCollection',
+      message: 'Crowdfund collections MUST permanently freeze collectionPermissions.canArchiveCollection.'
+    });
+  }
+
+  if (!isCollectionApprovalsFullyFrozen(value)) {
+    violations.push({
+      standard: std,
+      field: 'collectionPermissions.canUpdateCollectionApprovals',
+      message: 'Crowdfund collections MUST permanently freeze collectionPermissions.canUpdateCollectionApprovals.'
+    });
   }
 
   return violations;
@@ -929,21 +1054,102 @@ function verifyVault(value: any): StandardViolation[] {
   const approvals = getApprovals(value);
   const invariants = getInvariants(value);
 
-  // Must have cosmosCoinBackedPath
-  if (!invariants.cosmosCoinBackedPath) {
-    violations.push({ standard: std, field: 'invariants.cosmosCoinBackedPath', message: 'Vault collections MUST have a cosmosCoinBackedPath defining the IBC backing.' });
+  // Must have valid cosmosCoinBackedPath (derives canonical backing address for pre-create msgs)
+  const backingAddr = resolveValidBackedPathAddress(value);
+  if (!backingAddr) {
+    violations.push({
+      standard: std,
+      field: 'invariants.cosmosCoinBackedPath',
+      message: 'Vault collections MUST have a valid cosmosCoinBackedPath defining the IBC backing.'
+    });
   }
 
-  // Must have backing approvals
-  const backingApprovals = approvals.filter((a: any) => a.approvalCriteria?.allowBackedMinting === true || a.approvalCriteria?.allowBackedMinting === 'true');
-  if (backingApprovals.length === 0) {
-    violations.push({ standard: std, field: 'collectionApprovals', message: 'Vault MUST have at least one approval with allowBackedMinting: true.' });
-  }
+  let hasDeposit = false;
+  let hasWithdrawal = false;
+  let hasBackedApproval = false;
+  let hasUnbackedMint = false;
 
-  for (const ba of backingApprovals) {
-    if (ba.approvalCriteria?.mustPrioritize !== true && ba.approvalCriteria?.mustPrioritize !== 'true') {
-      violations.push({ standard: std, field: `collectionApprovals[${ba.approvalId}].mustPrioritize`, message: `Vault backing approval "${ba.approvalId}" MUST have mustPrioritize: true.` });
+  for (const a of approvals) {
+    if (!isApprovalActive(a)) continue;
+    if (listIdMayIncludeMint(a.fromListId)) {
+      hasUnbackedMint = true;
     }
+    if (isTruthyBool(a.approvalCriteria?.allowBackedMinting)) {
+      hasBackedApproval = true;
+      if (!isTruthyBool(a.approvalCriteria?.mustPrioritize)) {
+        violations.push({
+          standard: std,
+          field: `collectionApprovals[${a.approvalId}].mustPrioritize`,
+          message: `Vault backing approval "${a.approvalId}" MUST have mustPrioritize: true.`
+        });
+      } else if (backingAddr) {
+        if (a.fromListId === backingAddr) hasDeposit = true;
+        if (a.toListId === backingAddr) hasWithdrawal = true;
+      }
+    }
+  }
+
+  if (!hasBackedApproval) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Vault MUST have at least one active approval with allowBackedMinting: true.'
+    });
+  } else if (backingAddr) {
+    if (!hasDeposit) {
+      violations.push({
+        standard: std,
+        field: 'collectionApprovals',
+        message: 'Vault MUST have an active deposit approval (fromListId == backing address, allowBackedMinting && mustPrioritize).'
+      });
+    }
+    if (!hasWithdrawal) {
+      violations.push({
+        standard: std,
+        field: 'collectionApprovals',
+        message: 'Vault MUST have an active withdrawal approval (toListId == backing address, allowBackedMinting && mustPrioritize).'
+      });
+    }
+  }
+
+  if (hasUnbackedMint) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Vault MUST NOT have any active unbacked Mint approval.'
+    });
+  }
+
+  if (!isTruthyBool(invariants.noForcefulPostMintTransfers)) {
+    violations.push({
+      standard: std,
+      field: 'invariants.noForcefulPostMintTransfers',
+      message: 'Vault collections MUST set invariants.noForcefulPostMintTransfers: true.'
+    });
+  }
+
+  if (isTruthyBool(value?.isArchived)) {
+    violations.push({
+      standard: std,
+      field: 'isArchived',
+      message: 'Vault collections cannot be archived.'
+    });
+  }
+
+  if (!isCollectionApprovalsFullyFrozen(value)) {
+    violations.push({
+      standard: std,
+      field: 'collectionPermissions.canUpdateCollectionApprovals',
+      message: 'Vault collections MUST permanently freeze collectionPermissions.canUpdateCollectionApprovals.'
+    });
+  }
+
+  if (!isArchivePermissionFrozen(value)) {
+    violations.push({
+      standard: std,
+      field: 'collectionPermissions.canArchiveCollection',
+      message: 'Vault collections MUST permanently freeze collectionPermissions.canArchiveCollection.'
+    });
   }
 
   return violations;
@@ -1141,6 +1347,51 @@ function hasPositiveCoins(coins: any): boolean {
   return false;
 }
 
+function isUnspendableBurnAddress(toListId: unknown): boolean {
+  return toListId === BURN_ADDRESS || toListId === DEAD_BURN_ADDRESS;
+}
+
+function isConcreteAddressListId(id: unknown): boolean {
+  if (typeof id !== 'string' || id.length === 0 || id.trim() !== id) return false;
+  if (id.startsWith('!') || id.startsWith('AllWithout')) return false;
+  if (id.includes('(') || id.includes(')')) return false;
+  if (id === 'All' || id === 'AllWithMint' || id === 'None' || id === 'Mint' || id === 'Total') return false;
+  for (const part of id.split(':')) {
+    if (
+      part.length === 0 ||
+      part.startsWith('!') ||
+      part.startsWith('AllWithout') ||
+      part === 'All' ||
+      part === 'AllWithMint' ||
+      part === 'None' ||
+      part === 'Mint' ||
+      part === 'Total'
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function hasInboundEscrowCoinTransfer(criteria: any, mintEscrowAddress: unknown): boolean {
+  if (!criteria || !Array.isArray(criteria.coinTransfers)) return false;
+  const escrowAddr = typeof mintEscrowAddress === 'string' ? mintEscrowAddress : '';
+  for (const ct of criteria.coinTransfers) {
+    if (
+      !ct ||
+      isTruthyBool(ct.overrideFromWithApproverAddress) ||
+      isTruthyBool(ct.overrideToWithInitiator) ||
+      !hasPositiveCoins(ct.coins)
+    ) {
+      continue;
+    }
+    if (ct.to === 'Mint' || (escrowAddr.length > 0 && ct.to === escrowAddr)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasEscrowFundedCoinTransfer(criteria: any): boolean {
   if (!criteria || !Array.isArray(criteria.coinTransfers)) return false;
   for (const ct of criteria.coinTransfers) {
@@ -1218,6 +1469,22 @@ function isPermissionFullBlanketRanges(p: any): boolean {
     rangesCoverFullTime(p.ownershipTimes) &&
     rangesCoverFullTime(p.permanentlyForbiddenTimes)
   );
+}
+
+function isActionPermissionFrozen(perms: any): boolean {
+  if (!Array.isArray(perms) || perms.length === 0) return false;
+  for (const p of perms) {
+    if (!p || typeof p !== 'object') continue;
+    if (hasNonEmptyValidRanges(p.permanentlyPermittedTimes) || !rangesCoverFullTime(p.permanentlyForbiddenTimes)) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+function isArchivePermissionFrozen(value: any): boolean {
+  return isActionPermissionFrozen(value?.collectionPermissions?.canArchiveCollection);
 }
 
 function isCollectionApprovalsFullyFrozen(value: any): boolean {

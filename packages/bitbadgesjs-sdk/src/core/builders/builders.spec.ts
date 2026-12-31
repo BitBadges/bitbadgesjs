@@ -25,7 +25,7 @@ import { buildListing } from './listing.js';
 import { buildBid } from './bid.js';
 import { buildPmSellIntent } from './pm-sell-intent.js';
 import { buildPmBuyIntent } from './pm-buy-intent.js';
-import { MAX_UINT128, resolveCoin, parseDuration, toBaseUnits, sanitizeCosmosPathName, resolveExpiration } from './shared.js';
+import { MAX_UINT128, resolveCoin, parseDuration, toBaseUnits, sanitizeCosmosPathName, resolveExpiration, scalingBalances } from './shared.js';
 import {
   buildPredictionMarketBuyIntent,
   buildPredictionMarketSellIntent,
@@ -289,6 +289,11 @@ describe('vault builder', () => {
         /Invalid emergencyRecovery address/i
       );
     }
+
+    // Emergency migration requires noForcefulPostMintTransfers=false, which is
+    // intentionally flagged by on-chain Vault standard verification.
+    const vr = verifyBuilder(buildVault({ backingCoin: 'USDC', emergencyRecovery: RECOVERY, ...META }));
+    expect(vr.violations.map((v: any) => `${v.standard}:${v.field}`)).toEqual(['Vault:invariants.noForcefulPostMintTransfers']);
   });
 
   test('deterministic — identical params produce a byte-identical msg', () => {
@@ -1370,7 +1375,6 @@ describe('all collection builders pass verifyStandardsCompliance with zero viola
         backingCoin: 'USDC',
         dailyWithdrawLimit: 100,
         require2fa: '74',
-        emergencyRecovery: 'bb1zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zql3w7',
         ...META
       })
     ],
@@ -1562,5 +1566,10 @@ describe('error handling', () => {
       expect(BigInt(maxMul)).toBeGreaterThan(100n * 10n ** 18n);
     }
     expectCleanVerification(msg);
+  });
+
+  test('scalingBalances defaults maxScalingMultiplier to MAX_UINT128 and honors explicit override', () => {
+    expect(scalingBalances('1').incrementedBalances.maxScalingMultiplier).toBe(MAX_UINT128);
+    expect(scalingBalances('1', '42').incrementedBalances.maxScalingMultiplier).toBe('42');
   });
 });

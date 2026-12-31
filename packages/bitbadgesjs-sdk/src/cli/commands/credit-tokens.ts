@@ -16,11 +16,11 @@ import {
   addIndexerOutputOptions as addOutputFlags,
   emitIndexerResult as emit,
   emitIndexerError as emitError,
+  resolveIndexerNetwork as resolveNetwork,
   type IndexerNetworkFlags as NetworkFlags,
   type IndexerOutputFlags as OutputFlags,
 } from '../utils/indexer-options.js';
 import { requireBb1AddressStrict } from '../utils/address.js';
-import { resolveNetwork } from '../utils/io.js';
 import { addDeployOptions, runEmitOrDeploy, type DeployOpts } from '../utils/deploy-options.js';
 import { createCollectionPredicateValidator, fetchCollection } from '../utils/collection-options.js';
 import {

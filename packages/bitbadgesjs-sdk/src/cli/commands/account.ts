@@ -684,9 +684,9 @@ addOutputFlags(
   )
 ).action(async (opts: any) => {
   try {
-    const { resolveNetwork } = await import('../utils/io.js');
+    const { resolveIndexerNetwork } = await import('../utils/indexer-options.js');
     const { getActiveSession } = await import('../utils/auth-store.js');
-    const network = resolveNetwork(opts);
+    const network = resolveIndexerNetwork(opts);
     const session = getActiveSession(network);
     if (!session) {
       process.stderr.write(
@@ -709,6 +709,7 @@ addOutputFlags(
     // camelCase; the parser accepts the dasherized long-form, so this
     // just walks the explicit list of flags we want forwarded.
     if (opts.network) argv.push('--network', String(opts.network));
+    if (opts.mainnet) argv.push('--mainnet');
     if (opts.testnet) argv.push('--testnet');
     if (opts.local) argv.push('--local');
     if (opts.url) argv.push('--url', String(opts.url));
