@@ -1,5 +1,5 @@
 import { buildSpendableCredit } from './builders/spendable-credit.js';
-import { BURN_ADDRESS, FOREVER, MAX_UINT64 } from './builders/shared.js';
+import { BURN_ADDRESS, COIN_AMOUNT_LIMIT, FOREVER, MAX_UINT64 } from './builders/shared.js';
 import { isAddressValid, convertToBitBadgesAddress } from '../address-converter/converter.js';
 import { MsgTransferTokens } from '../transactions/messages/bitbadges/tokenization/msgTransferTokens.js';
 import { convertMessageToPrecompileCall, convertMessagesToExecuteMultiple } from '../transactions/precompile/utils.js';
@@ -42,8 +42,15 @@ export function inspectSpendableCredit(collection: any) {
     const creditsPerPack = String(balances?.startBalances?.[0]?.amount ?? '');
     const purchaseType = balances?.allowAmountScaling ? ('scaled' as const) : ('fixed' as const);
     const maxPacks = purchaseType === 'fixed' ? '1' : String(balances?.maxScalingMultiplier ?? '');
-    const ceiling =
-      /^[1-9][0-9]*$/.test(pricePerPack) && /^[1-9][0-9]*$/.test(creditsPerPack)
+    const validPositive = /^[1-9][0-9]*$/.test(pricePerPack) && /^[1-9][0-9]*$/.test(creditsPerPack);
+    const ceiling = (() => {
+      if (!validPositive) return 0n;
+      const creditsCeiling = BigInt(MAX_UINT64) / BigInt(creditsPerPack);
+      const paymentCeiling = (COIN_AMOUNT_LIMIT - 1n) / BigInt(pricePerPack);
+      return creditsCeiling < paymentCeiling ? creditsCeiling : paymentCeiling;
+    })();
+    const legacyCeiling =
+      validPositive && BigInt(pricePerPack) <= BigInt(MAX_UINT64)
         ? BigInt(MAX_UINT64) / (BigInt(pricePerPack) > BigInt(creditsPerPack) ? BigInt(pricePerPack) : BigInt(creditsPerPack))
         : 0n;
     return {
@@ -53,7 +60,7 @@ export function inspectSpendableCredit(collection: any) {
       creditsPerPack,
       purchaseType,
       maxPacks,
-      unlimited: purchaseType === 'scaled' && maxPacks === String(ceiling)
+      unlimited: purchaseType === 'scaled' && (maxPacks === String(ceiling) || (legacyCeiling > 0n && maxPacks === String(legacyCeiling)))
     };
   });
   const expected = buildSpendableCredit({
@@ -139,7 +146,7 @@ export function quoteSpendableCreditPurchase(collection: any, packs: string, app
   if (!/^[1-9][0-9]*$/.test(packs)) throw new Error('Packs must be a positive whole number.');
   const paymentAmount = BigInt(packs) * BigInt(option.pricePerPack);
   const creditsAmount = BigInt(packs) * BigInt(option.creditsPerPack);
-  if (paymentAmount > BigInt(MAX_UINT64)) throw new Error('Payment total exceeds uint64 range.');
+  if (paymentAmount >= COIN_AMOUNT_LIMIT) throw new Error('Payment total exceeds supported coin range.');
   if (creditsAmount > BigInt(MAX_UINT64)) throw new Error('Credit total exceeds uint64 range.');
   if (BigInt(packs) > BigInt(option.maxPacks)) throw new Error('Purchase exceeds maximum packs.');
   return {

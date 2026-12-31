@@ -25,7 +25,7 @@ import { buildListing } from './listing.js';
 import { buildBid } from './bid.js';
 import { buildPmSellIntent } from './pm-sell-intent.js';
 import { buildPmBuyIntent } from './pm-buy-intent.js';
-import { resolveCoin, parseDuration, toBaseUnits, sanitizeCosmosPathName, resolveExpiration } from './shared.js';
+import { MAX_UINT128, resolveCoin, parseDuration, toBaseUnits, sanitizeCosmosPathName, resolveExpiration } from './shared.js';
 import {
   buildPredictionMarketBuyIntent,
   buildPredictionMarketSellIntent,
@@ -119,10 +119,22 @@ describe('shared utilities', () => {
     expect(toBaseUnits(10, 6)).toBe('10000000');
     expect(toBaseUnits(1, 9)).toBe('1000000000');
     expect(toBaseUnits(0.5, 6)).toBe('500000');
+    // 18-decimal IBC/ERC20 token amounts exceeding Number.MAX_SAFE_INTEGER and MAX_UINT64
+    expect(toBaseUnits(100, 18)).toBe('100000000000000000000');
+    expect(toBaseUnits(0.000001, 18)).toBe('1000000000000');
+    expect(toBaseUnits(1e-7, 18)).toBe('100000000000');
+    expect(toBaseUnits(0.29, 18)).toBe('290000000000000000');
+    expect(toBaseUnits('1e20', 18)).toBe('100000000000000000000000000000000000000');
+    expect(toBaseUnits(0, 18)).toBe('0');
+    // Half-up rounding when fractional precision exceeds decimals
+    expect(toBaseUnits(1.23456789, 6)).toBe('1234568');
+    expect(toBaseUnits('0.0000005', 6)).toBe('1');
+    expect(toBaseUnits('0.00000049', 6)).toBe('0');
   });
 
   test('toBaseUnits throws on invalid amounts instead of silently coercing', () => {
     expect(() => toBaseUnits(-1, 6)).toThrow(/non-negative/i);
+    expect(() => toBaseUnits('-1', 6)).toThrow(/non-negative/i);
     expect(() => toBaseUnits(Infinity, 6)).toThrow(/finite/i);
     expect(() => toBaseUnits(NaN, 6)).toThrow(/finite/i);
     // Numeric-string tolerance (the old implicit-coercion path) is preserved.
@@ -130,8 +142,11 @@ describe('shared utilities', () => {
     // Non-numeric / undefined no longer silently become "NaN".
     expect(() => toBaseUnits('abc' as any, 6)).toThrow(/finite/i);
     expect(() => toBaseUnits(undefined as any, 6)).toThrow(/finite/i);
-    // Precision-losing magnitudes throw rather than emit a lossy integer.
+    // Precision-losing magnitudes and >= 2^255 coin overflows throw rather than emit a lossy integer.
     expect(() => toBaseUnits(1e30, 18)).toThrow(/precision/i);
+    expect(() => toBaseUnits(String(1n << 255n), 0)).toThrow(/precision/i);
+    expect(() => toBaseUnits('1e60', 18)).toThrow(/precision/i);
+    expect(toBaseUnits(String((1n << 255n) - 1n), 0)).toBe(String((1n << 255n) - 1n));
   });
 
   test('parseDuration parses various formats', () => {
@@ -766,8 +781,11 @@ describe('credit-token builder', () => {
   test('has Credit Token standard', () => {
     expect(r.standards).toEqual(['Credit Token']);
   });
-  test('amount scaling', () => {
-    expect(r.collectionApprovals[0].approvalCriteria.predeterminedBalances.incrementedBalances.allowAmountScaling).toBe(true);
+  test('amount scaling lifts maxScalingMultiplier to MAX_UINT128 for 18-decimal IBC/ERC20 token amounts', () => {
+    const inc = r.collectionApprovals[0].approvalCriteria.predeterminedBalances.incrementedBalances;
+    expect(inc.allowAmountScaling).toBe(true);
+    expect(inc.maxScalingMultiplier).toBe(MAX_UINT128);
+    expect(BigInt(inc.maxScalingMultiplier)).toBeGreaterThan(100n * 10n ** 18n);
   });
   test('deterministic — identical params produce byte-identical msg', () => {
     expect(buildCreditToken({ paymentDenom: 'USDC', recipient: 'bb1recipient', ...META })).toEqual(
@@ -1506,5 +1524,43 @@ describe('error handling', () => {
   test('buildPmSellIntent emits canonical token ids', () => {
     const msg = buildPmSellIntent({ address: 'bb1a', collectionId: '1', token: 'yes', amount: 1, price: 1, denom: 'BADGE' });
     expect(msg.value.approval.tokenIds).toEqual([{ start: 1n, end: 1n }]);
+  });
+
+  test('buildCrowdfund lifts amountRange.end and maxScalingMultiplier to MAX_UINT128 for 18-decimal IBC/ERC20 token amounts (> 18.44e18)', () => {
+    const msg = buildCrowdfund({
+      goal: 100,
+      denom: 'USDC',
+      crowdfunder: 'bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu',
+      ...META
+    });
+    const success = msg.value.collectionApprovals.find((a: any) => a.approvalId === 'success');
+    const range = success.approvalCriteria.mustOwnTokens[0].amountRange;
+    expect(range.end).toBe(MAX_UINT128);
+    expect(BigInt(range.end)).toBeGreaterThan(100n * 10n ** 18n);
+    for (const approvalId of ['deposit-refund', 'deposit-progress', 'success', 'refund']) {
+      const approval = msg.value.collectionApprovals.find((a: any) => a.approvalId === approvalId);
+      const maxMul = approval.approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier;
+      expect(maxMul).toBe(MAX_UINT128);
+      expect(BigInt(maxMul)).toBeGreaterThan(100n * 10n ** 18n);
+    }
+    expectCleanVerification(msg);
+  });
+
+  test('buildPredictionMarket lifts mint/redeem/settlement maxScalingMultiplier to MAX_UINT128 for 18-decimal IBC/ERC20 token amounts (> 18.44e18)', () => {
+    const msg = buildPredictionMarket({
+      verifier: 'bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu',
+      denom: 'USDC',
+      ...META
+    });
+    const scaledApprovals = msg.value.collectionApprovals.filter(
+      (a: any) => a.approvalCriteria?.predeterminedBalances?.incrementedBalances?.allowAmountScaling
+    );
+    expect(scaledApprovals.length).toBe(6);
+    for (const approval of scaledApprovals) {
+      const maxMul = approval.approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier;
+      expect(maxMul).toBe(MAX_UINT128);
+      expect(BigInt(maxMul)).toBeGreaterThan(100n * 10n ** 18n);
+    }
+    expectCleanVerification(msg);
   });
 });
