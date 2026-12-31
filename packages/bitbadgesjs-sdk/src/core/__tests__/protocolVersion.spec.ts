@@ -1097,22 +1097,54 @@ describe('status-based protocolVersion syncing and GetStatusSuccessResponse pres
   });
 
   describe('syncProtocolVersionFromStatus', () => {
-    it('syncs 36, 37, and string upgrade names ("v37", "v37.1-rc1") when unpinned', () => {
+    it('syncs 36, 37, and string upgrade names ("v37", "v38.1-rc1") monotonically when unpinned', () => {
       expect(getDefaultChainProtocolVersion()).toBe(36);
-      expect(isDefaultChainProtocolVersionPinned()).toBe(false);
-
-      expect(syncProtocolVersionFromStatus({ protocolVersion: 37 })).toBe(37);
-      expect(getDefaultChainProtocolVersion()).toBe(37);
       expect(isDefaultChainProtocolVersionPinned()).toBe(false);
 
       expect(syncProtocolVersionFromStatus({ protocolVersion: 36 })).toBe(36);
       expect(getDefaultChainProtocolVersion()).toBe(36);
 
-      expect(syncProtocolVersionFromStatus({ protocolVersion: 'v37' })).toBe(37);
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 37 })).toBe(37);
       expect(getDefaultChainProtocolVersion()).toBe(37);
+      expect(isDefaultChainProtocolVersionPinned()).toBe(false);
 
       expect(syncProtocolVersionFromStatus({ protocolVersion: 'v38.1-rc1' })).toBe(38);
       expect(getDefaultChainProtocolVersion()).toBe(38);
+
+      // Reset and confirm string "v37" works from baseline
+      resetDefaultChainProtocolVersion();
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 'v37' })).toBe(37);
+      expect(getDefaultChainProtocolVersion()).toBe(37);
+    });
+
+    it('prevents passive downgrades by default (allowDowngrade: false) and allows explicit opt-in downgrade', () => {
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 37 })).toBe(37);
+
+      // Passive rolling-upgrade polling never flaps 37 -> 36
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 36 })).toBe(37);
+      expect(getDefaultChainProtocolVersion()).toBe(37);
+
+      // Explicit opt-in allows intentional 37 -> 36 downgrade
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 36 }, { allowDowngrade: true })).toBe(36);
+      expect(getDefaultChainProtocolVersion()).toBe(36);
+    });
+
+    it('rejects sub-baseline (< 36) status versions unless force: true', () => {
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 1 })).toBe(36);
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 35 })).toBe(36);
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 1 }, { allowDowngrade: true })).toBe(36);
+      expect(getDefaultChainProtocolVersion()).toBe(36);
+
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 35 }, { force: true })).toBe(35);
+      expect(getDefaultChainProtocolVersion()).toBe(35);
+    });
+
+    it('skips syncing when status.outOfSync is true unless force: true', () => {
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 37, outOfSync: true })).toBe(36);
+      expect(getDefaultChainProtocolVersion()).toBe(36);
+
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 37, outOfSync: true }, { force: true })).toBe(37);
+      expect(getDefaultChainProtocolVersion()).toBe(37);
     });
 
     it('prefers protocolVersion over chainProtocolVersion and falls back cleanly', () => {
@@ -1122,7 +1154,11 @@ describe('status-based protocolVersion syncing and GetStatusSuccessResponse pres
       expect(extractProtocolVersionFromStatus({ chainProtocolVersion: 'v37' })).toBe(37);
     });
 
-    it('preserves the current safe default on missing, null, or invalid inputs', () => {
+    it('preserves the current safe default on missing, null, array, or invalid inputs', () => {
+      const arrayWithProps = Object.assign([], { protocolVersion: 37 });
+      expect(extractProtocolVersionFromStatus(arrayWithProps as any)).toBeUndefined();
+      expect(syncProtocolVersionFromStatus(arrayWithProps as any)).toBe(36);
+      expect(syncProtocolVersionFromStatus([] as any)).toBe(36);
       expect(syncProtocolVersionFromStatus(undefined)).toBe(36);
       expect(syncProtocolVersionFromStatus(null)).toBe(36);
       expect(syncProtocolVersionFromStatus({})).toBe(36);
@@ -1147,7 +1183,7 @@ describe('status-based protocolVersion syncing and GetStatusSuccessResponse pres
       expect(isDefaultChainProtocolVersionPinned()).toBe(true);
 
       // Subsequent non-forced sync remains blocked while pinned
-      expect(syncProtocolVersionFromStatus({ protocolVersion: 36 })).toBe(37);
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 38 })).toBe(37);
       expect(getDefaultChainProtocolVersion()).toBe(37);
 
       // Reset clears the explicit pin so auto-sync works again
@@ -1179,7 +1215,7 @@ describe('status-based protocolVersion syncing and GetStatusSuccessResponse pres
   });
 
   describe('parsePendingUpgradeInfo', () => {
-    it('normalizes valid numeric and string upgrade heights and returns a fresh copy', () => {
+    it('normalizes valid numeric and uint64 string upgrade heights and returns a fresh copy', () => {
       const src = { name: ' v37 ', height: 5_000_000 };
       const parsedNum = parsePendingUpgradeInfo(src);
       expect(parsedNum).toEqual({ name: 'v37', height: 5_000_000 });
@@ -1190,18 +1226,30 @@ describe('status-based protocolVersion syncing and GetStatusSuccessResponse pres
         name: 'v37',
         height: '9007199254740993'
       });
+
+      // Exact uint64 max boundary is accepted
+      expect(parsePendingUpgradeInfo({ name: 'v37', height: '18446744073709551615' })).toEqual({
+        name: 'v37',
+        height: '18446744073709551615'
+      });
     });
 
     it.each([
       null,
       undefined,
       {},
+      [],
+      Object.assign([], { name: 'v37', height: 10 }),
       { name: '', height: 10 },
       { name: '   ', height: 10 },
       { name: 'v37', height: 0 },
       { name: 'v37', height: -1 },
       { name: 'v37', height: 12.5 },
+      { name: 'v37', height: Number.MAX_SAFE_INTEGER + 1 },
       { name: 'v37', height: '0' },
+      { name: 'v37', height: '0123' },
+      { name: 'v37', height: '18446744073709551616' }, // uint64 max + 1
+      { name: 'v37', height: '999999999999999999999' }, // 21 digits
       { name: 'v37', height: 'abc' },
       { name: 'v37', height: Number.NaN }
     ])('returns undefined for malformed pendingUpgrade %j', (input) => {
@@ -1223,9 +1271,48 @@ describe('status-based protocolVersion syncing and GetStatusSuccessResponse pres
         pinned: false
       });
       expect(getDefaultChainProtocolVersion()).toBe(37);
+
+      // Monotonic guard blocks passive downgrade (synced: false) unless allowDowngrade: true
+      const blockedDowngrade = await detectAndSyncChainProtocolVersion({ protocolVersion: 36 });
+      expect(blockedDowngrade).toEqual({
+        protocolVersion: 37,
+        reportedProtocolVersion: 36,
+        synced: false,
+        pinned: false
+      });
+
+      const allowedDowngrade = await detectAndSyncChainProtocolVersion(
+        { protocolVersion: 36 },
+        { allowDowngrade: true }
+      );
+      expect(allowedDowngrade).toEqual({
+        protocolVersion: 36,
+        reportedProtocolVersion: 36,
+        synced: true,
+        pinned: false
+      });
+
+      // Sub-baseline (< 36) and outOfSync: true return synced: false
+      expect(await detectAndSyncChainProtocolVersion({ protocolVersion: 1 })).toEqual({
+        protocolVersion: 36,
+        reportedProtocolVersion: 1,
+        synced: false,
+        pinned: false
+      });
+      expect(await detectAndSyncChainProtocolVersion({ protocolVersion: 37, outOfSync: true })).toEqual({
+        protocolVersion: 36,
+        reportedProtocolVersion: 37,
+        synced: false,
+        pinned: false
+      });
+      expect(await detectAndSyncChainProtocolVersion([] as any)).toEqual({
+        protocolVersion: 36,
+        synced: false,
+        pinned: false
+      });
     });
 
-    it('fetches from a status client, respects explicit pins, and fails open on network error', async () => {
+    it('passes autoSyncProtocolVersion: false to client.getStatus, respects pins, and fails open on error', async () => {
       const mockClient = {
         getStatus: jest.fn().mockResolvedValue({
           protocolVersion: 37,
@@ -1236,6 +1323,7 @@ describe('status-based protocolVersion syncing and GetStatusSuccessResponse pres
 
       const syncedRes = await detectAndSyncChainProtocolVersion(mockClient);
       expect(mockClient.getStatus).toHaveBeenCalledTimes(1);
+      expect(mockClient.getStatus).toHaveBeenCalledWith(undefined, { autoSyncProtocolVersion: false });
       expect(syncedRes).toEqual({
         protocolVersion: 37,
         reportedProtocolVersion: 37,
@@ -1280,7 +1368,7 @@ describe('status-based protocolVersion syncing and GetStatusSuccessResponse pres
         pendingUpgrade: inputPending
       });
 
-      const constructed = new GetStatusSuccessResponse<string>(raw as any);
+      const constructed = new GetStatusSuccessResponse<string>(raw);
       expect(constructed.protocolVersion).toBe(36);
       expect(constructed.chainProtocolVersion).toBe(36);
       expect(constructed.pendingUpgrade).toEqual({ name: 'v37', height: 5_250_000 });
@@ -1322,13 +1410,13 @@ describe('status-based protocolVersion syncing and GetStatusSuccessResponse pres
       cloned.pendingUpgrade!.height = 9_999_999;
       expect(asBigInt.pendingUpgrade?.height).toBe(5_250_000);
 
-      // JSON round-trip preserves string pendingUpgrade.height too
+      // JSON round-trip preserves string pendingUpgrade.height too (no `as any` needed for string protocolVersion)
       const withStrHeight = new GetStatusSuccessResponse<string>(
         makeRawStatus({
           protocolVersion: 'v37',
           chainProtocolVersion: '37',
           pendingUpgrade: { name: 'v38', height: '9007199254740993' }
-        }) as any
+        })
       ).convert(BigIntify);
       expect(withStrHeight.protocolVersion).toBe(37);
       expect(withStrHeight.chainProtocolVersion).toBe(37);
@@ -1341,20 +1429,20 @@ describe('status-based protocolVersion syncing and GetStatusSuccessResponse pres
       expect(roundTripped.equals(withStrHeight)).toBe(true);
     });
 
-    it('remains backwards-compatible when legacy status responses omit or nullify new fields', () => {
-      const legacy = new GetStatusSuccessResponse<string>(makeRawStatus() as any).convert(BigIntify);
+    it('remains backwards-compatible when legacy status responses omit or nullify new fields without casts', () => {
+      const legacy = new GetStatusSuccessResponse<string>(makeRawStatus()).convert(BigIntify);
       expect(legacy.protocolVersion).toBeUndefined();
       expect(legacy.chainProtocolVersion).toBeUndefined();
       expect(legacy.pendingUpgrade).toBeUndefined();
       expect(legacy.clone().equals(legacy)).toBe(true);
 
-      const withNulls = new GetStatusSuccessResponse<string>(
-        makeRawStatus({
-          protocolVersion: null,
-          chainProtocolVersion: 'invalid',
-          pendingUpgrade: null
-        }) as any
-      ).convert(BigIntify);
+      // Typed constructor accepts explicit `null` for raw JSON compatibility without `as any`
+      const withNulls = new GetStatusSuccessResponse<string>({
+        ...makeRawStatus(),
+        protocolVersion: null,
+        chainProtocolVersion: 'invalid',
+        pendingUpgrade: null
+      }).convert(BigIntify);
       expect(withNulls.protocolVersion).toBeUndefined();
       expect(withNulls.chainProtocolVersion).toBeUndefined();
       expect(withNulls.pendingUpgrade).toBeUndefined();

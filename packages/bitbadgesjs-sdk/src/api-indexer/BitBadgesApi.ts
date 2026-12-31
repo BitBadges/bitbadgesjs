@@ -195,7 +195,7 @@ import {
   iGetSignInChallengePayload,
   iGetSignInChallengeSuccessResponse,
   iGetStatusPayload,
-  iGetStatusSuccessResponse,
+  type iGetStatusSuccessResponseInput,
   iGetSwapActivitiesPayload,
   iGetSwapActivitiesSuccessResponse,
   iGetSwapAssetsPayload,
@@ -390,22 +390,36 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    * console.log(res);
    * ```
    * */
-  public async getStatus(payload?: iGetStatusPayload): Promise<GetStatusSuccessResponse<T>> {
+  public async getStatus(
+    payload?: iGetStatusPayload,
+    options?: { autoSyncProtocolVersion?: boolean }
+  ): Promise<GetStatusSuccessResponse<T>> {
     try {
+      const isBitBadgesChain = payload?.chain === undefined || payload.chain === 'BitBadges';
+      const statusSeq = isBitBadgesChain ? this.nextStatusRequestSeq() : 0;
+
       await assertValidApiPayload('iGetStatusPayload', payload ?? {});
 
-      const response = await this.axios.get<iGetStatusSuccessResponse<string>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetStatusRoute()}`, {
-        params: payload
-      });
+      const response = await this.axios.get<iGetStatusSuccessResponseInput<string>>(
+        `${this.BACKEND_URL}${BitBadgesApiRoutes.GetStatusRoute()}`,
+        {
+          params: payload
+        }
+      );
       const result = new GetStatusSuccessResponse(response.data).convert(this.ConvertFunction);
-      // Auto-sync the SDK default chain protocol version on BitBadges status reads
-      // when allowed (respects explicit `setDefaultChainProtocolVersion` pins and
-      // defaults to client-only to keep Node/SSR concurrent requests isolated).
-      const isBitBadgesChain = !payload?.chain || payload.chain === 'BitBadges';
-      if (isBitBadgesChain && this.autoSyncProtocolVersion !== false) {
-        syncProtocolVersionFromStatus(result, {
-          clientOnly: this.autoSyncProtocolVersion !== true
-        });
+
+      // Update per-instance BitBadges status tracking with monotonic sequence protection.
+      // Global default syncing is strictly opt-in (`autoSyncProtocolVersion: true`) so
+      // concurrent mainnet/testnet instances and SSR requests never race on shared globals.
+      if (isBitBadgesChain) {
+        const applied = this.recordBitBadgesStatus(statusSeq, result);
+        const shouldAutoSyncGlobal =
+          options?.autoSyncProtocolVersion !== undefined
+            ? options.autoSyncProtocolVersion
+            : this.autoSyncProtocolVersion === true;
+        if (applied && shouldAutoSyncGlobal) {
+          syncProtocolVersionFromStatus(result);
+        }
       }
       return result;
     } catch (error) {

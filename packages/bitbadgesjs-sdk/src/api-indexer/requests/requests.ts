@@ -226,6 +226,22 @@ export interface iGetStatusSuccessResponse<T extends NumberType> {
 }
 
 /**
+ * Constructor input accepted by `GetStatusSuccessResponse`.
+ * Allows raw JSON `null` or string protocol version fields in addition to the
+ * normalized `iGetStatusSuccessResponse<T>` shape without requiring casts.
+ *
+ * @category API Requests / Responses
+ */
+export type iGetStatusSuccessResponseInput<T extends NumberType> = Omit<
+  iGetStatusSuccessResponse<T>,
+  'protocolVersion' | 'chainProtocolVersion' | 'pendingUpgrade'
+> & {
+  protocolVersion?: number | string | null;
+  chainProtocolVersion?: number | string | null;
+  pendingUpgrade?: PendingUpgradeInfo | null;
+};
+
+/**
  * @inheritDoc iGetStatusSuccessResponse
  * @category API Requests / Responses
  */
@@ -240,20 +256,16 @@ export class GetStatusSuccessResponse<T extends NumberType>
   chainProtocolVersion?: number;
   pendingUpgrade?: PendingUpgradeInfo;
 
-  constructor(data: iGetStatusSuccessResponse<T>) {
+  constructor(data: iGetStatusSuccessResponseInput<T>) {
     super();
     this.status = new StatusDoc(data.status);
     this.outOfSync = data.outOfSync;
     this.prices = data.prices;
-    const parsedProtocolVersion = parseChainUpgradeVersion(
-      data.protocolVersion as string | number | null | undefined
-    );
+    const parsedProtocolVersion = parseChainUpgradeVersion(data.protocolVersion);
     if (parsedProtocolVersion !== undefined) {
       this.protocolVersion = parsedProtocolVersion;
     }
-    const parsedChainProtocolVersion = parseChainUpgradeVersion(
-      data.chainProtocolVersion as string | number | null | undefined
-    );
+    const parsedChainProtocolVersion = parseChainUpgradeVersion(data.chainProtocolVersion);
     if (parsedChainProtocolVersion !== undefined) {
       this.chainProtocolVersion = parsedChainProtocolVersion;
     }
