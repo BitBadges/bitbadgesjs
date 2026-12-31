@@ -25,7 +25,7 @@ import { buildListing } from './listing.js';
 import { buildBid } from './bid.js';
 import { buildPmSellIntent } from './pm-sell-intent.js';
 import { buildPmBuyIntent } from './pm-buy-intent.js';
-import { resolveCoin, parseDuration, toBaseUnits, sanitizeCosmosPathName, resolveExpiration } from './shared.js';
+import { MAX_UINT128, resolveCoin, parseDuration, toBaseUnits, sanitizeCosmosPathName, resolveExpiration } from './shared.js';
 import {
   buildPredictionMarketBuyIntent,
   buildPredictionMarketSellIntent,
@@ -1506,5 +1506,43 @@ describe('error handling', () => {
   test('buildPmSellIntent emits canonical token ids', () => {
     const msg = buildPmSellIntent({ address: 'bb1a', collectionId: '1', token: 'yes', amount: 1, price: 1, denom: 'BADGE' });
     expect(msg.value.approval.tokenIds).toEqual([{ start: 1n, end: 1n }]);
+  });
+
+  test('buildCrowdfund lifts amountRange.end and maxScalingMultiplier to MAX_UINT128 for 18-decimal IBC/ERC20 token amounts (> 18.44e18)', () => {
+    const msg = buildCrowdfund({
+      goal: 100,
+      denom: 'USDC',
+      crowdfunder: 'bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu',
+      ...META
+    });
+    const success = msg.value.collectionApprovals.find((a: any) => a.approvalId === 'success');
+    const range = success.approvalCriteria.mustOwnTokens[0].amountRange;
+    expect(range.end).toBe(MAX_UINT128);
+    expect(BigInt(range.end)).toBeGreaterThan(100n * 10n ** 18n);
+    for (const approvalId of ['deposit-refund', 'deposit-progress', 'success', 'refund']) {
+      const approval = msg.value.collectionApprovals.find((a: any) => a.approvalId === approvalId);
+      const maxMul = approval.approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier;
+      expect(maxMul).toBe(MAX_UINT128);
+      expect(BigInt(maxMul)).toBeGreaterThan(100n * 10n ** 18n);
+    }
+    expectCleanVerification(msg);
+  });
+
+  test('buildPredictionMarket lifts mint/redeem/settlement maxScalingMultiplier to MAX_UINT128 for 18-decimal IBC/ERC20 token amounts (> 18.44e18)', () => {
+    const msg = buildPredictionMarket({
+      verifier: 'bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu',
+      denom: 'USDC',
+      ...META
+    });
+    const scaledApprovals = msg.value.collectionApprovals.filter(
+      (a: any) => a.approvalCriteria?.predeterminedBalances?.incrementedBalances?.allowAmountScaling
+    );
+    expect(scaledApprovals.length).toBe(6);
+    for (const approval of scaledApprovals) {
+      const maxMul = approval.approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier;
+      expect(maxMul).toBe(MAX_UINT128);
+      expect(BigInt(maxMul)).toBeGreaterThan(100n * 10n ** 18n);
+    }
+    expectCleanVerification(msg);
   });
 });

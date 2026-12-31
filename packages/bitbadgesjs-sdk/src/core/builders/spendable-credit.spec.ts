@@ -1,5 +1,6 @@
 import { buildSpendableCredit } from './spendable-credit.js';
 import { BURN_ADDRESS, MAX_UINT64 } from './shared.js';
+import { USDC_DENOM } from '../../common/constants.js';
 
 const params = {
   paymentDenom: 'USDC',
@@ -37,15 +38,23 @@ describe('spendable credits', () => {
     expect(value.collectionApprovals[0].approvalCriteria.predeterminedBalances.incrementedBalances.startBalances[0].amount).toBe('10');
   });
 
-  test.each(['0', '-1', '1.5', '1e3', '18446744073709551616'])('rejects non-uint64 price %s', (pricePerPack) => {
+  test.each(['0', '-1', '1.5', '1e3', String(1n << 255n)])('rejects invalid price %s', (pricePerPack) => {
     expect(() => buildSpendableCredit({ ...params, pricePerPack })).toThrow();
+  });
+  test('accepts 18-decimal IBC/ERC20 token prices exceeding uint64 (e.g. 25e18 base units)', () => {
+    const twentyFiveTokens = (25n * 10n ** 18n).toString();
+    const value = buildSpendableCredit({ ...params, paymentDenom: USDC_DENOM, pricePerPack: twentyFiveTokens }).value;
+    expect(value.collectionApprovals[0].approvalCriteria.coinTransfers[0].coins[0]).toEqual({ denom: USDC_DENOM, amount: twentyFiveTokens });
+    expect(value.collectionApprovals[0].approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier).toBe(
+      String(BigInt(MAX_UINT64) / 10n)
+    );
   });
   test('rejects ambiguous service identifiers and invalid providers', () => {
     expect(() => buildSpendableCredit({ ...params, serviceId: '' })).toThrow();
     expect(() => buildSpendableCredit({ ...params, provider: 'bb1invalid' })).toThrow();
   });
-  test('scaling maximum fits both credit and payment uint64 totals', () => {
-    const value = buildSpendableCredit({ ...params, pricePerPack: MAX_UINT64 }).value;
+  test('scaling maximum fits both credit uint64 and payment coin totals', () => {
+    const value = buildSpendableCredit({ ...params, creditsPerPack: MAX_UINT64 }).value;
     expect(value.collectionApprovals[0].approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier).toBe('1');
   });
 });

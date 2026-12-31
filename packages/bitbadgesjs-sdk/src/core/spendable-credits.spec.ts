@@ -6,6 +6,7 @@ import { BitBadgesCollection } from '../api-indexer/BitBadgesCollection.js';
 import { AddressList } from './addressLists.js';
 import { buildSpendableCredit } from './builders/spendable-credit.js';
 import { BURN_ADDRESS } from './builders/shared.js';
+import { USDC_DENOM } from '../common/constants.js';
 import {
   inspectSpendableCredit,
   buildConsumeSpendableCreditsMsg,
@@ -112,8 +113,41 @@ describe('spendable consumption', () => {
     duplicate.tx.body.messages[0].transfers.push(duplicate.tx.body.messages[0].transfers[0]);
     expect(() => verifySpendableCreditReceipt(collection(), duplicate, context)).toThrow();
   });
-  test('rejects purchase multiplication that overflows payment units', () => {
-    expect(() => buildPurchaseSpendableCreditsMsg(collection(), BURN_ADDRESS, '1844674407370955')).toThrow();
+  test('rejects purchase multiplication that overflows credit uint64 or coin range', () => {
+    // Credit total = packs * 10 > MAX_UINT64
+    expect(() => buildPurchaseSpendableCreditsMsg(collection(), BURN_ADDRESS, '1844674407370955162')).toThrow();
+    // 18-decimal IBC/ERC20 token pack exceeding uint64 (25e18 * 10 packs = 250e18 base units) MUST succeed
+    const col18 = {
+      ...collection(),
+      ...buildSpendableCredit({
+        paymentDenom: USDC_DENOM,
+        provider: BURN_ADDRESS,
+        serviceId: 'image-generation',
+        pricePerPack: (25n * 10n ** 18n).toString(),
+        creditsPerPack: '10',
+        name: 'Image credits',
+        description: 'One credit per image.',
+        image: 'ipfs://image'
+      }).value
+    };
+    const quote = quoteSpendableCreditPurchase(col18, '10');
+    expect(quote.paymentAmount).toBe((250n * 10n ** 18n).toString());
+    expect(quote.creditsAmount).toBe('100');
+    // Coin total >= 2^255 MUST be rejected
+    const colOverflow = {
+      ...collection(),
+      ...buildSpendableCredit({
+        paymentDenom: USDC_DENOM,
+        provider: BURN_ADDRESS,
+        serviceId: 'image-generation',
+        pricePerPack: String((1n << 254n) + 1n),
+        creditsPerPack: '1',
+        name: 'Image credits',
+        description: 'One credit per image.',
+        image: 'ipfs://image'
+      }).value
+    };
+    expect(() => quoteSpendableCreditPurchase(colOverflow, '2')).toThrow('Payment total exceeds supported coin range.');
   });
 });
 
