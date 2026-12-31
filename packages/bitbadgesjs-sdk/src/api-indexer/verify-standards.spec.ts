@@ -637,4 +637,115 @@ describe('verifyStandardsCompliance — Crowdfund parity', () => {
       )
     ).toBe(true);
   });
+
+  it('enforces chain v37 escrow & liveness invariants (contribution escrow target, finite deadline, post-deadline burn-only release, active count, post-mint outgoing override)', () => {
+    const base = buildCrowdfund({ goal: 100, denom: 'USDC', crowdfunder: VALID_CREATOR, ...META });
+
+    // (a) Contribution approval redirecting coins to non-escrow target (or zero amount / override flags)
+    const badTarget = structuredClone(base);
+    const drBadTarget = badTarget.value.collectionApprovals.find((a: any) => a.approvalId === 'deposit-refund');
+    drBadTarget.approvalCriteria.coinTransfers[0].to = VALID_CREATOR;
+    expect(
+      verifyStandardsCompliance(badTarget).violations.some(
+        (v) => v.standard === 'Crowdfund' && /active contribution approval/i.test(v.message)
+      )
+    ).toBe(true);
+
+    const zeroAmount = structuredClone(base);
+    const drZero = zeroAmount.value.collectionApprovals.find((a: any) => a.approvalId === 'deposit-refund');
+    drZero.approvalCriteria.coinTransfers[0].coins[0].amount = '0';
+    expect(
+      verifyStandardsCompliance(zeroAmount).violations.some(
+        (v) => v.standard === 'Crowdfund' && /active contribution approval/i.test(v.message)
+      )
+    ).toBe(true);
+
+    // (b) Infinite contribution window (transferTimes.end >= MAX_UINT64)
+    const infiniteWindow = structuredClone(base);
+    const drInf = infiniteWindow.value.collectionApprovals.find((a: any) => a.approvalId === 'deposit-refund');
+    drInf.transferTimes = FOREVER;
+    expect(
+      verifyStandardsCompliance(infiniteWindow).violations.some(
+        (v) => v.standard === 'Crowdfund' && /finite deadline/i.test(v.message)
+      )
+    ).toBe(true);
+
+    // (c1) Escrow-funded approval targeting non-burn address
+    const nonBurnEscrow = structuredClone(base);
+    nonBurnEscrow.value.collectionApprovals.push({
+      approvalId: 'extra-escrow-payout',
+      fromListId: '!Mint',
+      toListId: VALID_CREATOR,
+      initiatedByListId: 'All',
+      transferTimes: [{ start: String(BigInt(drInf.transferTimes[0].end) - 10n), end: MAX_UINT64 }],
+      tokenIds: TOKEN_ONE,
+      ownershipTimes: FOREVER,
+      version: '0',
+      approvalCriteria: {
+        coinTransfers: [
+          {
+            to: '',
+            coins: [{ amount: '1', denom: USDC_IBC }],
+            overrideFromWithApproverAddress: true,
+            overrideToWithInitiator: true
+          }
+        ]
+      }
+    });
+    expect(
+      verifyStandardsCompliance(nonBurnEscrow).violations.some(
+        (v) => v.standard === 'Crowdfund' && /unspendable burn address strictly after the contribution deadline/i.test(v.message)
+      )
+    ).toBe(true);
+
+    // (c2) Escrow-funded approval overlapping contribution deadline (start <= maxContributionEnd)
+    const overlappingDeadline = structuredClone(base);
+    const drOrig = overlappingDeadline.value.collectionApprovals.find((a: any) => a.approvalId === 'deposit-refund');
+    const refundOverlap = overlappingDeadline.value.collectionApprovals.find((a: any) => a.approvalId === 'refund');
+    refundOverlap.transferTimes = [{ start: drOrig.transferTimes[0].end, end: MAX_UINT64 }];
+    expect(
+      verifyStandardsCompliance(overlappingDeadline).violations.some(
+        (v) => v.standard === 'Crowdfund' && /strictly after the contribution deadline/i.test(v.message)
+      )
+    ).toBe(true);
+
+    // (c3) Escrow-funded Mint approval with non-concrete initiator ("All")
+    const wildMintInitiator = structuredClone(base);
+    const successWild = wildMintInitiator.value.collectionApprovals.find((a: any) => a.approvalId === 'success');
+    successWild.initiatedByListId = 'All';
+    expect(
+      verifyStandardsCompliance(wildMintInitiator).violations.some(
+        (v) => v.standard === 'Crowdfund' && /concrete initiator when minting/i.test(v.message)
+      )
+    ).toBe(true);
+
+    // (d) Inactive approvals (fromListId: None) reduce activeCount below 4
+    const inactiveApprovals = structuredClone(base);
+    inactiveApprovals.value.collectionApprovals = inactiveApprovals.value.collectionApprovals.slice(0, 4);
+    inactiveApprovals.value.collectionApprovals[3].fromListId = 'None';
+    expect(
+      verifyStandardsCompliance(inactiveApprovals).violations.some(
+        (v) => v.standard === 'Crowdfund' && /at least 4 active approvals/i.test(v.message)
+      )
+    ).toBe(true);
+
+    // Post-mint burn approval with overridesFromOutgoingApprovals: true (even without mustOwnTokens)
+    const postMintBurnOverride = structuredClone(base);
+    const burn = postMintBurnOverride.value.collectionApprovals.find((a: any) => a.approvalId === 'burn');
+    burn.approvalCriteria = { overridesFromOutgoingApprovals: true };
+    expect(
+      verifyStandardsCompliance(postMintBurnOverride).violations.some(
+        (v) => v.standard === 'Crowdfund' && /overridesFromOutgoingApprovals/i.test(v.field)
+      )
+    ).toBe(true);
+
+    // Malformed validTokenIds / non-array collectionApprovals do not throw
+    const malformed = baseTx({
+      standards: ['Crowdfund'],
+      validTokenIds: [null],
+      collectionApprovals: null
+    });
+    expect(() => verifyStandardsCompliance(malformed)).not.toThrow();
+    expect(verifyStandardsCompliance(malformed).valid).toBe(false);
+  });
 });

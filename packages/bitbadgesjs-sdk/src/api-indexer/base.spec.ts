@@ -165,7 +165,7 @@ describe('handleApiError HTTP status (BB-425)', () => {
   });
 
   it('normalizes empty-body HTTP 503 responses', async () => {
-    for (const emptyData of ['', undefined]) {
+    for (const emptyData of ['', undefined, null]) {
       const e = await rejectionFor(503, emptyData);
       expect(e).toBeInstanceOf(Error);
       expect(e.errorMessage).toBe('BitBadges API request failed with status 503');
@@ -173,6 +173,32 @@ describe('handleApiError HTTP status (BB-425)', () => {
       expect(e.status).toBe(503);
       expect(e.retryAfter).toBeUndefined();
     }
+  });
+
+  it('normalizes empty-object, binary, array, and HTTP 401/502 error bodies with a populated errorMessage', async () => {
+    for (const [status, body] of [
+      [401, null],
+      [401, {}],
+      [502, ''],
+      [502, new Uint8Array([0x35, 0x30, 0x32])],
+      [502, new ArrayBuffer(4)],
+      [502, ['gateway timeout']]
+    ] as Array<[number, unknown]>) {
+      const e = await rejectionFor(status, body);
+      expect(e).toBeInstanceOf(Error);
+      expect(e.errorMessage).toBe(`BitBadges API request failed with status ${status}`);
+      expect(e.httpStatus).toBe(status);
+      expect(e.status).toBe(status);
+      expect(e.body).toBe(body);
+    }
+
+    // Non-empty object without errorMessage keeps JSON keys intact while exposing hidden errorMessage
+    const noMsgBody = { error: 'Upstream gateway error' };
+    const eObj = await rejectionFor(502, noMsgBody);
+    expect(eObj).toBe(noMsgBody);
+    expect(Object.keys(eObj)).toEqual(['error']);
+    expect(eObj.errorMessage).toBe('Upstream gateway error');
+    expect(eObj.httpStatus).toBe(502);
   });
 });
 

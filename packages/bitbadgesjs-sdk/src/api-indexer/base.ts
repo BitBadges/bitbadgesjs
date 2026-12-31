@@ -268,19 +268,36 @@ export class BaseBitBadgesApi<T extends NumberType = bigint> {
       const status: number | undefined = typeof error.response.status === 'number' ? error.response.status : undefined;
       const retryAfter = parseRetryAfter(error.response.headers);
       const data = error.response.data;
+      const fallbackMessage = `BitBadges API request failed${status ? ` with status ${status}` : ''}`;
 
-      // Non-JSON body (e.g. a proxy's HTML 502/503 page): reject with an Error that
-      // still carries the status instead of the raw markup string (BB-425).
-      const rejected: ErrorResponse =
-        data !== null && typeof data === 'object'
-          ? data
-          : Object.assign(new Error(`BitBadges API request failed${status ? ` with status ${status}` : ''}`), {
-              errorMessage: `BitBadges API request failed${status ? ` with status ${status}` : ''}`
-            });
+      const isPlainErrorObject =
+        data !== null &&
+        typeof data === 'object' &&
+        !Array.isArray(data) &&
+        !(data instanceof ArrayBuffer) &&
+        !ArrayBuffer.isView(data) &&
+        Object.keys(data).length > 0;
+
+      // Non-JSON, empty, array, or binary bodies (e.g. proxy 502/503 or empty 429):
+      // reject with an Error that carries errorMessage + hidden HTTP metadata.
+      const rejected: ErrorResponse = isPlainErrorObject
+        ? data
+        : Object.assign(new Error(fallbackMessage), {
+            errorMessage: fallbackMessage
+          });
       if (rejected !== data) defineHidden(rejected, 'body', data);
+      if (isPlainErrorObject && typeof rejected.errorMessage !== 'string') {
+        const derived =
+          typeof (rejected as any).error === 'string' && (rejected as any).error.trim().length > 0
+            ? (rejected as any).error
+            : typeof (rejected as any).message === 'string' && (rejected as any).message.trim().length > 0
+              ? (rejected as any).message
+              : fallbackMessage;
+        defineHidden(rejected, 'errorMessage', derived);
+      }
 
       // Keep the documented { errorMessage, ... } shape and its JSON output unchanged;
-      // the HTTP metadata is attached as non-enumerable fields (BB-425).
+      // the HTTP metadata is attached as non-enumerable fields.
       if (status !== undefined) {
         defineHidden(rejected, 'httpStatus', status);
         if (!('status' in rejected)) defineHidden(rejected, 'status', status);

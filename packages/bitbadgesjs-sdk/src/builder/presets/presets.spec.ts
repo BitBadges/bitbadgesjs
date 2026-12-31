@@ -9,6 +9,8 @@
  */
 import { z } from 'zod';
 import { deepMergeOverrides, getPreset, listPresets, zodToShape } from './index.js';
+import { verifyStandardsCompliance } from '../../api-indexer/verify-standards.js';
+import { buildMsg, defaultBalances, frozenPermissions, tokenMetadataEntry } from '../../core/builders/shared.js';
 
 describe('builder preset registry', () => {
   const all = listPresets();
@@ -300,5 +302,97 @@ describe('preset rendering parity (crowdfund, credit-token, prediction-market)',
       expect(ib.allowAmountScaling).toBe(true);
       expect(ib.maxScalingMultiplier).toBe(MAX_UINT128);
     }
+  });
+
+  it('crowdfund presets reject invalid goalAmount and deadlineMs inputs', () => {
+    const depositPreset = getPreset('crowdfund.deposit-refund')!;
+    const refundPreset = getPreset('crowdfund.refund')!;
+    const successPreset = getPreset('crowdfund.success-withdraw')!;
+
+    for (const badDeadline of ['-1', 'abc', '', MAX_UINT64, (BigInt(MAX_UINT64) + 1n).toString()]) {
+      expect(() =>
+        depositPreset.render({ denom: USDC_DENOM, deadlineMs: badDeadline, crowdfunderAddress: CROWDFUNDER })
+      ).toThrow();
+      expect(() =>
+        refundPreset.render({
+          denom: USDC_DENOM,
+          deadlineMs: badDeadline,
+          crowdfunderAddress: CROWDFUNDER,
+          goalAmount: '1000'
+        })
+      ).toThrow();
+    }
+
+    for (const badGoal of ['0', '-5', 'abc', '', (BigInt(MAX_UINT128) + 1n).toString()]) {
+      expect(() =>
+        successPreset.render({
+          denom: USDC_DENOM,
+          deadlineMs: '2000000000000',
+          crowdfunderAddress: CROWDFUNDER,
+          goalAmount: badGoal
+        })
+      ).toThrow();
+      expect(() =>
+        refundPreset.render({
+          denom: USDC_DENOM,
+          deadlineMs: '2000000000000',
+          crowdfunderAddress: CROWDFUNDER,
+          goalAmount: badGoal
+        })
+      ).toThrow();
+    }
+  });
+
+  it('crowdfund presets handle 18-decimal goalAmount above MAX_UINT64 and round-trip cleanly through verifyStandardsCompliance', () => {
+    const largeGoal = '100000000000000000000'; // 100 tokens at 18 decimals (> MAX_UINT64)
+    const depositParams = {
+      denom: USDC_DENOM,
+      deadlineMs: '2000000000000',
+      crowdfunderAddress: CROWDFUNDER
+    };
+    const settlementParams = {
+      ...depositParams,
+      goalAmount: largeGoal
+    };
+
+    const depositRefund = getPreset('crowdfund.deposit-refund')!.render(depositParams);
+    const depositProgress = getPreset('crowdfund.deposit-progress')!.render(depositParams);
+    const success = getPreset('crowdfund.success-withdraw')!.render(settlementParams);
+    const refund = getPreset('crowdfund.refund')!.render(settlementParams);
+
+    expect((success.approvalCriteria as any).mustOwnTokens[0].amountRange).toEqual({
+      start: largeGoal,
+      end: MAX_UINT128
+    });
+    expect((refund.approvalCriteria as any).mustOwnTokens[0].amountRange).toEqual({
+      start: '0',
+      end: '99999999999999999999'
+    });
+
+    const meta = { uri: 'https://example.com/crowdfund.json' };
+    const msg = buildMsg({
+      creator: CROWDFUNDER,
+      standards: ['Crowdfund'],
+      validTokenIds: [{ start: '1', end: '2' }],
+      collectionPermissions: frozenPermissions(),
+      defaultBalances: defaultBalances(),
+      invariants: {
+        noCustomOwnershipTimes: true,
+        maxSupplyPerId: '0',
+        noForcefulPostMintTransfers: true,
+        disablePoolCreation: true
+      },
+      collectionMetadata: meta,
+      tokenMetadata: [
+        tokenMetadataEntry([{ start: '1', end: '1' }], meta, 'refund'),
+        tokenMetadataEntry([{ start: '2', end: '2' }], meta, 'progress')
+      ],
+      collectionApprovals: [depositRefund, depositProgress, success, refund]
+    });
+
+    const verification = verifyStandardsCompliance(msg);
+    expect(verification.standardsChecked).toContain('Crowdfund');
+    expect(verification.violations).toEqual([]);
+    expect(verification.valid).toBe(true);
   });
 });

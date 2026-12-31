@@ -45,14 +45,34 @@ function scaledBalances(startBalances: Array<Record<string, unknown>>): Record<s
   };
 }
 
+const MAX_UINT64_BIGINT = BigInt(MAX_UINT64);
+const MAX_UINT128_BIGINT = BigInt(MAX_UINT128);
+
+const DeadlineMsSchema = z
+  .string()
+  .refine((v) => /^\d+$/.test(v) && BigInt(v) < MAX_UINT64_BIGINT, {
+    message: 'deadlineMs must be a non-negative base-10 integer string strictly less than MAX_UINT64.'
+  })
+  .describe('Unix ms timestamp when crowdfund closes.');
+
+const GoalAmountSchema = z
+  .string()
+  .refine((v) => /^\d+$/.test(v) && BigInt(v) >= 1n && BigInt(v) <= MAX_UINT128_BIGINT, {
+    message: 'goalAmount must be a positive base-10 integer string in [1, MAX_UINT128].'
+  })
+  .describe(
+    'Goal in BASE units of the denom — the crowdfunder needs >= this much of Token 2 to withdraw; contributors need the crowdfunder to have < this for refunds.'
+  );
+
 const DepositParams = z.object({
   denom: z.string().describe('Deposit denom (e.g. "ibc/..." hash for USDC).'),
-  deadlineMs: z.string().describe('Unix ms timestamp when crowdfund closes.'),
+  deadlineMs: DeadlineMsSchema,
   crowdfunderAddress: z.string().describe('bb1... address of the crowdfunder (receives Token 2 / withdraws funds).')
 });
 type DepositParams = z.infer<typeof DepositParams>;
 
-function renderDepositRefund(p: DepositParams): RenderedApproval {
+function renderDepositRefund(raw: DepositParams): RenderedApproval {
+  const p = DepositParams.parse(raw);
   return {
     fromListId: 'Mint',
     toListId: 'All',
@@ -98,7 +118,8 @@ function renderDepositRefund(p: DepositParams): RenderedApproval {
   };
 }
 
-function renderDepositProgress(p: DepositParams): RenderedApproval {
+function renderDepositProgress(raw: DepositParams): RenderedApproval {
+  const p = DepositParams.parse(raw);
   return {
     fromListId: 'Mint',
     toListId: p.crowdfunderAddress,
@@ -138,13 +159,14 @@ function renderDepositProgress(p: DepositParams): RenderedApproval {
 
 const SettlementParams = z.object({
   denom: z.string().describe('Deposit denom.'),
-  deadlineMs: z.string().describe('Unix ms timestamp when crowdfund closes.'),
+  deadlineMs: DeadlineMsSchema,
   crowdfunderAddress: z.string().describe('bb1... crowdfunder address (checked in mustOwnTokens).'),
-  goalAmount: z.string().describe('Goal in BASE units of the denom — the crowdfunder needs >= this much of Token 2 to withdraw; contributors need the crowdfunder to have < this for refunds.')
+  goalAmount: GoalAmountSchema
 });
 type SettlementParams = z.infer<typeof SettlementParams>;
 
-function renderSuccess(p: SettlementParams): RenderedApproval {
+function renderSuccess(raw: SettlementParams): RenderedApproval {
+  const p = SettlementParams.parse(raw);
   return {
     fromListId: 'Mint',
     toListId: BURN_ADDRESS,
@@ -199,7 +221,8 @@ function renderSuccess(p: SettlementParams): RenderedApproval {
   };
 }
 
-function renderRefund(p: SettlementParams): RenderedApproval {
+function renderRefund(raw: SettlementParams): RenderedApproval {
+  const p = SettlementParams.parse(raw);
   const goalMinusOne = (BigInt(p.goalAmount) - 1n).toString();
   return {
     fromListId: '!Mint',

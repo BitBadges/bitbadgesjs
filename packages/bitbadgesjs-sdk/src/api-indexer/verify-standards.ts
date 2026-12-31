@@ -37,6 +37,7 @@ function hasInlineCustomData(m: any): boolean {
 const MAX_UINT64 = 18446744073709551615n;
 const FOREVER = [{ start: 1n, end: MAX_UINT64 }];
 const BURN_ADDRESS = 'bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7gvmv';
+const DEAD_BURN_ADDRESS = 'bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqph4dk6m3uu';
 
 // ============================================================
 // Types
@@ -70,7 +71,7 @@ function isSingleToken(tokenIds: any[]): boolean {
 }
 
 function getApprovals(value: any): any[] {
-  return value?.collectionApprovals || [];
+  return Array.isArray(value?.collectionApprovals) ? value.collectionApprovals : [];
 }
 
 function getStandards(value: any): string[] {
@@ -799,33 +800,113 @@ function verifyCrowdfund(value: any): StandardViolation[] {
     violations.push({ standard: std, field: 'crowdfund', message });
   }
 
-  // Check every mint approval has overridesFromOutgoingApprovals: true
-  for (const a of getMintApprovals(value)) {
-    const ac = a.approvalCriteria || {};
-    if (!isTruthyBool(ac.overridesFromOutgoingApprovals)) {
-      violations.push({
-        standard: std,
-        field: `collectionApprovals[${a.approvalId}].overridesFromOutgoingApprovals`,
-        message: `Mint approval "${a.approvalId}" MUST have overridesFromOutgoingApprovals: true.`
-      });
-    }
-  }
+  let activeCount = 0;
+  let hasContributionWithCoins = false;
+  let hasFiniteContribution = false;
+  let hasEscrowReleaseOrRefund = false;
+  let hasNonConformingEscrowApproval = false;
+  let maxContributionEnd: bigint | null = null;
 
-  // Refund approvals must be holder-initiated (must not override outgoing approvals)
   for (const a of approvals) {
-    if (
-      a.fromListId !== 'Mint' &&
-      a.toListId === BURN_ADDRESS &&
-      a.approvalCriteria?.mustOwnTokens?.length &&
-      a.tokenIds?.[0]?.start === 1n &&
+    if (!isApprovalActive(a)) continue;
+    activeCount++;
+
+    if (listIdIsExactMint(a.fromListId)) {
+      const ac = a.approvalCriteria || {};
+      if (!isTruthyBool(ac.overridesFromOutgoingApprovals)) {
+        violations.push({
+          standard: std,
+          field: `collectionApprovals[${a.approvalId}].overridesFromOutgoingApprovals`,
+          message: `Mint approval "${a.approvalId}" MUST have overridesFromOutgoingApprovals: true.`
+        });
+      }
+      if (a.fromListId === 'Mint' && hasInboundEscrowCoinTransfer(a.approvalCriteria, value?.mintEscrowAddress)) {
+        hasContributionWithCoins = true;
+        if (hasFiniteTransferTimes(a.transferTimes)) {
+          hasFiniteContribution = true;
+          for (const r of a.transferTimes) {
+            if (!rangeIsValid(r)) continue;
+            const end = toBigIntOrNull(r.end);
+            if (end !== null && (maxContributionEnd === null || end > maxContributionEnd)) {
+              maxContributionEnd = end;
+            }
+          }
+        }
+      }
+    } else if (
+      (isUnspendableBurnAddress(a.toListId) || hasEscrowFundedCoinTransfer(a.approvalCriteria)) &&
       isTruthyBool(a.approvalCriteria?.overridesFromOutgoingApprovals)
     ) {
       violations.push({
         standard: std,
         field: `collectionApprovals[${a.approvalId}].overridesFromOutgoingApprovals`,
-        message: `Refund approval "${a.approvalId}" MUST NOT set overridesFromOutgoingApprovals: true.`
+        message: `Post-mint burn/escrow approval "${a.approvalId}" MUST NOT set overridesFromOutgoingApprovals: true.`
       });
     }
+
+    if (hasEscrowFundedCoinTransfer(a.approvalCriteria)) {
+      hasEscrowReleaseOrRefund = true;
+    }
+  }
+
+  if (hasEscrowReleaseOrRefund) {
+    for (const a of approvals) {
+      if (!isApprovalActive(a) || !hasEscrowFundedCoinTransfer(a.approvalCriteria)) continue;
+      if (!isUnspendableBurnAddress(a.toListId)) {
+        hasNonConformingEscrowApproval = true;
+        continue;
+      }
+      if (listIdMayIncludeMint(a.fromListId) && (a.fromListId !== 'Mint' || !isConcreteAddressListId(a.initiatedByListId))) {
+        hasNonConformingEscrowApproval = true;
+        continue;
+      }
+      if (hasFiniteContribution && maxContributionEnd !== null && Array.isArray(a.transferTimes)) {
+        for (const r of a.transferTimes) {
+          if (rangeIsValid(r) && (toBigIntOrNull(r.start) ?? 0n) <= maxContributionEnd) {
+            hasNonConformingEscrowApproval = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (activeCount < 4) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: `Crowdfund requires at least 4 active approvals (deposit-refund, deposit-progress, success, refund); found ${activeCount}.`
+    });
+  }
+
+  if (!hasContributionWithCoins) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Crowdfund MUST have an active contribution approval (fromListId == "Mint" with coinTransfers funding escrow).'
+    });
+  } else if (!hasFiniteContribution) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Crowdfund contribution approval MUST have a finite deadline (all transferTimes.end < MAX_UINT64).'
+    });
+  }
+
+  if (!hasEscrowReleaseOrRefund) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Crowdfund MUST have an active escrow release or refund approval using coinTransfers with overrideFromWithApproverAddress: true.'
+    });
+  }
+
+  if (hasNonConformingEscrowApproval) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Every active escrow-funded approval MUST target an unspendable burn address strictly after the contribution deadline (and require a concrete initiator when minting).'
+    });
   }
 
   if (isTruthyBool(value?.isArchived)) {
@@ -1262,6 +1343,51 @@ function hasPositiveCoins(coins: any): boolean {
     const denom = typeof coin.denom === 'string' ? coin.denom : '';
     const amount = toBigIntOrNull(coin.amount);
     if (denom.length > 0 && amount !== null && amount > 0n) return true;
+  }
+  return false;
+}
+
+function isUnspendableBurnAddress(toListId: unknown): boolean {
+  return toListId === BURN_ADDRESS || toListId === DEAD_BURN_ADDRESS;
+}
+
+function isConcreteAddressListId(id: unknown): boolean {
+  if (typeof id !== 'string' || id.length === 0 || id.trim() !== id) return false;
+  if (id.startsWith('!') || id.startsWith('AllWithout')) return false;
+  if (id.includes('(') || id.includes(')')) return false;
+  if (id === 'All' || id === 'AllWithMint' || id === 'None' || id === 'Mint' || id === 'Total') return false;
+  for (const part of id.split(':')) {
+    if (
+      part.length === 0 ||
+      part.startsWith('!') ||
+      part.startsWith('AllWithout') ||
+      part === 'All' ||
+      part === 'AllWithMint' ||
+      part === 'None' ||
+      part === 'Mint' ||
+      part === 'Total'
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function hasInboundEscrowCoinTransfer(criteria: any, mintEscrowAddress: unknown): boolean {
+  if (!criteria || !Array.isArray(criteria.coinTransfers)) return false;
+  const escrowAddr = typeof mintEscrowAddress === 'string' ? mintEscrowAddress : '';
+  for (const ct of criteria.coinTransfers) {
+    if (
+      !ct ||
+      isTruthyBool(ct.overrideFromWithApproverAddress) ||
+      isTruthyBool(ct.overrideToWithInitiator) ||
+      !hasPositiveCoins(ct.coins)
+    ) {
+      continue;
+    }
+    if (ct.to === 'Mint' || (escrowAddr.length > 0 && ct.to === escrowAddr)) {
+      return true;
+    }
   }
   return false;
 }

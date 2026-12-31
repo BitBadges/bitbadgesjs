@@ -27,12 +27,12 @@ export const validateCrowdfundCollection = (collection: Readonly<iCollectionDoc<
 
   // 2. validTokenIds = [{1,2}]
   const vt = collection.validTokenIds;
-  if (!vt || vt.length !== 1 || vt[0].start !== 1n || vt[0].end !== 2n) {
+  if (!Array.isArray(vt) || vt.length !== 1 || vt[0]?.start !== 1n || vt[0]?.end !== 2n) {
     errors.push('validTokenIds must be [{start: 1, end: 2}] (refund + progress tokens)');
   }
 
   // 3. Permissions frozen
-  const perms = collection.collectionPermissions;
+  const perms = collection.collectionPermissions ?? ({} as typeof collection.collectionPermissions);
   const checkFrozen = (field: string, perm: any[]) => {
     if (!perm || perm.length === 0) {
       warnings.push(`Permission ${field} is not frozen (should be for crowdfunds)`);
@@ -44,7 +44,7 @@ export const validateCrowdfundCollection = (collection: Readonly<iCollectionDoc<
   checkFrozen('canUpdateStandards', perms.canUpdateStandards);
 
   // 4. Need 4-5 approvals
-  const approvals = collection.collectionApprovals;
+  const approvals = Array.isArray(collection.collectionApprovals) ? collection.collectionApprovals : [];
   if (approvals.length < 4) {
     errors.push(`Expected at least 4 approvals (deposit-refund, deposit-progress, success, refund), found ${approvals.length}`);
     return { valid: false, errors, warnings, details };
