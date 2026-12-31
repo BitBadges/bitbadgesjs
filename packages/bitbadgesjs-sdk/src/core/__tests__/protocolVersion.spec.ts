@@ -8,15 +8,22 @@ import {
   ProtocolVersionError,
   applyProtocolCompatibility,
   assertProtocolCompatible,
+  detectAndSyncChainProtocolVersion,
+  extractProtocolVersionFromStatus,
   findUnsupportedProtocolFields,
   getDefaultChainProtocolVersion,
   getProtocolFeaturesForVersion,
+  isDefaultChainProtocolVersionPinned,
   parseChainUpgradeVersion,
+  parsePendingUpgradeInfo,
   resetDefaultChainProtocolVersion,
   sanitizeForProtocolVersion,
   setDefaultChainProtocolVersion,
-  supportsProtocolFeature
+  supportsProtocolFeature,
+  syncProtocolVersionFromStatus
 } from '../protocolVersion.js';
+import { GetStatusSuccessResponse } from '../../api-indexer/requests/requests.js';
+import { BigIntify, Numberify, Stringify } from '../../common/string-numbers.js';
 import { Any } from '@bufbuild/protobuf';
 import { SignatureAlgorithm } from '../../common/types.js';
 import { CollectionApproval } from '../approvals.js';
@@ -1073,5 +1080,284 @@ describe('protocolVersion hardening & regression coverage', () => {
     expect(() => {
       (PROTOCOL_VERSION_MANIFEST.versions as any).v36 = 99;
     }).toThrow(TypeError);
+  });
+});
+
+describe('status-based protocolVersion syncing and GetStatusSuccessResponse preservation', () => {
+  const makeRawStatus = (overrides: Record<string, unknown> = {}) => ({
+    status: {
+      _docId: 'status',
+      block: { height: '5000000', timestamp: '1730000000000', txIndex: '0' },
+      nextCollectionId: '42',
+      gasPrice: 0.025
+    },
+    outOfSync: false,
+    prices: { ubadge: 0.05 },
+    ...overrides
+  });
+
+  describe('syncProtocolVersionFromStatus', () => {
+    it('syncs 36, 37, and string upgrade names ("v37", "v37.1-rc1") when unpinned', () => {
+      expect(getDefaultChainProtocolVersion()).toBe(36);
+      expect(isDefaultChainProtocolVersionPinned()).toBe(false);
+
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 37 })).toBe(37);
+      expect(getDefaultChainProtocolVersion()).toBe(37);
+      expect(isDefaultChainProtocolVersionPinned()).toBe(false);
+
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 36 })).toBe(36);
+      expect(getDefaultChainProtocolVersion()).toBe(36);
+
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 'v37' })).toBe(37);
+      expect(getDefaultChainProtocolVersion()).toBe(37);
+
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 'v38.1-rc1' })).toBe(38);
+      expect(getDefaultChainProtocolVersion()).toBe(38);
+    });
+
+    it('prefers protocolVersion over chainProtocolVersion and falls back cleanly', () => {
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 36, chainProtocolVersion: 37 })).toBe(36);
+      expect(syncProtocolVersionFromStatus({ chainProtocolVersion: 37 })).toBe(37);
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 'invalid', chainProtocolVersion: 'v38' })).toBe(38);
+      expect(extractProtocolVersionFromStatus({ chainProtocolVersion: 'v37' })).toBe(37);
+    });
+
+    it('preserves the current safe default on missing, null, or invalid inputs', () => {
+      expect(syncProtocolVersionFromStatus(undefined)).toBe(36);
+      expect(syncProtocolVersionFromStatus(null)).toBe(36);
+      expect(syncProtocolVersionFromStatus({})).toBe(36);
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 'invalid' })).toBe(36);
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 0 })).toBe(36);
+      expect(syncProtocolVersionFromStatus({ protocolVersion: -37 })).toBe(36);
+      expect(syncProtocolVersionFromStatus({ protocolVersion: Number.NaN })).toBe(36);
+      expect(getDefaultChainProtocolVersion()).toBe(36);
+    });
+
+    it('honors explicit setDefaultChainProtocolVersion pins unless force: true or reset', () => {
+      setDefaultChainProtocolVersion(CHAIN_PROTOCOL_V36);
+      expect(isDefaultChainProtocolVersionPinned()).toBe(true);
+
+      // Explicit pin blocks status sync
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 37 })).toBe(36);
+      expect(getDefaultChainProtocolVersion()).toBe(36);
+
+      // Explicit force option overrides pin
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 37 }, { force: true })).toBe(37);
+      expect(getDefaultChainProtocolVersion()).toBe(37);
+      expect(isDefaultChainProtocolVersionPinned()).toBe(true);
+
+      // Subsequent non-forced sync remains blocked while pinned
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 36 })).toBe(37);
+      expect(getDefaultChainProtocolVersion()).toBe(37);
+
+      // Reset clears the explicit pin so auto-sync works again
+      resetDefaultChainProtocolVersion();
+      expect(isDefaultChainProtocolVersionPinned()).toBe(false);
+      expect(syncProtocolVersionFromStatus({ protocolVersion: 37 })).toBe(37);
+      expect(getDefaultChainProtocolVersion()).toBe(37);
+    });
+
+    it('guards SSR global mutation when clientOnly: true', () => {
+      const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, 'window');
+      const prevWindow = (globalThis as any).window;
+      try {
+        delete (globalThis as any).window;
+        expect(syncProtocolVersionFromStatus({ protocolVersion: 37 }, { clientOnly: true })).toBe(36);
+        expect(getDefaultChainProtocolVersion()).toBe(36);
+
+        (globalThis as any).window = {};
+        expect(syncProtocolVersionFromStatus({ protocolVersion: 37 }, { clientOnly: true })).toBe(37);
+        expect(getDefaultChainProtocolVersion()).toBe(37);
+      } finally {
+        if (hadWindow) {
+          (globalThis as any).window = prevWindow;
+        } else {
+          delete (globalThis as any).window;
+        }
+      }
+    });
+  });
+
+  describe('parsePendingUpgradeInfo', () => {
+    it('normalizes valid numeric and string upgrade heights and returns a fresh copy', () => {
+      const src = { name: ' v37 ', height: 5_000_000 };
+      const parsedNum = parsePendingUpgradeInfo(src);
+      expect(parsedNum).toEqual({ name: 'v37', height: 5_000_000 });
+      src.name = 'mutated';
+      expect(parsedNum?.name).toBe('v37');
+
+      expect(parsePendingUpgradeInfo({ name: 'v37', height: ' 9007199254740993 ' })).toEqual({
+        name: 'v37',
+        height: '9007199254740993'
+      });
+    });
+
+    it.each([
+      null,
+      undefined,
+      {},
+      { name: '', height: 10 },
+      { name: '   ', height: 10 },
+      { name: 'v37', height: 0 },
+      { name: 'v37', height: -1 },
+      { name: 'v37', height: 12.5 },
+      { name: 'v37', height: '0' },
+      { name: 'v37', height: 'abc' },
+      { name: 'v37', height: Number.NaN }
+    ])('returns undefined for malformed pendingUpgrade %j', (input) => {
+      expect(parsePendingUpgradeInfo(input)).toBeUndefined();
+    });
+  });
+
+  describe('detectAndSyncChainProtocolVersion', () => {
+    it('syncs from a status payload and returns normalized pendingUpgrade metadata', async () => {
+      const res = await detectAndSyncChainProtocolVersion({
+        protocolVersion: 'v37',
+        pendingUpgrade: { name: 'v38', height: '6000000' }
+      });
+      expect(res).toEqual({
+        protocolVersion: 37,
+        reportedProtocolVersion: 37,
+        pendingUpgrade: { name: 'v38', height: '6000000' },
+        synced: true,
+        pinned: false
+      });
+      expect(getDefaultChainProtocolVersion()).toBe(37);
+    });
+
+    it('fetches from a status client, respects explicit pins, and fails open on network error', async () => {
+      const mockClient = {
+        getStatus: jest.fn().mockResolvedValue({
+          protocolVersion: 37,
+          chainProtocolVersion: 37,
+          pendingUpgrade: { name: 'v38', height: 7_500_000 }
+        })
+      };
+
+      const syncedRes = await detectAndSyncChainProtocolVersion(mockClient);
+      expect(mockClient.getStatus).toHaveBeenCalledTimes(1);
+      expect(syncedRes).toEqual({
+        protocolVersion: 37,
+        reportedProtocolVersion: 37,
+        pendingUpgrade: { name: 'v38', height: 7_500_000 },
+        synced: true,
+        pinned: false
+      });
+
+      // Explicit pin prevents overwriting
+      setDefaultChainProtocolVersion(36);
+      const pinnedRes = await detectAndSyncChainProtocolVersion(mockClient);
+      expect(pinnedRes).toEqual({
+        protocolVersion: 36,
+        reportedProtocolVersion: 37,
+        pendingUpgrade: { name: 'v38', height: 7_500_000 },
+        synced: false,
+        pinned: true
+      });
+      expect(getDefaultChainProtocolVersion()).toBe(36);
+
+      // Fail-open on client error unless throwOnError is set
+      resetDefaultChainProtocolVersion();
+      const failingClient = {
+        getStatus: jest.fn().mockRejectedValue(new Error('network down'))
+      };
+      const failOpenRes = await detectAndSyncChainProtocolVersion(failingClient);
+      expect(failOpenRes).toEqual({
+        protocolVersion: 36,
+        synced: false,
+        pinned: false
+      });
+      await expect(detectAndSyncChainProtocolVersion(failingClient, { throwOnError: true })).rejects.toThrow('network down');
+    });
+  });
+
+  describe('GetStatusSuccessResponse preservation', () => {
+    it('preserves protocolVersion, chainProtocolVersion, and pendingUpgrade across construct, convert, clone, and JSON round-trip', () => {
+      const inputPending = { name: 'v37', height: 5_250_000 };
+      const raw = makeRawStatus({
+        protocolVersion: 36,
+        chainProtocolVersion: 36,
+        pendingUpgrade: inputPending
+      });
+
+      const constructed = new GetStatusSuccessResponse<string>(raw as any);
+      expect(constructed.protocolVersion).toBe(36);
+      expect(constructed.chainProtocolVersion).toBe(36);
+      expect(constructed.pendingUpgrade).toEqual({ name: 'v37', height: 5_250_000 });
+      // Defensive copy on construction
+      inputPending.name = 'tampered';
+      expect(constructed.pendingUpgrade?.name).toBe('v37');
+
+      // convert(BigIntify) converts StatusDoc NumberType fields while preserving protocolVersion & pendingUpgrade
+      const asBigInt = constructed.convert(BigIntify);
+      expect(asBigInt.status.block.height).toBe(5_000_000n);
+      expect(asBigInt.protocolVersion).toBe(36);
+      expect(typeof asBigInt.protocolVersion).toBe('number');
+      expect(asBigInt.chainProtocolVersion).toBe(36);
+      expect(asBigInt.pendingUpgrade).toEqual({ name: 'v37', height: 5_250_000 });
+
+      // convert(Stringify) and convert(Numberify) preserve protocolVersion & pendingUpgrade
+      const asString = asBigInt.convert(Stringify);
+      expect(asString.status.block.height).toBe('5000000');
+      expect(asString.protocolVersion).toBe(36);
+      expect(asString.chainProtocolVersion).toBe(36);
+      expect(asString.pendingUpgrade).toEqual({ name: 'v37', height: 5_250_000 });
+
+      const asNumber = asBigInt.convert(Numberify);
+      expect(asNumber.status.block.height).toBe(5_000_000);
+      expect(asNumber.protocolVersion).toBe(36);
+      expect(asNumber.pendingUpgrade).toEqual({ name: 'v37', height: 5_250_000 });
+
+      // keepOriginalObject: true preserves fields cleanly
+      const inPlace = constructed.clone().convert(BigIntify, { keepOriginalObject: true });
+      expect(inPlace.status.block.height).toBe(5_000_000n);
+      expect(inPlace.protocolVersion).toBe(36);
+      expect(inPlace.chainProtocolVersion).toBe(36);
+      expect(inPlace.pendingUpgrade).toEqual({ name: 'v37', height: 5_250_000 });
+
+      // clone() deep-copies pendingUpgrade
+      const cloned = asBigInt.clone();
+      expect(cloned.equals(asBigInt)).toBe(true);
+      expect(cloned.pendingUpgrade).toEqual({ name: 'v37', height: 5_250_000 });
+      cloned.pendingUpgrade!.height = 9_999_999;
+      expect(asBigInt.pendingUpgrade?.height).toBe(5_250_000);
+
+      // JSON round-trip preserves string pendingUpgrade.height too
+      const withStrHeight = new GetStatusSuccessResponse<string>(
+        makeRawStatus({
+          protocolVersion: 'v37',
+          chainProtocolVersion: '37',
+          pendingUpgrade: { name: 'v38', height: '9007199254740993' }
+        }) as any
+      ).convert(BigIntify);
+      expect(withStrHeight.protocolVersion).toBe(37);
+      expect(withStrHeight.chainProtocolVersion).toBe(37);
+      expect(withStrHeight.pendingUpgrade).toEqual({ name: 'v38', height: '9007199254740993' });
+
+      const roundTripped = new GetStatusSuccessResponse<string>(JSON.parse(withStrHeight.toJsonString())).convert(BigIntify);
+      expect(roundTripped.protocolVersion).toBe(37);
+      expect(roundTripped.chainProtocolVersion).toBe(37);
+      expect(roundTripped.pendingUpgrade).toEqual({ name: 'v38', height: '9007199254740993' });
+      expect(roundTripped.equals(withStrHeight)).toBe(true);
+    });
+
+    it('remains backwards-compatible when legacy status responses omit or nullify new fields', () => {
+      const legacy = new GetStatusSuccessResponse<string>(makeRawStatus() as any).convert(BigIntify);
+      expect(legacy.protocolVersion).toBeUndefined();
+      expect(legacy.chainProtocolVersion).toBeUndefined();
+      expect(legacy.pendingUpgrade).toBeUndefined();
+      expect(legacy.clone().equals(legacy)).toBe(true);
+
+      const withNulls = new GetStatusSuccessResponse<string>(
+        makeRawStatus({
+          protocolVersion: null,
+          chainProtocolVersion: 'invalid',
+          pendingUpgrade: null
+        }) as any
+      ).convert(BigIntify);
+      expect(withNulls.protocolVersion).toBeUndefined();
+      expect(withNulls.chainProtocolVersion).toBeUndefined();
+      expect(withNulls.pendingUpgrade).toBeUndefined();
+    });
   });
 });

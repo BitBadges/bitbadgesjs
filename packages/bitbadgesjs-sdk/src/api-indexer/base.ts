@@ -100,6 +100,18 @@ export interface iBitBadgesApi<T extends NumberType = bigint> {
    * Defaults to {@link DEFAULT_API_TIMEOUT_MS} (30,000 ms). Pass `0` to disable.
    */
   timeout?: number;
+  /**
+   * Controls whether `BitBadgesAPI.getStatus()` automatically syncs the SDK's
+   * runtime default chain protocol version when no explicit pin has been set via
+   * `setDefaultChainProtocolVersion(...)`.
+   *
+   * - `undefined` (default): auto-syncs in browser environments (`typeof window !== 'undefined'`)
+   *   and stays a no-op on SSR/Node to prevent cross-request global state leakage.
+   * - `true`: always auto-syncs on `getStatus()` (browser and Node.js), while still
+   *   honoring explicit `setDefaultChainProtocolVersion(...)` pins.
+   * - `false`: disables auto-syncing on `getStatus()`.
+   */
+  autoSyncProtocolVersion?: boolean;
 }
 
 function urlPath(url: unknown, baseURL?: unknown): string | undefined {
@@ -139,6 +151,7 @@ export class BaseBitBadgesApi<T extends NumberType = bigint> {
   apiKey: string | undefined;
   accessToken = '';
   appendedHeaders: Record<string, string> = {};
+  autoSyncProtocolVersion: boolean | undefined;
 
   constructor(apiDetails: iBitBadgesApi<T> = {}) {
     const details = apiDetails ?? ({} as iBitBadgesApi<T>);
@@ -157,6 +170,7 @@ export class BaseBitBadgesApi<T extends NumberType = bigint> {
     this.ConvertFunction = (details.convertFunction ?? BigIntify) as (num: NumberType) => T;
     this.apiKey = details.apiKey || envApiKey;
     this.appendedHeaders = details.appendedHeaders || {};
+    this.autoSyncProtocolVersion = details.autoSyncProtocolVersion;
     this.axios = axios.create({
       timeout: details.timeout ?? DEFAULT_API_TIMEOUT_MS,
       withCredentials: true,

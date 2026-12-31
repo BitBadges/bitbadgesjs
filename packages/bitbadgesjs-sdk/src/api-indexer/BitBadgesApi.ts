@@ -1,4 +1,5 @@
 import type { NumberType } from '@/common/string-numbers.js';
+import { syncProtocolVersionFromStatus } from '@/core/protocolVersion.js';
 import { BitBadgesCollection, GetCollectionsSuccessResponse, iGetCollectionsPayload } from './BitBadgesCollection.js';
 
 import type { CollectionId, iAmountTrackerIdDetails } from '@/interfaces/index.js';
@@ -396,7 +397,17 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
       const response = await this.axios.get<iGetStatusSuccessResponse<string>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetStatusRoute()}`, {
         params: payload
       });
-      return new GetStatusSuccessResponse(response.data).convert(this.ConvertFunction);
+      const result = new GetStatusSuccessResponse(response.data).convert(this.ConvertFunction);
+      // Auto-sync the SDK default chain protocol version on BitBadges status reads
+      // when allowed (respects explicit `setDefaultChainProtocolVersion` pins and
+      // defaults to client-only to keep Node/SSR concurrent requests isolated).
+      const isBitBadgesChain = !payload?.chain || payload.chain === 'BitBadges';
+      if (isBitBadgesChain && this.autoSyncProtocolVersion !== false) {
+        syncProtocolVersionFromStatus(result, {
+          clientOnly: this.autoSyncProtocolVersion !== true
+        });
+      }
+      return result;
     } catch (error) {
       await this.handleApiError(error);
       return Promise.reject(error);
