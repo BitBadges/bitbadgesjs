@@ -4,7 +4,7 @@
  */
 import { parseBuilderInput } from './input-schemas.js';
 import {
-  MAX_UINT64,
+  MAX_UINT128,
   FOREVER,
   resolveCoin,
   buildMsg,
@@ -57,9 +57,9 @@ export function buildCreditToken(params: CreditTokenParams): any {
     version: '0',
     approvalCriteria: {
       predeterminedBalances: {
-        ...scalingBalances(String(tokensPerUnit), MAX_UINT64),
+        ...scalingBalances(String(tokensPerUnit), MAX_UINT128),
         incrementedBalances: {
-          ...scalingBalances(String(tokensPerUnit), MAX_UINT64).incrementedBalances,
+          ...scalingBalances(String(tokensPerUnit), MAX_UINT128).incrementedBalances,
           startBalances: [{ amount: String(tokensPerUnit), tokenIds: [{ start: '1', end: '1' }], ownershipTimes: FOREVER }]
         }
       },

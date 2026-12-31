@@ -5,7 +5,7 @@ import { verifyStandardsCompliance } from '../api-indexer/verify-standards.js';
 import { BitBadgesCollection } from '../api-indexer/BitBadgesCollection.js';
 import { AddressList } from './addressLists.js';
 import { buildSpendableCredit } from './builders/spendable-credit.js';
-import { BURN_ADDRESS } from './builders/shared.js';
+import { BURN_ADDRESS, MAX_UINT64 } from './builders/shared.js';
 import { USDC_DENOM } from '../common/constants.js';
 import {
   inspectSpendableCredit,
@@ -133,7 +133,7 @@ describe('spendable consumption', () => {
     const quote = quoteSpendableCreditPurchase(col18, '10');
     expect(quote.paymentAmount).toBe((250n * 10n ** 18n).toString());
     expect(quote.creditsAmount).toBe('100');
-    // Coin total >= 2^255 MUST be rejected
+    // Coin total >= 2^255 MUST be rejected; paymentCeiling < creditsCeiling yields maxPacks='1', unlimited=true
     const colOverflow = {
       ...collection(),
       ...buildSpendableCredit({
@@ -147,7 +147,68 @@ describe('spendable consumption', () => {
         image: 'ipfs://image'
       }).value
     };
+    expect(inspectSpendableCredit(colOverflow).purchaseOptions[0]).toMatchObject({ maxPacks: '1', unlimited: true });
+    expect(quoteSpendableCreditPurchase(colOverflow, '1')).toMatchObject({
+      paymentAmount: String((1n << 254n) + 1n),
+      creditsAmount: '1',
+      maxPacks: '1',
+      unlimited: true
+    });
     expect(() => quoteSpendableCreditPurchase(colOverflow, '2')).toThrow('Payment total exceeds supported coin range.');
+
+    // Max valid coin amount (2^255 - 1) MUST succeed for 1 pack with unlimited=true
+    const maxCoinPrice = String((1n << 255n) - 1n);
+    const colMaxCoin = {
+      ...collection(),
+      ...buildSpendableCredit({
+        paymentDenom: USDC_DENOM,
+        provider: BURN_ADDRESS,
+        serviceId: 'image-generation',
+        pricePerPack: maxCoinPrice,
+        creditsPerPack: '1',
+        name: 'Image credits',
+        description: 'One credit per image.',
+        image: 'ipfs://image'
+      }).value
+    };
+    expect(inspectSpendableCredit(colMaxCoin).purchaseOptions[0]).toMatchObject({ maxPacks: '1', unlimited: true });
+    expect(quoteSpendableCreditPurchase(colMaxCoin, '1')).toMatchObject({
+      paymentAmount: maxCoinPrice,
+      creditsAmount: '1',
+      unlimited: true
+    });
+  });
+
+  test('preserves unlimited: true for pre-upgrade collections using the legacy uint64 payment ceiling', () => {
+    const legacyCeiling = String(BigInt(MAX_UINT64) / 1000000n);
+    const legacyCollection = {
+      ...collection(),
+      ...buildSpendableCredit({
+        paymentDenom: 'USDC',
+        provider: BURN_ADDRESS,
+        serviceId: 'images',
+        purchaseOptions: [{ pricePerPack: '1000000', creditsPerPack: '10', purchaseType: 'scaled', maxPacks: legacyCeiling }],
+        name: 'Credits',
+        description: 'Images',
+        image: 'ipfs://image'
+      }).value
+    };
+    expect(inspectSpendableCredit(legacyCollection).purchaseOptions[0]).toMatchObject({ maxPacks: legacyCeiling, unlimited: true });
+    expect(quoteSpendableCreditPurchase(legacyCollection, '5')).toMatchObject({ maxPacks: legacyCeiling, unlimited: true });
+
+    const explicitlyCapped = {
+      ...collection(),
+      ...buildSpendableCredit({
+        paymentDenom: 'USDC',
+        provider: BURN_ADDRESS,
+        serviceId: 'images',
+        purchaseOptions: [{ pricePerPack: '1000000', creditsPerPack: '10', purchaseType: 'scaled', maxPacks: '500' }],
+        name: 'Credits',
+        description: 'Images',
+        image: 'ipfs://image'
+      }).value
+    };
+    expect(inspectSpendableCredit(explicitlyCapped).purchaseOptions[0]).toMatchObject({ maxPacks: '500', unlimited: false });
   });
 });
 

@@ -1,5 +1,5 @@
 import { buildSpendableCredit } from './builders/spendable-credit.js';
-import { BURN_ADDRESS, FOREVER, MAX_UINT64 } from './builders/shared.js';
+import { BURN_ADDRESS, COIN_AMOUNT_LIMIT, FOREVER, MAX_UINT64 } from './builders/shared.js';
 import { isAddressValid, convertToBitBadgesAddress } from '../address-converter/converter.js';
 import { MsgTransferTokens } from '../transactions/messages/bitbadges/tokenization/msgTransferTokens.js';
 import { convertMessageToPrecompileCall, convertMessagesToExecuteMultiple } from '../transactions/precompile/utils.js';
@@ -25,8 +25,6 @@ function canonical(value: any): any {
 const same = (a: any, b: any) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 const approvalTerms = ({ uri, customData, version, details, fromList, toList, initiatedByList, ...terms }: any) => terms;
 
-const COIN_AMOUNT_LIMIT = 1n << 255n;
-
 export function inspectSpendableCredit(collection: any) {
   const config = JSON.parse(collection.customData ?? '{}').spendableCredit;
   if (config?.version !== 1 || !collection.standards?.includes('Spendable Credit') || collection.isArchived)
@@ -44,12 +42,17 @@ export function inspectSpendableCredit(collection: any) {
     const creditsPerPack = String(balances?.startBalances?.[0]?.amount ?? '');
     const purchaseType = balances?.allowAmountScaling ? ('scaled' as const) : ('fixed' as const);
     const maxPacks = purchaseType === 'fixed' ? '1' : String(balances?.maxScalingMultiplier ?? '');
+    const validPositive = /^[1-9][0-9]*$/.test(pricePerPack) && /^[1-9][0-9]*$/.test(creditsPerPack);
     const ceiling = (() => {
-      if (!/^[1-9][0-9]*$/.test(pricePerPack) || !/^[1-9][0-9]*$/.test(creditsPerPack)) return 0n;
+      if (!validPositive) return 0n;
       const creditsCeiling = BigInt(MAX_UINT64) / BigInt(creditsPerPack);
       const paymentCeiling = (COIN_AMOUNT_LIMIT - 1n) / BigInt(pricePerPack);
       return creditsCeiling < paymentCeiling ? creditsCeiling : paymentCeiling;
     })();
+    const legacyCeiling =
+      validPositive && BigInt(pricePerPack) <= BigInt(MAX_UINT64)
+        ? BigInt(MAX_UINT64) / (BigInt(pricePerPack) > BigInt(creditsPerPack) ? BigInt(pricePerPack) : BigInt(creditsPerPack))
+        : 0n;
     return {
       approvalId: approval.approvalId as string,
       mint: approval,
@@ -57,7 +60,7 @@ export function inspectSpendableCredit(collection: any) {
       creditsPerPack,
       purchaseType,
       maxPacks,
-      unlimited: purchaseType === 'scaled' && maxPacks === String(ceiling)
+      unlimited: purchaseType === 'scaled' && (maxPacks === String(ceiling) || (legacyCeiling > 0n && maxPacks === String(legacyCeiling)))
     };
   });
   const expected = buildSpendableCredit({

@@ -57,6 +57,16 @@ describe('spendable credits', () => {
     const value = buildSpendableCredit({ ...params, creditsPerPack: MAX_UINT64 }).value;
     expect(value.collectionApprovals[0].approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier).toBe('1');
   });
+  test('accepts max valid coin price (2^255 - 1) and binds paymentCeiling when paymentCeiling < creditsCeiling', () => {
+    const maxCoinPrice = String((1n << 255n) - 1n);
+    const maxPriceValue = buildSpendableCredit({ ...params, paymentDenom: USDC_DENOM, pricePerPack: maxCoinPrice, creditsPerPack: '1' }).value;
+    expect(maxPriceValue.collectionApprovals[0].approvalCriteria.coinTransfers[0].coins[0]).toEqual({ denom: USDC_DENOM, amount: maxCoinPrice });
+    expect(maxPriceValue.collectionApprovals[0].approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier).toBe('1');
+
+    const halfPlusOne = String((1n << 254n) + 1n);
+    const boundByPayment = buildSpendableCredit({ ...params, paymentDenom: USDC_DENOM, pricePerPack: halfPlusOne, creditsPerPack: '1' }).value;
+    expect(boundByPayment.collectionApprovals[0].approvalCriteria.predeterminedBalances.incrementedBalances.maxScalingMultiplier).toBe('1');
+  });
 });
 
 test('multiple purchase options bind exact packs and capped scaling independently', () => {

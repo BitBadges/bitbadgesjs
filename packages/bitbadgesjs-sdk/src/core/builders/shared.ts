@@ -16,6 +16,8 @@ export const MAX_UINT64 = '18446744073709551615';
  * Fits safely inside Go `sdkmath.Uint` (256-bit), Rust `u128`, and JS `BigInt`.
  */
 export const MAX_UINT128 = '340282366920938463463374607431768211455';
+/** Exclusive upper bound for Cosmos SDK `sdkmath.Int` coin amounts (`2^255`, max valid is `2^255 - 1`). */
+export const COIN_AMOUNT_LIMIT = 1n << 255n;
 export const FOREVER = [{ start: '1', end: MAX_UINT64 }];
 export const BURN_ADDRESS = 'bb1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqs7gvmv';
 export const BITBADGES_DEFAULT_IMAGE = 'ipfs://QmNTpizCkY5tcMpPMf1kkn7Y5YxFQo3oT54A9oKP5ijP9E';
@@ -90,18 +92,76 @@ export function resolveCoin(symbolOrDenom: string): ResolvedCoin {
 }
 
 /**
- * Convert a display-unit amount (e.g. 10 USDC) to base units (e.g. "10000000" for 6 decimals).
+ * Convert a display-unit amount (e.g. 10 USDC or 100 of an 18-decimal IBC/ERC20 token)
+ * to base units (e.g. "10000000" for 6 decimals, "100000000000000000000" for 18 decimals)
+ * using exact decimal-string / BigInt scaling (no IEEE-754 multiplication overflow).
  */
-export function toBaseUnits(displayAmount: number, decimals: number): string {
-  const num = Number(displayAmount);
-  if (!Number.isFinite(num) || num < 0) {
+export function toBaseUnits(displayAmount: number | string, decimals: number): string {
+  if (!Number.isInteger(decimals) || decimals < 0) {
+    throw new Error(`Invalid decimals "${decimals}": must be a non-negative integer.`);
+  }
+  let raw: string;
+  if (typeof displayAmount === 'number') {
+    if (!Number.isFinite(displayAmount) || displayAmount < 0) {
+      throw new Error(`Invalid amount "${displayAmount}": must be a finite, non-negative number.`);
+    }
+    if (displayAmount > Number.MAX_SAFE_INTEGER) {
+      throw new Error(`Amount "${displayAmount}" is too large to convert to base units without precision loss.`);
+    }
+    raw = displayAmount === 0 ? '0' : String(displayAmount);
+  } else if (typeof displayAmount === 'string') {
+    const trimmed = displayAmount.trim();
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) {
+      throw new Error(`Invalid amount "${displayAmount}": must be a finite, non-negative number.`);
+    }
+    if (trimmed.startsWith('-')) {
+      const unsigned = trimmed.slice(1).split(/[eE]/)[0].replace('.', '');
+      if (/[1-9]/.test(unsigned)) {
+        throw new Error(`Invalid amount "${displayAmount}": must be a finite, non-negative number.`);
+      }
+      return '0';
+    }
+    raw = trimmed.startsWith('+') ? trimmed.slice(1) : trimmed;
+  } else {
     throw new Error(`Invalid amount "${displayAmount}": must be a finite, non-negative number.`);
   }
-  const base = Math.round(num * 10 ** decimals);
-  if (!Number.isSafeInteger(base)) {
+
+  const [mantissa, expStr] = raw.split(/[eE]/);
+  const exp = expStr ? Number(expStr) : 0;
+  if (!Number.isSafeInteger(exp)) {
     throw new Error(`Amount "${displayAmount}" is too large to convert to base units without precision loss.`);
   }
-  return String(base);
+  const [intPart = '', fracPart = ''] = mantissa.split('.');
+  const digits = (intPart + fracPart).replace(/^0+/, '');
+  if (!digits) return '0';
+
+  const shift = exp + decimals - fracPart.length;
+  let result: bigint;
+  if (shift >= 0) {
+    // COIN_AMOUNT_LIMIT (2^255) has 77 decimal digits; guard before BigInt exponentiation.
+    if (digits.length + shift > 78) {
+      throw new Error(`Amount "${displayAmount}" is too large to convert to base units without precision loss.`);
+    }
+    result = BigInt(digits) * 10n ** BigInt(shift);
+  } else {
+    const cut = -shift;
+    if (cut > digits.length) {
+      result = 0n;
+    } else if (cut === digits.length) {
+      result = digits[0] >= '5' ? 1n : 0n;
+    } else {
+      const wholeStr = digits.slice(0, digits.length - cut);
+      if (wholeStr.length > 78) {
+        throw new Error(`Amount "${displayAmount}" is too large to convert to base units without precision loss.`);
+      }
+      result = BigInt(wholeStr) + (digits[digits.length - cut] >= '5' ? 1n : 0n);
+    }
+  }
+
+  if (result >= COIN_AMOUNT_LIMIT) {
+    throw new Error(`Amount "${displayAmount}" is too large to convert to base units without precision loss.`);
+  }
+  return result.toString();
 }
 
 // ── Duration & timestamp parsing ─────────────────────────────────────────────
