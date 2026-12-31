@@ -1,7 +1,7 @@
 import { Command } from 'commander';
-import { addNetworkOptions } from '../utils/io.js';
+import { addNetworkOptions, requiresApiKeyForNetwork } from '../utils/io.js';
 import { emitError, isQuiet, BBErrorCode } from '../utils/envelope.js';
-import { classifyAuthFailure, classifyQuotaFailure } from '../utils/api-client.js';
+import { classifyAuthFailure, classifyQuotaFailure, inferNetworkFromUrl, isInvalidApiKeyError } from '../utils/api-client.js';
 
 /**
  * Normalize loose CLI input into a transaction body with a `messages` array.
@@ -20,10 +20,11 @@ export { ensureTxWrapper };
  * pointed at `--network local`, so following the advice reproduced the error.
  * An agent cannot recover from a loop like that.
  */
-export function requiresApiKey(opts: { network?: string; local?: boolean; testnet?: boolean; url?: string }): boolean {
-  if (opts.network === 'local' || opts.local) return false;
-  if (opts.url && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(opts.url)) return false;
-  return true;
+export function requiresApiKey(
+  opts: { network?: string; mainnet?: boolean; local?: boolean; testnet?: boolean; url?: string },
+  resolvedBaseUrl?: string
+): boolean {
+  return requiresApiKeyForNetwork(opts, resolvedBaseUrl);
 }
 
 export const simulateCommand = addNetworkOptions(
@@ -45,19 +46,23 @@ export const simulateCommand = addNetworkOptions(
       condensed?: boolean;
       outputFile?: string;
       network?: 'mainnet' | 'local' | 'testnet';
+      mainnet?: boolean;
       testnet?: boolean;
       local?: boolean;
       url?: string;
+      apiKey?: string;
     }
   ) => {
-    const { readJsonInput, output, getApiUrl, getApiKeyForNetwork } = await import('../utils/io.js');
+    const { readJsonInput, output, getApiUrl, getApiKeyForNetwork, resolveEffectiveNetwork } = await import('../utils/io.js');
     const { simulateMessages } = await import('../../builder/tools/queries/simulateTransaction.js');
     const { renderSimulate } = await import('../utils/terminal.js');
     const { prefetchSimulateCollections } = await import('../utils/simulateSymbols.js');
 
     // Network-aware API key + URL resolution.
+    const apiUrl = getApiUrl(opts);
+    const network = resolveEffectiveNetwork(opts, apiUrl);
     const apiKey = getApiKeyForNetwork(opts);
-    if (!apiKey && requiresApiKey(opts)) {
+    if (!apiKey && requiresApiKey(opts, apiUrl)) {
       const msg =
         'No API key configured. Pass --api-key, set BITBADGES_API_KEY, run `bb settings set apiKey <key>`, or pass --network local against a key-less local indexer.';
       if (!isQuiet()) {
@@ -133,7 +138,8 @@ export const simulateCommand = addNetworkOptions(
       fee: wrapped.fee,
       creatorAddress: opts.creator,
       apiKey,
-      apiUrl: getApiUrl(opts)
+      apiUrl,
+      network
     });
 
     // Per-msg breakdown to stderr as commentary (unless --quiet); envelope
@@ -141,7 +147,8 @@ export const simulateCommand = addNetworkOptions(
     if (!isQuiet()) {
       const collectionCache = await prefetchSimulateCollections(result, {
         apiKey,
-        apiUrl: getApiUrl(opts)
+        apiUrl,
+        network
       });
       process.stderr.write(
         renderSimulate(result, {
@@ -157,7 +164,7 @@ export const simulateCommand = addNetworkOptions(
     const simulationFailed = !result.success || result.valid === false;
     if (simulationFailed) {
       const errMsg = result.error || result.simulationError || 'Simulation reported the transaction as invalid.';
-      const failure = classifySimulateFailure(errMsg);
+      const failure = classifySimulateFailure(errMsg, { baseUrl: apiUrl, network });
       emitError(new Error(errMsg), {
         code: failure.code,
         meta: { simulation: result },
@@ -177,17 +184,24 @@ export const simulateCommand = addNetworkOptions(
  * so a 429 / 402 / rejected key would otherwise read as a tx problem
  * ("Fix the reported error and re-run") (BB-425, BB-423).
  */
-export function classifySimulateFailure(errMsg: string): { code: string; hint: string } {
+export function classifySimulateFailure(
+  errMsg: string,
+  opts?: { baseUrl?: string; network?: 'mainnet' | 'testnet' | 'local' }
+): { code: string; hint: string } {
   const status = Number(/\bAPI Error (\d{3})\b/.exec(errMsg)?.[1]);
   if (status === 429 || status === 402) {
     const q = classifyQuotaFailure(status, null);
     return { code: q.code, hint: q.hint };
   }
-  if (/\b(401|403|unauthorized|api key)\b/i.test(errMsg)) {
-    if (/invalid api key/i.test(errMsg)) return classifyAuthFailure(errMsg, false);
+  if (/\b(401|403|unauthorized|api key)\b/i.test(errMsg) || isInvalidApiKeyError(errMsg)) {
+    if (isInvalidApiKeyError(errMsg)) return classifyAuthFailure(errMsg, false, opts);
+    const targetNetwork = opts?.network ?? inferNetworkFromUrl(opts?.baseUrl);
     return {
       code: BBErrorCode.MISSING_API_KEY,
-      hint: 'Set BITBADGES_API_KEY, pass --api-key <key>, or run `bb settings set apiKey <key>`.'
+      hint:
+        targetNetwork === 'testnet'
+          ? 'Set BITBADGES_API_KEY_TESTNET, pass --api-key <key>, or run `bb settings set apiKeyTestnet <key>` (create one at https://testnet.bitbadges.io/developer).'
+          : 'Set BITBADGES_API_KEY, pass --api-key <key>, or run `bb settings set apiKey <key>`.'
     };
   }
   return {

@@ -54,6 +54,7 @@ describe('handleGetReviewUrl', () => {
     const transaction = { messages: [{ typeUrl: '/tokenization.MsgUpdateCollection', value: { collectionId: '42' } }] };
     const res = await handleGetReviewUrl({ transaction });
     expect(calls[0].url).toBe('https://api-testnet.bitbadges.io/api/v0/builder/preview');
+    expect(calls[0].init.headers['x-api-key']).toBeUndefined();
     expect(res.reviewUrl).toBe('https://testnet.bitbadges.io/update/local-builder/42?code=prv_a1b2c3d4');
   });
 

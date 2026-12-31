@@ -1,13 +1,7 @@
 import { Command } from 'commander';
-import { addNetworkOptions } from '../utils/io.js';
+import { addNetworkOptions, requiresApiKeyForNetwork } from '../utils/io.js';
 import { emit, emitError, addOutputOptions, BBErrorCode } from '../utils/envelope.js';
-import { classifyAuthFailure, classifyQuotaFailure } from '../utils/api-client.js';
-
-function requiresApiKeyForExplain(opts: { network?: string; local?: boolean; url?: string }): boolean {
-  if (opts.network === 'local' || opts.local) return false;
-  if (opts.url && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(opts.url)) return false;
-  return true;
-}
+import { classifyAuthFailure, classifyQuotaFailure, isInvalidApiKeyError } from '../utils/api-client.js';
 
 /**
  * Plain-English explanation of a transaction body or a collection.
@@ -27,6 +21,7 @@ export const explainCommand = addOutputOptions(
     input: string,
     opts: {
       network?: 'mainnet' | 'local' | 'testnet';
+      mainnet?: boolean;
       testnet?: boolean;
       local?: boolean;
       url?: string;
@@ -35,18 +30,19 @@ export const explainCommand = addOutputOptions(
       condensed?: boolean;
     }
   ) => {
-    const { readJsonInput, getApiUrl, getApiKeyForNetwork, resolveNetwork } = await import('../utils/io.js');
+    const { readJsonInput, getApiUrl, getApiKeyForNetwork, resolveEffectiveNetwork } = await import('../utils/io.js');
     let data: any;
     let fetchedCollection = false;
 
     // Numeric input: try to fetch a collection by id from the indexer.
     if (/^\d+$/.test(input)) {
       const baseUrl = getApiUrl(opts);
+      const network = resolveEffectiveNetwork(opts, baseUrl);
       const apiKey = getApiKeyForNetwork(opts) || '';
-      if (!apiKey && requiresApiKeyForExplain(opts)) {
+      if (!apiKey && requiresApiKeyForNetwork(opts, baseUrl)) {
         emitError(
           new Error(
-            `No API key configured for ${resolveNetwork(opts)} (${baseUrl}). ` +
+            `No API key configured for ${network} (${baseUrl}). ` +
               `Fetching collection ${input} requires a BitBadges API key.`
           ),
           {
@@ -75,9 +71,9 @@ export const explainCommand = addOutputOptions(
       }
       if (!response.ok) {
         if (response.status === 401 || response.status === 403) {
-          // A key that was sent and rejected needs a different fix than no key at all (BB-423).
+          // A key that was sent and rejected needs a different fix than no key at all (BB-423, BB-580).
           const body = await response.text().catch(() => '');
-          const rejected = Boolean(apiKey) && /invalid api key/i.test(body);
+          const rejected = Boolean(apiKey) && isInvalidApiKeyError(body);
           emitError(
             new Error(
               `Could not fetch collection ${input} from ${baseUrl} — HTTP ${response.status} (${rejected ? 'API key rejected' : 'missing or invalid API key'}).`
@@ -85,8 +81,10 @@ export const explainCommand = addOutputOptions(
             {
               code: rejected ? BBErrorCode.INVALID_API_KEY : BBErrorCode.MISSING_API_KEY,
               hint: rejected
-                ? `${classifyAuthFailure(body, false).hint} You can also pass collection JSON directly instead of a numeric id.`
-                : 'Set BITBADGES_API_KEY, pass --api-key <key>, or run `bb settings set apiKey <key>`. You can also pass collection JSON directly instead of a numeric id.',
+                ? `${classifyAuthFailure(body, false, { baseUrl, network }).hint} You can also pass collection JSON directly instead of a numeric id.`
+                : network === 'testnet'
+                  ? 'Set BITBADGES_API_KEY_TESTNET, pass --api-key <key>, or run `bb settings set apiKeyTestnet <key>`. You can also pass collection JSON directly instead of a numeric id.'
+                  : 'Set BITBADGES_API_KEY, pass --api-key <key>, or run `bb settings set apiKey <key>`. You can also pass collection JSON directly instead of a numeric id.',
               condensed: opts.condensed,
               exitCode: 2
             }

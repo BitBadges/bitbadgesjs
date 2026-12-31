@@ -60,3 +60,36 @@ export function normalizeApiBaseUrl(rawUrl: string): string {
   if (!trimmed) return trimmed;
   return findApiVersionSuffixStart(trimmed) !== -1 ? trimmed : `${trimmed}/api/v0`;
 }
+
+export type ApiNetworkName = 'mainnet' | 'testnet' | 'local';
+
+/**
+ * Infer a canonical BitBadges network from a base/root API URL host so explicit
+ * `--url`, `BITBADGES_API_URL`, or `config.url` overrides targeting mainnet,
+ * testnet, or localhost get the same API-key isolation, session scoping, and
+ * error hints as `--mainnet` / `--testnet` / `--local`.
+ *
+ * Returns `undefined` for custom/proxy hosts or unparseable URLs.
+ */
+export function inferNetworkFromUrl(url?: string): ApiNetworkName | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'api-testnet.bitbadges.io' || host === 'testnet.bitbadges.io') {
+      return 'testnet';
+    }
+    if (host === 'api.bitbadges.io' || host === 'bitbadges.io') {
+      if (/^\/testnet(\/|$)/i.test(parsed.pathname)) {
+        return 'testnet';
+      }
+      return 'mainnet';
+    }
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
+      return 'local';
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}

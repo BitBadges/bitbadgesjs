@@ -66,6 +66,11 @@ describe('classifySimulateFailure', () => {
   });
   it('maps a rejected key to invalid_api_key and a missing key to missing_api_key', () => {
     expect(classifySimulateFailure('API Error 401: {"errorMessage":"Invalid API key"}').code).toBe('invalid_api_key');
+    expect(
+      classifySimulateFailure(
+        'API Error 401: {"errorMessage":"Invalid `x-api-key` header.","errorCode":"ERR_INVALID_API_KEY"}'
+      ).code
+    ).toBe('invalid_api_key');
     expect(classifySimulateFailure('API Error 401: Unauthorized').code).toBe('missing_api_key');
   });
   it('keeps simulation_failed for real tx failures', () => {

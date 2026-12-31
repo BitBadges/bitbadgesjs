@@ -94,6 +94,8 @@ export async function simulateMessages(params: {
   apiKey?: string;
   /** Override the resolved API base URL (e.g. CLI `--url http://...`). */
   apiUrl?: string;
+  /** Resolved target network for API-key isolation on custom/proxy URLs. */
+  network?: 'mainnet' | 'testnet' | 'local';
 }): Promise<SimulateTransactionResult> {
   try {
     if (!params.messages || !Array.isArray(params.messages) || params.messages.length === 0) {
@@ -108,9 +110,11 @@ export async function simulateMessages(params: {
         creatorAddress: params.creatorAddress
       },
       // Pass per-call override config through to apiRequest so the
-      // CLI's --network/--url flags can hit a local indexer without
-      // requiring environment variables.
-      params.apiKey || params.apiUrl ? { apiKey: params.apiKey, apiUrl: params.apiUrl } : undefined
+      // CLI's --network/--url flags can hit a local or testnet indexer
+      // without requiring environment variables or leaking mainnet keys.
+      params.apiKey || params.apiUrl || params.network
+        ? { apiKey: params.apiKey, apiUrl: params.apiUrl, network: params.network }
+        : undefined
     );
 
     if (!response.success) {

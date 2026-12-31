@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import type { Command } from 'commander';
 import { getConfigBaseUrl, getConfigApiKey } from './config.js';
-import { normalizeApiRootUrl } from './api-client.js';
+import { normalizeApiRootUrl, resolveTargetNetwork } from './api-client.js';
 import { assertNetworkAvailable } from '../../signing/types.js';
 import { emit } from './envelope.js';
 import { addUnifiedNetworkOptions } from './network-options.js';
@@ -119,6 +119,9 @@ export function getApiUrl(options: NetworkOptions): string {
   if (network === 'testnet') {
     return 'https://api-testnet.bitbadges.io';
   }
+  if (options.network === 'mainnet' || options.mainnet) {
+    return 'https://api.bitbadges.io';
+  }
   const configUrl = getConfigBaseUrl();
   if (configUrl) {
     // Config base URL may include /api/v0 suffix; strip it for getApiUrl callers
@@ -128,17 +131,46 @@ export function getApiUrl(options: NetworkOptions): string {
 }
 
 /**
- * Resolve the API key for a given network. Priority: env var (BITBADGES_API_KEY)
- * > network-scoped config key (apiKeyTestnet / apiKeyLocal) > default
- * config apiKey. Mirrors `getApiUrl()`'s priority so a single
- * `--network local` flag picks up both the local URL AND any local apiKey
- * the user has stashed via `bitbadges-cli config set apiKeyLocal <key>`.
+ * Resolve the effective target network matching `getApiUrl(options)` precedence:
+ *   --url > BITBADGES_API_URL > explicit network flags > config.url > config.network > mainnet
+ */
+export function resolveEffectiveNetwork(options: NetworkOptions, resolvedUrl?: string): NetworkName {
+  return resolveTargetNetwork(options, resolvedUrl, {
+    envUrlWinsOverFlags: true,
+    localWinsOverTestnet: true,
+  });
+}
+
+/**
+ * Whether targeting the resolved network requires a BitBadges API key before
+ * issuing public read / simulate requests. Local and testnet allow keyless
+ * requests; mainnet requires a key.
+ */
+export function requiresApiKeyForNetwork(
+  options: { network?: string; mainnet?: boolean; testnet?: boolean; local?: boolean; url?: string },
+  resolvedUrl?: string
+): boolean {
+  const network = resolveEffectiveNetwork(options as NetworkOptions, resolvedUrl);
+  return network === 'mainnet';
+}
+
+/**
+ * Resolve the API key for a given network, strictly isolated per network so
+ * mainnet keys never leak to testnet or local indexers:
+ *  - mainnet: `--api-key` > `BITBADGES_API_KEY` > config `apiKey`
+ *  - testnet: `--api-key` > `BITBADGES_API_KEY_TESTNET` > config `apiKeyTestnet`
+ *  - local:   `--api-key` > `BITBADGES_API_KEY_LOCAL` > config `apiKeyLocal`
  */
 export function getApiKeyForNetwork(options: NetworkOptions): string | undefined {
   if (options.apiKey) return options.apiKey;
-  const envKey = process.env.BITBADGES_API_KEY;
-  if (envKey) return envKey;
-  return getConfigApiKey(resolveNetwork(options));
+  const network = resolveEffectiveNetwork(options);
+  if (network === 'testnet') {
+    return process.env.BITBADGES_API_KEY_TESTNET || getConfigApiKey('testnet');
+  }
+  if (network === 'local') {
+    return process.env.BITBADGES_API_KEY_LOCAL || getConfigApiKey('local');
+  }
+  return process.env.BITBADGES_API_KEY || getConfigApiKey('mainnet');
 }
 
 /**

@@ -96,6 +96,39 @@ describe('bb config', () => {
     const showOut = runCli(['config', 'show'], { env: envWithCfgDir() });
     expect(showOut.json?.config).toEqual({});
   });
+
+  it('settings --help documents per-network key isolation and keyless testnet reads (BB-580)', () => {
+    const out = runCli(['settings', '--help'], { parseJson: false, env: envWithCfgDir() });
+    expect(out.exitCode).toBe(0);
+    expect(out.stdout).toMatch(/BITBADGES_API_KEY_TESTNET/);
+    expect(out.stdout).toMatch(/keyless/i);
+    expect(out.stdout).toMatch(/never sent to --testnet/i);
+  });
+
+  it('bb api --testnet allows keyless reads and ignores mainnet BITBADGES_API_KEY while mainnet requires a key (BB-580)', () => {
+    const keylessTestnet = runCli(['api', 'tokens', 'get-collection', '7', '--testnet', '--dry-run'], {
+      env: { ...envWithCfgDir(), BITBADGES_API_KEY: '', BITBADGES_API_KEY_TESTNET: '' },
+    });
+    expect(keylessTestnet.exitCode).toBe(0);
+    expect(keylessTestnet.envelope?.ok).toBe(true);
+    expect(keylessTestnet.json?.url).toBe('https://api-testnet.bitbadges.io/api/v0/collection/7');
+    expect(keylessTestnet.json?.headers?.['x-api-key']).toBe('(none)');
+
+    const isolatedTestnet = runCli(['api', 'tokens', 'get-collection', '7', '--testnet', '--dry-run'], {
+      env: { ...envWithCfgDir(), BITBADGES_API_KEY: 'dummy-mainnet-key', BITBADGES_API_KEY_TESTNET: '' },
+    });
+    expect(isolatedTestnet.exitCode).toBe(0);
+    expect(isolatedTestnet.envelope?.ok).toBe(true);
+    expect(isolatedTestnet.json?.headers?.['x-api-key']).toBe('(none)');
+
+    const mainnetNoKey = runCli(['api', 'tokens', 'get-collection', '7', '--dry-run'], {
+      env: { ...envWithCfgDir(), BITBADGES_API_KEY: '' },
+      throwOnError: false,
+    });
+    expect(mainnetNoKey.exitCode).not.toBe(0);
+    expect(mainnetNoKey.envelope?.ok).toBe(false);
+    expect(mainnetNoKey.envelope?.error?.code).toBe('missing_api_key');
+  });
 });
 
 // ── bb burner ────────────────────────────────────────────────────────────────

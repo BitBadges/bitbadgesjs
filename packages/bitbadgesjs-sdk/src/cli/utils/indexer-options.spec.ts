@@ -6,13 +6,19 @@
  * value) are the contract — descriptions and default values may vary
  * across commands without breaking scripts.
  */
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as crypto from 'node:crypto';
 import { Command } from 'commander';
 import {
   addIndexerOptions,
   addIndexerNetworkOptions,
   addIndexerOutputOptions,
+  callIndexer,
   resolveIndexerNetwork,
 } from './indexer-options.js';
+import { saveConfig } from './config.js';
 
 function flagSet(cmd: Command): Set<string> {
   return new Set(cmd.options.map((o) => o.long).filter((s): s is string => Boolean(s)));
@@ -70,6 +76,32 @@ describe('addIndexerOptions', () => {
 });
 
 describe('resolveIndexerNetwork', () => {
+  const ORIG_CFG_DIR = process.env.BITBADGES_CONFIG_DIR;
+  const ORIG_API_URL = process.env.BITBADGES_API_URL;
+  const ORIG_API_KEY = process.env.BITBADGES_API_KEY;
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    const tmp = path.join(os.tmpdir(), `bb-idxopt-${crypto.randomBytes(4).toString('hex')}`);
+    fs.mkdirSync(tmp, { recursive: true });
+    process.env.BITBADGES_CONFIG_DIR = tmp;
+    delete process.env.BITBADGES_API_URL;
+    delete process.env.BITBADGES_API_KEY;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  afterAll(() => {
+    if (ORIG_CFG_DIR === undefined) delete process.env.BITBADGES_CONFIG_DIR;
+    else process.env.BITBADGES_CONFIG_DIR = ORIG_CFG_DIR;
+    if (ORIG_API_URL === undefined) delete process.env.BITBADGES_API_URL;
+    else process.env.BITBADGES_API_URL = ORIG_API_URL;
+    if (ORIG_API_KEY === undefined) delete process.env.BITBADGES_API_KEY;
+    else process.env.BITBADGES_API_KEY = ORIG_API_KEY;
+  });
+
   it('maps --testnet to testnet', () => {
     expect(resolveIndexerNetwork({ testnet: true })).toBe('testnet');
   });
@@ -81,5 +113,34 @@ describe('resolveIndexerNetwork', () => {
   });
   it('--testnet wins over --local when both set (legacy precedence)', () => {
     expect(resolveIndexerNetwork({ testnet: true, local: true })).toBe('testnet');
+  });
+  it('honors config.url for testnet and local even when config.network is unset', () => {
+    saveConfig({ url: 'https://api-testnet.bitbadges.io' });
+    expect(resolveIndexerNetwork({})).toBe('testnet');
+    saveConfig({ url: 'http://localhost:3001' });
+    expect(resolveIndexerNetwork({})).toBe('local');
+  });
+  it('prioritizes explicit --url over conflicting network flags and config.network', () => {
+    expect(resolveIndexerNetwork({ url: 'https://api-testnet.bitbadges.io', mainnet: true })).toBe('testnet');
+    saveConfig({ network: 'testnet' });
+    expect(resolveIndexerNetwork({ url: 'https://api.bitbadges.io' })).toBe('mainnet');
+  });
+  it('callIndexer does not send mainnet BITBADGES_API_KEY when config.url or --url targets testnet/local', async () => {
+    const calls: Array<{ url: string; headers: Record<string, string> }> = [];
+    (global as any).fetch = jest.fn(async (url: string, init: any) => {
+      calls.push({ url, headers: init.headers });
+      return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true }), headers: new Headers() };
+    });
+    process.env.BITBADGES_API_KEY = 'mainnet-secret';
+    saveConfig({ url: 'https://api-testnet.bitbadges.io', apiKey: 'mainnet-cfg' });
+
+    await callIndexer('GET', '/status', {});
+    await callIndexer('GET', '/status', { url: 'https://api-testnet.bitbadges.io', mainnet: true });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0].url).toBe('https://api-testnet.bitbadges.io/api/v0/status');
+    expect(calls[0].headers['x-api-key']).toBeUndefined();
+    expect(calls[1].url).toBe('https://api-testnet.bitbadges.io/api/v0/status');
+    expect(calls[1].headers['x-api-key']).toBeUndefined();
   });
 });

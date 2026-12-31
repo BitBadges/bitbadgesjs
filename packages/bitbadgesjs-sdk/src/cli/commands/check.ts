@@ -76,7 +76,7 @@ export const checkCommand = addNetworkOptions(
       const apiKey = getApiKeyForNetwork(opts) || '';
       try {
         const response = await fetch(`${baseUrl}/api/v0/collection/${input}`, {
-          headers: { 'x-api-key': apiKey }
+          headers: apiKey ? { 'x-api-key': apiKey } : {}
         });
         if (!response.ok) {
           emitError(

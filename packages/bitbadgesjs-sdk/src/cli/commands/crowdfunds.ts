@@ -9,7 +9,7 @@
  */
 
 import { Command } from 'commander';
-import { apiRequest, resolveApiKey, resolveBaseUrl } from '../utils/api-client.js';
+import { apiRequest, resolveApiKey, resolveBaseUrl, resolveTargetNetwork } from '../utils/api-client.js';
 import { requireBb1Address, requireBb1AddressStrict } from '../utils/address.js';
 import { addDeployOptions, runEmitOrDeploy } from '../utils/deploy-options.js';
 import { createCollectionValidator, fetchCollection } from '../utils/collection-options.js';
@@ -41,9 +41,9 @@ function addNetworkFlags(cmd: Command): Command {
   return addUnifiedNetworkOptions(cmd, { includeNetworkFlag: false, includeMainnetFlag: false });
 }
 async function callApi(method: 'GET' | 'POST', path: string, opts: NetworkFlags, body?: unknown): Promise<any> {
-  const network = opts.testnet ? 'testnet' : opts.local ? 'local' : 'mainnet';
-  const apiKey = resolveApiKey(opts.apiKey, network);
   const baseUrl = resolveBaseUrl({ testnet: opts.testnet, local: opts.local, baseUrl: opts.url });
+  const network = resolveTargetNetwork(opts, baseUrl);
+  const apiKey = resolveApiKey(opts.apiKey, network);
   return apiRequest({ method, path, body, apiKey, baseUrl });
 }
 const validateOrExit = createCollectionValidator(validateCrowdfundCollection, 'Crowdfund');

@@ -12,13 +12,22 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
-import { readJsonInput, resolveNetwork, getApiUrl, getApiKeyForNetwork } from './io.js';
+import {
+  readJsonInput,
+  resolveNetwork,
+  resolveEffectiveNetwork,
+  requiresApiKeyForNetwork,
+  getApiUrl,
+  getApiKeyForNetwork
+} from './io.js';
 import { saveConfig } from './config.js';
 
 // Isolate the config dir so tests don't poison the real config.
 const ORIG_CFG_DIR = process.env.BITBADGES_CONFIG_DIR;
 const ORIG_API_URL = process.env.BITBADGES_API_URL;
 const ORIG_API_KEY = process.env.BITBADGES_API_KEY;
+const ORIG_API_KEY_TESTNET = process.env.BITBADGES_API_KEY_TESTNET;
+const ORIG_API_KEY_LOCAL = process.env.BITBADGES_API_KEY_LOCAL;
 
 beforeEach(() => {
   const tmp = path.join(os.tmpdir(), `bb-iotest-${crypto.randomBytes(4).toString('hex')}`);
@@ -26,13 +35,21 @@ beforeEach(() => {
   process.env.BITBADGES_CONFIG_DIR = tmp;
   delete process.env.BITBADGES_API_URL;
   delete process.env.BITBADGES_API_KEY;
+  delete process.env.BITBADGES_API_KEY_TESTNET;
+  delete process.env.BITBADGES_API_KEY_LOCAL;
 });
 
 afterAll(() => {
   if (ORIG_CFG_DIR === undefined) delete process.env.BITBADGES_CONFIG_DIR;
   else process.env.BITBADGES_CONFIG_DIR = ORIG_CFG_DIR;
-  if (ORIG_API_URL) process.env.BITBADGES_API_URL = ORIG_API_URL;
-  if (ORIG_API_KEY) process.env.BITBADGES_API_KEY = ORIG_API_KEY;
+  if (ORIG_API_URL === undefined) delete process.env.BITBADGES_API_URL;
+  else process.env.BITBADGES_API_URL = ORIG_API_URL;
+  if (ORIG_API_KEY === undefined) delete process.env.BITBADGES_API_KEY;
+  else process.env.BITBADGES_API_KEY = ORIG_API_KEY;
+  if (ORIG_API_KEY_TESTNET === undefined) delete process.env.BITBADGES_API_KEY_TESTNET;
+  else process.env.BITBADGES_API_KEY_TESTNET = ORIG_API_KEY_TESTNET;
+  if (ORIG_API_KEY_LOCAL === undefined) delete process.env.BITBADGES_API_KEY_LOCAL;
+  else process.env.BITBADGES_API_KEY_LOCAL = ORIG_API_KEY_LOCAL;
 });
 
 describe('readJsonInput', () => {
@@ -152,28 +169,88 @@ describe('getApiUrl', () => {
     saveConfig({ url: 'https://api-testnet.bitbadges.io/api/v0/' });
     expect(getApiUrl({})).toBe('https://api-testnet.bitbadges.io');
   });
+
+  it('explicit --mainnet overrides persisted config.network and config.url', () => {
+    saveConfig({ network: 'testnet', url: 'https://api-testnet.bitbadges.io' });
+    expect(getApiUrl({ mainnet: true })).toBe('https://api.bitbadges.io');
+    expect(getApiUrl({ network: 'mainnet' })).toBe('https://api.bitbadges.io');
+  });
 });
 
 describe('getApiKeyForNetwork', () => {
-  it('env var wins over config', () => {
+  it('env var wins over config on mainnet', () => {
     process.env.BITBADGES_API_KEY = 'env-key';
     saveConfig({ apiKey: 'config-key' });
     expect(getApiKeyForNetwork({})).toBe('env-key');
   });
 
-  it('falls back to network-scoped config key', () => {
+  it('uses network-scoped env var and config key on testnet and local', () => {
+    process.env.BITBADGES_API_KEY = 'mainnet-env';
     saveConfig({ apiKey: 'default', apiKeyTestnet: 'tk', apiKeyLocal: 'lk' });
     expect(getApiKeyForNetwork({ local: true })).toBe('lk');
     expect(getApiKeyForNetwork({ testnet: true })).toBe('tk');
+
+    process.env.BITBADGES_API_KEY_TESTNET = 'testnet-env';
+    process.env.BITBADGES_API_KEY_LOCAL = 'local-env';
+    expect(getApiKeyForNetwork({ testnet: true })).toBe('testnet-env');
+    expect(getApiKeyForNetwork({ local: true })).toBe('local-env');
   });
 
-  it('falls back to default config apiKey when no scoped key matches', () => {
+  it('does not leak mainnet BITBADGES_API_KEY or config.apiKey to testnet or local (BB-580)', () => {
+    process.env.BITBADGES_API_KEY = 'mainnet-env';
     saveConfig({ apiKey: 'default' });
-    expect(getApiKeyForNetwork({})).toBe('default');
-    expect(getApiKeyForNetwork({ local: true })).toBe('default');
+    expect(getApiKeyForNetwork({})).toBe('mainnet-env');
+    expect(getApiKeyForNetwork({ testnet: true })).toBeUndefined();
+    expect(getApiKeyForNetwork({ local: true })).toBeUndefined();
+    expect(getApiKeyForNetwork({ url: 'https://api-testnet.bitbadges.io' })).toBeUndefined();
+    expect(getApiKeyForNetwork({ testnet: true, apiKey: 'explicit-tk' })).toBe('explicit-tk');
   });
 
   it('returns undefined when nothing is configured', () => {
     expect(getApiKeyForNetwork({})).toBeUndefined();
+  });
+
+  it('aligns API-key isolation with getApiUrl for config.url, BITBADGES_API_URL, and conflicting flags', () => {
+    process.env.BITBADGES_API_KEY = 'mainnet-env';
+    saveConfig({ url: 'https://api-testnet.bitbadges.io', apiKey: 'mainnet-cfg' });
+    expect(resolveEffectiveNetwork({})).toBe('testnet');
+    expect(getApiKeyForNetwork({})).toBeUndefined();
+
+    saveConfig({ url: 'http://localhost:3001', apiKey: 'mainnet-cfg' });
+    expect(resolveEffectiveNetwork({})).toBe('local');
+    expect(getApiKeyForNetwork({})).toBeUndefined();
+
+    // --url wins over --mainnet in getApiUrl -> never send mainnet key to testnet URL
+    saveConfig({});
+    expect(getApiKeyForNetwork({ url: 'https://api-testnet.bitbadges.io', mainnet: true })).toBeUndefined();
+
+    // BITBADGES_API_URL wins over --mainnet in getApiUrl -> never send mainnet key to localhost
+    process.env.BITBADGES_API_URL = 'http://localhost:3001';
+    expect(getApiUrl({ mainnet: true })).toBe('http://localhost:3001');
+    expect(getApiKeyForNetwork({ mainnet: true })).toBeUndefined();
+    delete process.env.BITBADGES_API_URL;
+
+    // Canonical mainnet --url overrides persisted config.network=testnet
+    saveConfig({ network: 'testnet', apiKeyTestnet: 'tk' });
+    expect(resolveEffectiveNetwork({ url: 'https://api.bitbadges.io' })).toBe('mainnet');
+    expect(getApiKeyForNetwork({ url: 'https://api.bitbadges.io' })).toBe('mainnet-env');
+  });
+});
+
+describe('requiresApiKeyForNetwork', () => {
+  it('allows keyless requests when testnet or local is configured via config or env var', () => {
+    saveConfig({ network: 'testnet' });
+    expect(requiresApiKeyForNetwork({})).toBe(false);
+    expect(requiresApiKeyForNetwork({ mainnet: true })).toBe(true);
+    expect(requiresApiKeyForNetwork({ url: 'https://api.bitbadges.io' })).toBe(true);
+
+    saveConfig({ url: 'https://api-testnet.bitbadges.io' });
+    expect(requiresApiKeyForNetwork({})).toBe(false);
+
+    saveConfig({});
+    process.env.BITBADGES_API_URL = 'https://api-testnet.bitbadges.io';
+    expect(requiresApiKeyForNetwork({})).toBe(false);
+    process.env.BITBADGES_API_URL = 'http://localhost:3001';
+    expect(requiresApiKeyForNetwork({})).toBe(false);
   });
 });

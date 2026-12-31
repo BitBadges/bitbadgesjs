@@ -6,6 +6,7 @@
  */
 import { z } from 'zod';
 import { getApiKey, getApiUrl, isLocalApiUrl } from '../../sdk/apiClient.js';
+import { inferNetworkFromUrl } from '../../../common/apiUrl.js';
 import { getTransaction as getTransactionFromSession, ensureStringNumbers } from '../../session/sessionState.js';
 import { foldBuilderSidecarsIntoValue, normalizeTxMessages } from '../../../cli/utils/normalizeMsg.js';
 import { buildReviewUrlFromCode } from '../../handoff.js';
@@ -138,10 +139,13 @@ export async function handleGetReviewUrl(input: GetReviewUrlInput): Promise<GetR
 
   const apiUrl = getApiUrl();
   const url = `${apiUrl}/api/v0/builder/preview`;
-  // The indexer gates /builder/preview behind an API key (premiumOnlyHandler).
-  // Send the configured key; without one only a local indexer accepts the upload.
-  const apiKey = getApiKey();
-  if (!apiKey && !isLocalApiUrl(apiUrl)) {
+  // The indexer gates /builder/preview behind an API key (premiumOnlyHandler)
+  // on mainnet; testnet and local allow keyless requests and must never receive
+  // mainnet credentials.
+  const targetNetwork = inferNetworkFromUrl(apiUrl);
+  const apiKey = getApiKey(targetNetwork);
+  const allowsKeyless = targetNetwork === 'local' || targetNetwork === 'testnet' || isLocalApiUrl(apiUrl);
+  if (!apiKey && !allowsKeyless) {
     return {
       success: false,
       error:

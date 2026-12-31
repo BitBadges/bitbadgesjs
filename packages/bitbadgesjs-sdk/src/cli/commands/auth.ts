@@ -11,7 +11,7 @@
 
 import { readStringOrFile } from '../utils/message-options.js';
 import { Command } from 'commander';
-import { normalizeApiBaseUrl, resolveApiKey, resolveBaseUrl } from '../utils/api-client.js';
+import { normalizeApiBaseUrl, resolveApiKey, resolveBaseUrl, resolveTargetNetwork } from '../utils/api-client.js';
 import {
   addIndexerNetworkOptions,
   resolveIndexerNetwork,
@@ -19,9 +19,9 @@ import {
 import { bridgeSign, resolveFrontendUrl } from '../auth/browser-bridge.js';
 import { tryBb1Address } from '../utils/address.js';
 import {
-  AuthSession,
-  Network,
-  ParsedCookie,
+  type AuthSession,
+  type Network,
+  type ParsedCookie,
   clearPendingChallenge,
   extractSetCookies,
   formatCookieHeader,
@@ -108,11 +108,15 @@ interface ChallengeResponse {
 
 async function fetchChallenge(
   baseUrl: string,
-  apiKey: string,
+  apiKey: string | undefined,
   chain: 'Cosmos' | 'ETH',
   address: string,
 ): Promise<ChallengeResponse> {
-  const r = await rawPost(`${baseUrl}/auth/getChallenge`, { 'x-api-key': apiKey }, { chain, address });
+  const r = await rawPost(
+    `${baseUrl}/auth/getChallenge`,
+    apiKey ? { 'x-api-key': apiKey } : {},
+    { chain, address },
+  );
   if (r.status !== 200) {
     const msg = r.body?.errorMessage || r.body?.error || `HTTP ${r.status}`;
     throw new Error(`getChallenge failed: ${msg}`);
@@ -129,13 +133,13 @@ interface VerifyResult {
 
 async function postVerify(
   baseUrl: string,
-  apiKey: string,
+  apiKey: string | undefined,
   cookieHeader: string,
   payload: { message: string; signature: string; publicKey?: string },
 ): Promise<VerifyResult> {
   const r = await rawPost(
     `${baseUrl}/auth/verify`,
-    { 'x-api-key': apiKey, Cookie: cookieHeader },
+    { ...(apiKey ? { 'x-api-key': apiKey } : {}), Cookie: cookieHeader },
     payload,
   );
   if (r.status !== 200) {
@@ -200,7 +204,6 @@ addNetworkOptions(authCommand.command('login'))
   .option('--timeout <seconds>', 'With --browser: how long to wait for the wallet signature before giving up (default 300, max 1800).')
   .option('--port <n>', 'With --browser: pin the loopback listener port (default: random). Use this for SSH-forwarded dev setups.')
   .action(async (opts) => {
-    const network = resolveNetwork(opts);
     const baseUrl = resolveBaseUrl({
       network: opts.network,
       mainnet: opts.mainnet,
@@ -208,6 +211,7 @@ addNetworkOptions(authCommand.command('login'))
       local: opts.local,
       baseUrl: opts.url,
     });
+    const network = resolveTargetNetwork(opts, baseUrl);
     const apiKey = resolveApiKey(opts.apiKey, network);
     const chain = detectChain(opts.address);
 
@@ -337,7 +341,6 @@ addNetworkOptions(authCommand.command('challenge'))
   .requiredOption('--address <addr>', "Native address (bb1... or 0x...).")
   .option('--no-save-pending', 'Do not persist the challenge cookie locally (advanced).')
   .action(async (opts) => {
-    const network = resolveNetwork(opts);
     const baseUrl = resolveBaseUrl({
       network: opts.network,
       mainnet: opts.mainnet,
@@ -345,6 +348,7 @@ addNetworkOptions(authCommand.command('challenge'))
       local: opts.local,
       baseUrl: opts.url,
     });
+    const network = resolveTargetNetwork(opts, baseUrl);
     const apiKey = resolveApiKey(opts.apiKey, network);
     const chain = detectChain(opts.address);
     const challenge = await fetchChallenge(baseUrl, apiKey, chain, opts.address);
@@ -487,9 +491,10 @@ addNetworkOptions(authCommand.command('logout'))
     for (const { network, session } of targets) {
       let serverError: string | null = null;
       try {
+        const logoutApiKey = resolveApiKey(undefined, network);
         await rawPost(
           `${normalizeApiBaseUrl(session.indexerUrl)}/auth/logout`,
-          { Cookie: formatCookieHeader(session), 'x-api-key': resolveApiKey(undefined, network) },
+          { Cookie: formatCookieHeader(session), ...(logoutApiKey ? { 'x-api-key': logoutApiKey } : {}) },
           { signOutBlockin: true, signOutEmail: true },
         );
       } catch (err: any) {
