@@ -111,7 +111,7 @@ export function toBaseUnits(displayAmount: number | string, decimals: number): s
     raw = displayAmount === 0 ? '0' : String(displayAmount);
   } else if (typeof displayAmount === 'string') {
     const trimmed = displayAmount.trim();
-    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) {
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) {
       throw new Error(`Invalid amount "${displayAmount}": must be a finite, non-negative number.`);
     }
     if (trimmed.startsWith('-')) {
