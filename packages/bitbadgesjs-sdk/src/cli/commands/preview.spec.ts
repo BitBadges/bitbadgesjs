@@ -86,8 +86,20 @@ describe('frontend base follows the network', () => {
 
 describe('preview upload API key', () => {
   const originalEnv = { ...process.env };
+  let tmpCfgDir: string;
+
+  beforeEach(() => {
+    tmpCfgDir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'bb-preview-cfg-'));
+    process.env.BITBADGES_CONFIG_DIR = tmpCfgDir;
+    delete process.env.BITBADGES_API_URL;
+    delete process.env.BITBADGES_API_KEY;
+    delete process.env.BITBADGES_API_KEY_TESTNET;
+    delete process.env.BITBADGES_API_KEY_LOCAL;
+  });
+
   afterEach(() => {
     process.env = { ...originalEnv };
+    require('fs').rmSync(tmpCfgDir, { recursive: true, force: true });
   });
 
   it('prefers an explicit --api-key', () => {
@@ -101,16 +113,29 @@ describe('preview upload API key', () => {
   });
 
   it('returns undefined instead of throwing when no key is configured', () => {
-    delete process.env.BITBADGES_API_KEY;
-    delete process.env.BITBADGES_API_KEY_LOCAL;
-    process.env.BITBADGES_CONFIG_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'bb-noconfig-'));
     expect(resolveOptionalApiKey({ network: 'local' })).toBeUndefined();
   });
 
   it('does not fall back to mainnet BITBADGES_API_KEY on testnet (BB-580)', () => {
     process.env.BITBADGES_API_KEY = 'mainnet-key';
-    delete process.env.BITBADGES_API_KEY_TESTNET;
-    process.env.BITBADGES_CONFIG_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'bb-noconfig-'));
     expect(resolveOptionalApiKey({ testnet: true })).toBeUndefined();
+  });
+
+  it('honors --url, BITBADGES_API_URL, config.network, and config.url for key isolation', () => {
+    process.env.BITBADGES_API_KEY = 'mainnet-key';
+    expect(resolveOptionalApiKey({ url: 'https://api-testnet.bitbadges.io' })).toBeUndefined();
+
+    process.env.BITBADGES_API_URL = 'https://api-testnet.bitbadges.io';
+    expect(resolveOptionalApiKey({})).toBeUndefined();
+    delete process.env.BITBADGES_API_URL;
+
+    const fsMod = require('fs');
+    const pathMod = require('path');
+    fsMod.writeFileSync(pathMod.join(tmpCfgDir, 'config.json'), JSON.stringify({ network: 'testnet', apiKey: 'mainnet-cfg' }) + '\n');
+    expect(resolveOptionalApiKey({})).toBeUndefined();
+    expect(resolveOptionalApiKey({ url: 'https://api.bitbadges.io' })).toBe('mainnet-key');
+
+    fsMod.writeFileSync(pathMod.join(tmpCfgDir, 'config.json'), JSON.stringify({ url: 'https://api-testnet.bitbadges.io', apiKey: 'mainnet-cfg' }) + '\n');
+    expect(resolveOptionalApiKey({})).toBeUndefined();
   });
 });

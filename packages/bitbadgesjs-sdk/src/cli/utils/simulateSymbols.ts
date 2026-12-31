@@ -225,7 +225,7 @@ export function detectBalanceAliasSymbol(
  */
 export async function prefetchSimulateCollections(
   result: { netChanges?: any; parsedEvents?: any } | undefined,
-  opts: { apiKey?: string; apiUrl?: string }
+  opts: { apiKey?: string; apiUrl?: string; network?: 'mainnet' | 'testnet' | 'local' }
 ): Promise<Map<string, SimulateRenderCollection>> {
   const cache = new Map<string, SimulateRenderCollection>();
   if (!result) return cache;
@@ -250,7 +250,7 @@ export async function prefetchSimulateCollections(
       {
         collectionsToFetch: Array.from(ids).map((collectionId) => ({ collectionId }))
       },
-      { apiKey: opts.apiKey, apiUrl: opts.apiUrl }
+      { apiKey: opts.apiKey, apiUrl: opts.apiUrl, network: opts.network }
     );
     if (response.success && response.data?.collections) {
       for (const col of response.data.collections) {

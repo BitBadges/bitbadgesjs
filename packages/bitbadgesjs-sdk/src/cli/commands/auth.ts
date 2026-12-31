@@ -11,7 +11,7 @@
 
 import { readStringOrFile } from '../utils/message-options.js';
 import { Command } from 'commander';
-import { normalizeApiBaseUrl, resolveApiKey, resolveBaseUrl } from '../utils/api-client.js';
+import { normalizeApiBaseUrl, resolveApiKey, resolveBaseUrl, resolveTargetNetwork } from '../utils/api-client.js';
 import {
   addIndexerNetworkOptions,
   resolveIndexerNetwork,
@@ -204,7 +204,6 @@ addNetworkOptions(authCommand.command('login'))
   .option('--timeout <seconds>', 'With --browser: how long to wait for the wallet signature before giving up (default 300, max 1800).')
   .option('--port <n>', 'With --browser: pin the loopback listener port (default: random). Use this for SSH-forwarded dev setups.')
   .action(async (opts) => {
-    const network = resolveNetwork(opts);
     const baseUrl = resolveBaseUrl({
       network: opts.network,
       mainnet: opts.mainnet,
@@ -212,6 +211,7 @@ addNetworkOptions(authCommand.command('login'))
       local: opts.local,
       baseUrl: opts.url,
     });
+    const network = resolveTargetNetwork(opts, baseUrl);
     const apiKey = resolveApiKey(opts.apiKey, network);
     const chain = detectChain(opts.address);
 
@@ -341,7 +341,6 @@ addNetworkOptions(authCommand.command('challenge'))
   .requiredOption('--address <addr>', "Native address (bb1... or 0x...).")
   .option('--no-save-pending', 'Do not persist the challenge cookie locally (advanced).')
   .action(async (opts) => {
-    const network = resolveNetwork(opts);
     const baseUrl = resolveBaseUrl({
       network: opts.network,
       mainnet: opts.mainnet,
@@ -349,6 +348,7 @@ addNetworkOptions(authCommand.command('challenge'))
       local: opts.local,
       baseUrl: opts.url,
     });
+    const network = resolveTargetNetwork(opts, baseUrl);
     const apiKey = resolveApiKey(opts.apiKey, network);
     const chain = detectChain(opts.address);
     const challenge = await fetchChallenge(baseUrl, apiKey, chain, opts.address);

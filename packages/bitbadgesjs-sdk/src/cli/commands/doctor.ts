@@ -30,7 +30,7 @@ export const doctorCommand = addNetworkOptions(
       '--with-preview',
       'Add a preview-roundtrip probe: builds a minimal tx, POSTs it to /api/v0/builder/preview, GETs it back by code, and asserts the round trip is byte-equivalent.'
     )
-).action(async (opts: { condensed?: boolean; outputFile?: string; withPreview?: boolean; network?: 'mainnet' | 'local' | 'testnet'; testnet?: boolean; local?: boolean; url?: string }) => {
+).action(async (opts: { condensed?: boolean; outputFile?: string; withPreview?: boolean; network?: 'mainnet' | 'local' | 'testnet'; mainnet?: boolean; testnet?: boolean; local?: boolean; url?: string; apiKey?: string }) => {
   const checks: DoctorCheck[] = [];
 
   // 1. Node version
@@ -113,9 +113,10 @@ export const doctorCommand = addNetworkOptions(
 
   // 4. API key reachable
   try {
-    const { getApiUrl, getApiKeyForNetwork, resolveNetwork } = await import('../utils/io.js');
+    const { getApiUrl, getApiKeyForNetwork, resolveEffectiveNetwork } = await import('../utils/io.js');
+    const apiUrl = getApiUrl(opts);
+    const network = resolveEffectiveNetwork(opts, apiUrl);
     const key = getApiKeyForNetwork(opts);
-    const network = resolveNetwork(opts);
     if (!key) {
       const detail =
         network === 'testnet'
@@ -129,7 +130,7 @@ export const doctorCommand = addNetworkOptions(
         detail
       });
     } else {
-      const url = `${getApiUrl(opts)}/api/v0/simulate`;
+      const url = `${apiUrl}/api/v0/simulate`;
       try {
         const response = await fetch(url, {
           method: 'POST',
@@ -243,9 +244,9 @@ export const doctorCommand = addNetworkOptions(
   // 7. Optional preview-roundtrip probe
   if (opts.withPreview) {
     try {
-      const { getApiUrl: gAU, resolveNetwork: rN } = await import('../utils/io.js');
-      const network = rN(opts);
+      const { getApiUrl: gAU, resolveEffectiveNetwork: rEN } = await import('../utils/io.js');
       const baseUrl = gAU(opts);
+      const network = rEN(opts, baseUrl);
       const probeTx = {
         transaction: {
           messages: [

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import type { Command } from 'commander';
-import { getConfigBaseUrl, getConfigApiKey, loadConfig } from './config.js';
-import { inferNetworkFromUrl, normalizeApiRootUrl } from './api-client.js';
+import { getConfigBaseUrl, getConfigApiKey } from './config.js';
+import { normalizeApiRootUrl, resolveTargetNetwork } from './api-client.js';
 import { assertNetworkAvailable } from '../../signing/types.js';
 import { emit } from './envelope.js';
 import { addUnifiedNetworkOptions } from './network-options.js';
@@ -119,12 +119,39 @@ export function getApiUrl(options: NetworkOptions): string {
   if (network === 'testnet') {
     return 'https://api-testnet.bitbadges.io';
   }
+  if (options.network === 'mainnet' || options.mainnet) {
+    return 'https://api.bitbadges.io';
+  }
   const configUrl = getConfigBaseUrl();
   if (configUrl) {
     // Config base URL may include /api/v0 suffix; strip it for getApiUrl callers
     return normalizeApiRootUrl(configUrl);
   }
   return 'https://api.bitbadges.io';
+}
+
+/**
+ * Resolve the effective target network matching `getApiUrl(options)` precedence:
+ *   --url > BITBADGES_API_URL > explicit network flags > config.url > config.network > mainnet
+ */
+export function resolveEffectiveNetwork(options: NetworkOptions, resolvedUrl?: string): NetworkName {
+  return resolveTargetNetwork(options, resolvedUrl, {
+    envUrlWinsOverFlags: true,
+    localWinsOverTestnet: true,
+  });
+}
+
+/**
+ * Whether targeting the resolved network requires a BitBadges API key before
+ * issuing public read / simulate requests. Local and testnet allow keyless
+ * requests; mainnet requires a key.
+ */
+export function requiresApiKeyForNetwork(
+  options: { network?: string; mainnet?: boolean; testnet?: boolean; local?: boolean; url?: string },
+  resolvedUrl?: string
+): boolean {
+  const network = resolveEffectiveNetwork(options as NetworkOptions, resolvedUrl);
+  return network === 'mainnet';
 }
 
 /**
@@ -136,20 +163,7 @@ export function getApiUrl(options: NetworkOptions): string {
  */
 export function getApiKeyForNetwork(options: NetworkOptions): string | undefined {
   if (options.apiKey) return options.apiKey;
-  const explicitNetwork: NetworkName | undefined = options.network
-    ? options.network
-    : options.local
-      ? 'local'
-      : options.testnet
-        ? 'testnet'
-        : options.mainnet
-          ? 'mainnet'
-          : undefined;
-  const network: NetworkName =
-    explicitNetwork ??
-    inferNetworkFromUrl(options.url ?? process.env.BITBADGES_API_URL) ??
-    loadConfig().network ??
-    'mainnet';
+  const network = resolveEffectiveNetwork(options);
   if (network === 'testnet') {
     return process.env.BITBADGES_API_KEY_TESTNET || getConfigApiKey('testnet');
   }

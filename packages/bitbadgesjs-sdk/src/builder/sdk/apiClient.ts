@@ -4,12 +4,13 @@
  */
 
 import { getConfigApiKey } from '../../cli/utils/config.js';
-import { normalizeApiRootUrl } from '../../common/apiUrl.js';
+import { inferNetworkFromUrl, normalizeApiRootUrl, type ApiNetworkName } from '../../common/apiUrl.js';
 
 export interface ApiClientConfig {
   apiKey?: string;
   apiUrl?: string;
   testnet?: boolean;
+  network?: ApiNetworkName;
 }
 
 export interface ApiResponse<T> {
@@ -32,11 +33,27 @@ export interface ApiResponse<T> {
  * `import { ... } from 'bitbadges'`. A runtime `require()` here is undefined
  * in the ESM build and silently returned `undefined` for every ESM consumer.
  */
-export function getApiKey(): string | undefined {
+export function getApiKey(network?: ApiNetworkName): string | undefined {
+  if (network === 'testnet') {
+    if (process.env.BITBADGES_API_KEY_TESTNET) return process.env.BITBADGES_API_KEY_TESTNET;
+    try {
+      return getConfigApiKey('testnet');
+    } catch {
+      return undefined;
+    }
+  }
+  if (network === 'local') {
+    if (process.env.BITBADGES_API_KEY_LOCAL) return process.env.BITBADGES_API_KEY_LOCAL;
+    try {
+      return getConfigApiKey('local');
+    } catch {
+      return undefined;
+    }
+  }
   const envKey = process.env.BITBADGES_API_KEY;
   if (envKey) return envKey;
   try {
-    return getConfigApiKey();
+    return getConfigApiKey('mainnet');
   } catch {
     return undefined;
   }
@@ -78,14 +95,17 @@ export async function apiRequest<T>(
   body?: unknown,
   config: ApiClientConfig = {}
 ): Promise<ApiResponse<T>> {
-  const apiKey = config.apiKey || getApiKey();
   const apiUrl = normalizeApiRootUrl(config.apiUrl || getApiUrl(config.testnet));
+  const targetNetwork: ApiNetworkName =
+    inferNetworkFromUrl(apiUrl) ?? config.network ?? (config.testnet ? 'testnet' : 'mainnet');
+  const apiKey = config.apiKey || getApiKey(targetNetwork);
+  const allowsKeyless = targetNetwork === 'local' || targetNetwork === 'testnet' || isLocalApiUrl(apiUrl);
 
-  if (!apiKey && !isLocalApiUrl(apiUrl)) {
+  if (!apiKey && !allowsKeyless) {
     return {
       success: false,
       error:
-        'No BitBadges API key. Get one at https://bitbadges.io/developer, then set BITBADGES_API_KEY or run `bb settings set apiKey <key>`. A local indexer needs no key. You do NOT need a key to build: every set_*/add_* session tool, validate_transaction, review_collection, and get_transaction work without one (get_review_url needs a key to upload).'
+        'No BitBadges API key. Get one at https://bitbadges.io/developer, then set BITBADGES_API_KEY or run `bb settings set apiKey <key>`. A local or testnet indexer needs no key for public reads/simulate. You do NOT need a key to build: every set_*/add_* session tool, validate_transaction, review_collection, and get_transaction work without one (get_review_url needs a key to upload).'
     };
   }
 

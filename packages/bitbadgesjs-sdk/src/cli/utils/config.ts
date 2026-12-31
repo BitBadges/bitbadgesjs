@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { assertNetworkAvailable } from '../../signing/types.js';
+import { inferNetworkFromUrl } from '../../common/apiUrl.js';
 
 export interface Config {
   apiKey?: string;
@@ -87,7 +88,7 @@ export function getConfigPath(): string {
  */
 export function getConfigApiKey(network?: 'mainnet' | 'testnet' | 'local'): string | undefined {
   const config = loadConfig();
-  const effectiveNetwork = network ?? config.network ?? 'mainnet';
+  const effectiveNetwork = network ?? inferNetworkFromUrl(config.url) ?? config.network ?? 'mainnet';
   if (effectiveNetwork === 'testnet') return config.apiKeyTestnet;
   if (effectiveNetwork === 'local') return config.apiKeyLocal;
   return config.apiKey;

@@ -5,6 +5,7 @@
 
 import { assertNetworkAvailable } from '../../signing/types.js';
 import {
+  inferNetworkFromUrl,
   normalizeApiBaseUrl,
   normalizeApiRootUrl,
   stripTrailingSlashes,
@@ -34,7 +35,7 @@ export interface ApiRequestOptions {
   cookieRef?: { network: Network; address: string };
 }
 
-export { normalizeApiBaseUrl, normalizeApiRootUrl };
+export { inferNetworkFromUrl, normalizeApiBaseUrl, normalizeApiRootUrl };
 
 /**
  * Resolves the base URL for the API from flags/env/config/defaults.
@@ -75,25 +76,71 @@ export function resolveBaseUrl(options?: {
   return 'https://api.bitbadges.io/api/v0';
 }
 
+export interface ResolveNetworkOptions {
+  network?: Network;
+  mainnet?: boolean;
+  testnet?: boolean;
+  local?: boolean;
+  url?: string;
+  baseUrl?: string;
+}
+
 /**
- * Infer a non-mainnet network from a base/root API URL host so explicit `--url`
- * or `BITBADGES_API_URL` overrides targeting testnet or localhost get the same
- * API-key isolation and error hints as `--testnet` / `--local`.
+ * Single shared network resolver for CLI API-key isolation, session scoping,
+ * keyless gating, and network-specific error hints.
+ *
+ * When `resolvedUrl` is passed (from `resolveBaseUrl()` or `getApiUrl()`),
+ * canonical hosts in `resolvedUrl` win so credentials and hints never drift
+ * from the actual destination URL. For custom/proxy URLs or when `resolvedUrl`
+ * is omitted, precedence follows:
+ *   1. Explicit `--url` / `baseUrl` (if canonical)
+ *   2. Explicit network flag (or `BITBADGES_API_URL` first when `envUrlWinsOverFlags` is true)
+ *   3. `BITBADGES_API_URL` (when not overridden by `--url`)
+ *   4. `config.url` (when neither `--url` nor `BITBADGES_API_URL` is set)
+ *   5. `config.network`
+ *   6. `'mainnet'`
  */
-export function inferNetworkFromUrl(url?: string): 'testnet' | 'local' | undefined {
-  if (!url) return undefined;
-  try {
-    const host = new URL(url).hostname.toLowerCase();
-    if (host === 'api-testnet.bitbadges.io' || host === 'testnet.bitbadges.io') {
-      return 'testnet';
-    }
-    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
-      return 'local';
-    }
-  } catch {
-    return undefined;
+export function resolveTargetNetwork(
+  opts?: ResolveNetworkOptions,
+  resolvedUrl?: string,
+  behavior?: { envUrlWinsOverFlags?: boolean; localWinsOverTestnet?: boolean }
+): Network {
+  const fromResolved = inferNetworkFromUrl(resolvedUrl);
+  if (fromResolved) return fromResolved;
+
+  const explicitUrl = opts?.url ?? opts?.baseUrl;
+  if (explicitUrl) {
+    const explicitUrlNet = inferNetworkFromUrl(explicitUrl);
+    if (explicitUrlNet) return explicitUrlNet;
   }
-  return undefined;
+
+  const envUrl = !explicitUrl ? process.env.BITBADGES_API_URL : undefined;
+  if (behavior?.envUrlWinsOverFlags && envUrl) {
+    const envUrlNet = inferNetworkFromUrl(envUrl);
+    if (envUrlNet) return envUrlNet;
+  }
+
+  if (opts?.network) return opts.network;
+  if (behavior?.localWinsOverTestnet) {
+    if (opts?.local) return 'local';
+    if (opts?.testnet) return 'testnet';
+  } else {
+    if (opts?.testnet) return 'testnet';
+    if (opts?.local) return 'local';
+  }
+  if (opts?.mainnet) return 'mainnet';
+
+  if (!behavior?.envUrlWinsOverFlags && envUrl) {
+    const envUrlNet = inferNetworkFromUrl(envUrl);
+    if (envUrlNet) return envUrlNet;
+  }
+
+  const cfg = loadConfig();
+  if (!explicitUrl && !envUrl) {
+    const cfgUrlNet = inferNetworkFromUrl(cfg.url);
+    if (cfgUrlNet) return cfgUrlNet;
+  }
+  return cfg.network ?? 'mainnet';
 }
 
 /**
@@ -113,7 +160,7 @@ export function resolveApiKey(
   if (explicit) return explicit;
 
   const effectiveNetwork: 'mainnet' | 'testnet' | 'local' =
-    network ?? loadConfig().network ?? 'mainnet';
+    network ?? resolveTargetNetwork();
 
   // Testnet: never fall back to mainnet BITBADGES_API_KEY or config.apiKey;
   // allow keyless requests when no testnet key is configured.

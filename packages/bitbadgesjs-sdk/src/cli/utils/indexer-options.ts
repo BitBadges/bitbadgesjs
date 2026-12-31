@@ -31,8 +31,7 @@
  * of scope for this sweep, which is purely about flag consistency.
  */
 import type { Command } from 'commander';
-import { apiRequest, inferNetworkFromUrl, resolveApiKey, resolveBaseUrl } from './api-client.js';
-import { loadConfig } from './config.js';
+import { apiRequest, resolveApiKey, resolveBaseUrl, resolveTargetNetwork } from './api-client.js';
 import { emit, emitError } from './envelope.js';
 import { addUnifiedNetworkOptions } from './network-options.js';
 
@@ -118,13 +117,7 @@ export function emitIndexerError(err: unknown, exitCode = 1): never {
  * flags. Mirrors the pattern every command file inlined.
  */
 export function resolveIndexerNetwork(opts: IndexerNetworkFlags): 'mainnet' | 'testnet' | 'local' {
-  if (opts.network) return opts.network;
-  if (opts.testnet) return 'testnet';
-  if (opts.local) return 'local';
-  if (opts.mainnet) return 'mainnet';
-  const inferred = inferNetworkFromUrl(opts.url ?? process.env.BITBADGES_API_URL);
-  if (inferred) return inferred;
-  return loadConfig().network ?? 'mainnet';
+  return resolveTargetNetwork(opts);
 }
 
 /**
@@ -139,8 +132,6 @@ export async function callIndexer(
   opts: IndexerNetworkFlags,
   body?: unknown
 ): Promise<any> {
-  const network = resolveIndexerNetwork(opts);
-  const apiKey = resolveApiKey(opts.apiKey, network);
   const baseUrl = resolveBaseUrl({
     network: opts.network,
     mainnet: opts.mainnet,
@@ -148,5 +139,7 @@ export async function callIndexer(
     local: opts.local,
     baseUrl: opts.url,
   });
+  const network = resolveTargetNetwork(opts, baseUrl);
+  const apiKey = resolveApiKey(opts.apiKey, network);
   return apiRequest({ method, path, body, apiKey, baseUrl });
 }

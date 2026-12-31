@@ -18,11 +18,10 @@ import { Command } from 'commander';
 import * as fs from 'node:fs';
 import {
   apiRequest,
-  inferNetworkFromUrl,
   resolveApiKey,
   resolveBaseUrl,
+  resolveTargetNetwork,
 } from '../utils/api-client.js';
-import { loadConfig } from '../utils/config.js';
 import {
   addIndexerNetworkOptions,
   addIndexerOutputOptions,
@@ -224,15 +223,6 @@ function buildRouteCommand(route: ApiRoute): Command {
     }
 
     try {
-      const explicitNetwork: 'mainnet' | 'testnet' | 'local' | undefined = opts.network
-        ? opts.network
-        : opts.testnet
-          ? 'testnet'
-          : opts.local
-            ? 'local'
-            : opts.mainnet
-              ? 'mainnet'
-              : undefined;
       const baseUrl = resolveBaseUrl({
         network: opts.network,
         mainnet: opts.mainnet,
@@ -240,7 +230,7 @@ function buildRouteCommand(route: ApiRoute): Command {
         local: opts.local,
         baseUrl: opts.url,
       });
-      const network = explicitNetwork ?? inferNetworkFromUrl(baseUrl);
+      const network = resolveTargetNetwork(opts, baseUrl);
       const apiKey = resolveApiKey(opts.apiKey, network);
 
       // Resolve optional session cookie. Never auto-attach; both --with-session
@@ -250,7 +240,7 @@ function buildRouteCommand(route: ApiRoute): Command {
       let cookieRef: { network: 'mainnet' | 'testnet' | 'local'; address: string } | undefined;
       if (opts.asAddress || opts.withSession) {
         const { getActiveSession, getSession, formatCookieHeader } = await import('../utils/auth-store.js');
-        const sessionNetwork: 'mainnet' | 'testnet' | 'local' = network ?? loadConfig().network ?? 'mainnet';
+        const sessionNetwork: 'mainnet' | 'testnet' | 'local' = network;
         const session = opts.asAddress
           ? getSession(sessionNetwork, opts.asAddress)
           : getActiveSession(sessionNetwork);

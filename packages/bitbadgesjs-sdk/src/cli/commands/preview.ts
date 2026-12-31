@@ -1,5 +1,5 @@
 import { Command } from 'commander';
-import { addNetworkOptions } from '../utils/io.js';
+import { addNetworkOptions, resolveEffectiveNetwork } from '../utils/io.js';
 import { addOutputOptions, emit, emitError, commentary } from '../utils/envelope.js';
 import { resolveApiKey } from '../utils/api-client.js';
 
@@ -28,8 +28,15 @@ export function resolveFrontendBaseForCli(opts: { network?: string; local?: bool
  * Same resolution order as every other keyed command (flag, network env var,
  * BITBADGES_API_KEY, config), but never throws: a local indexer needs no key.
  */
-export function resolveOptionalApiKey(opts: { apiKey?: string; network?: string; local?: boolean; testnet?: boolean }): string | undefined {
-  const network = opts.network === 'local' || opts.local ? 'local' : opts.network === 'testnet' || opts.testnet ? 'testnet' : 'mainnet';
+export function resolveOptionalApiKey(opts: {
+  apiKey?: string;
+  network?: string;
+  mainnet?: boolean;
+  local?: boolean;
+  testnet?: boolean;
+  url?: string;
+}): string | undefined {
+  const network = resolveEffectiveNetwork(opts as any);
   try {
     return resolveApiKey(opts.apiKey, network) || undefined;
   } catch {
@@ -50,9 +57,11 @@ export const previewCommand = addOutputOptions(
     input: string,
     opts: {
       network?: 'mainnet' | 'local' | 'testnet';
+      mainnet?: boolean;
       testnet?: boolean;
       local?: boolean;
       url?: string;
+      apiKey?: string;
       frontendUrl?: string;
       open?: boolean;
       condensed?: boolean;

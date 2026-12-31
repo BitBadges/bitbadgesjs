@@ -112,6 +112,17 @@ describe('getConfigApiKey', () => {
     expect(getConfigApiKey()).toBe('lk');
   });
 
+  it('respects config.url for testnet and local when config.network is unset', () => {
+    saveConfig({ apiKey: 'main', url: 'https://api-testnet.bitbadges.io' });
+    expect(getConfigApiKey()).toBeUndefined();
+
+    saveConfig({ apiKey: 'main', apiKeyTestnet: 'tk', url: 'https://api-testnet.bitbadges.io' });
+    expect(getConfigApiKey()).toBe('tk');
+
+    saveConfig({ apiKey: 'main', url: 'http://localhost:3001' });
+    expect(getConfigApiKey()).toBeUndefined();
+  });
+
   it('returns undefined when nothing is set', () => {
     expect(getConfigApiKey()).toBeUndefined();
   });
