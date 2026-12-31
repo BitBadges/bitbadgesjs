@@ -264,7 +264,7 @@ export class BaseBitBadgesApi<T extends NumberType = bigint> {
     redactErrorHeaders(error, secrets.length > 0 ? secrets : undefined);
     console.error(summarizeApiError(error));
 
-    if (error && error.response && error.response.data) {
+    if (error && error.response) {
       const status: number | undefined = typeof error.response.status === 'number' ? error.response.status : undefined;
       const retryAfter = parseRetryAfter(error.response.headers);
       const data = error.response.data;

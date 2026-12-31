@@ -1,5 +1,7 @@
 import { verifyStandardsCompliance } from './verify-standards.js';
 import { generateAliasAddressForIBCBackedDenom } from '../core/aliases.js';
+import { buildVault } from '../core/builders/vault.js';
+import { buildCrowdfund } from '../core/builders/crowdfund.js';
 
 const MAX_UINT64 = '18446744073709551615';
 const FOREVER = [{ start: '1', end: MAX_UINT64 }];
@@ -501,5 +503,138 @@ describe('verifyStandardsCompliance — Agent Wallet parity with bitbadgeschain 
         )
       ).toBe(true);
     }
+  });
+});
+
+describe('verifyStandardsCompliance — Vault parity', () => {
+  const META = { name: 'USDC Vault', description: 'Backed vault', image: 'ipfs://QmVaultImg' };
+
+  it('passes pre-create buildVault output (with omitted cosmosCoinBackedPath.address) with zero violations', () => {
+    const msg = buildVault({ backingCoin: 'USDC', ...META });
+    expect(msg.value.invariants.cosmosCoinBackedPath.address).toBeUndefined();
+    const res = verifyStandardsCompliance(msg);
+    expect(res.standardsChecked).toContain('Vault');
+    expect(res.violations).toEqual([]);
+    expect(res.valid).toBe(true);
+  });
+
+  it('rejects archived vault, unfrozen archive/approval permissions, forceful transfers, unbacked mint, and missing deposit/withdrawal approvals', () => {
+    const base = buildVault({ backingCoin: 'USDC', ...META });
+
+    const archived = structuredClone(base);
+    archived.value.isArchived = true;
+    expect(verifyStandardsCompliance(archived).violations.some((v) => v.standard === 'Vault' && v.field === 'isArchived')).toBe(true);
+
+    const unfrozenArchive = structuredClone(base);
+    unfrozenArchive.value.collectionPermissions.canArchiveCollection = [];
+    expect(
+      verifyStandardsCompliance(unfrozenArchive).violations.some(
+        (v) => v.standard === 'Vault' && v.field === 'collectionPermissions.canArchiveCollection'
+      )
+    ).toBe(true);
+
+    const unfrozenApprovals = structuredClone(base);
+    unfrozenApprovals.value.collectionPermissions.canUpdateCollectionApprovals = [];
+    expect(
+      verifyStandardsCompliance(unfrozenApprovals).violations.some(
+        (v) => v.standard === 'Vault' && v.field === 'collectionPermissions.canUpdateCollectionApprovals'
+      )
+    ).toBe(true);
+
+    const forceful = structuredClone(base);
+    forceful.value.invariants.noForcefulPostMintTransfers = false;
+    expect(
+      verifyStandardsCompliance(forceful).violations.some(
+        (v) => v.standard === 'Vault' && v.field === 'invariants.noForcefulPostMintTransfers'
+      )
+    ).toBe(true);
+
+    const unbackedMint = structuredClone(base);
+    unbackedMint.value.collectionApprovals.push({
+      approvalId: 'unbacked-mint',
+      fromListId: 'Mint',
+      toListId: 'All',
+      initiatedByListId: VALID_CREATOR,
+      transferTimes: FOREVER,
+      tokenIds: TOKEN_ONE,
+      ownershipTimes: FOREVER,
+      version: '0',
+      approvalCriteria: { overridesFromOutgoingApprovals: true }
+    });
+    expect(
+      verifyStandardsCompliance(unbackedMint).violations.some((v) => v.standard === 'Vault' && /unbacked Mint/i.test(v.message))
+    ).toBe(true);
+
+    const missingDeposit = structuredClone(base);
+    missingDeposit.value.collectionApprovals = missingDeposit.value.collectionApprovals.filter(
+      (a: any) => a.approvalId !== 'vault-deposit'
+    );
+    expect(
+      verifyStandardsCompliance(missingDeposit).violations.some((v) => v.standard === 'Vault' && /deposit approval/i.test(v.message))
+    ).toBe(true);
+
+    const missingWithdrawal = structuredClone(base);
+    missingWithdrawal.value.collectionApprovals = missingWithdrawal.value.collectionApprovals.filter(
+      (a: any) => !String(a.approvalId).startsWith('vault-withdraw-')
+    );
+    expect(
+      verifyStandardsCompliance(missingWithdrawal).violations.some(
+        (v) => v.standard === 'Vault' && /withdrawal approval/i.test(v.message)
+      )
+    ).toBe(true);
+  });
+});
+
+describe('verifyStandardsCompliance — Crowdfund parity', () => {
+  const META = { name: 'Demo Crowdfund', description: 'Crowdfund campaign', image: 'ipfs://QmCfImg' };
+
+  it('passes buildCrowdfund output with zero violations', () => {
+    const msg = buildCrowdfund({ goal: 100, denom: 'USDC', crowdfunder: VALID_CREATOR, ...META });
+    const res = verifyStandardsCompliance(msg);
+    expect(res.standardsChecked).toContain('Crowdfund');
+    expect(res.violations).toEqual([]);
+    expect(res.valid).toBe(true);
+  });
+
+  it('rejects archived crowdfund, unfrozen archive/approval permissions, refund outgoing overrides, and protocol mismatches', () => {
+    const base = buildCrowdfund({ goal: 100, denom: 'USDC', crowdfunder: VALID_CREATOR, ...META });
+
+    const archived = structuredClone(base);
+    archived.value.isArchived = true;
+    expect(verifyStandardsCompliance(archived).violations.some((v) => v.standard === 'Crowdfund' && v.field === 'isArchived')).toBe(true);
+
+    const unfrozenArchive = structuredClone(base);
+    unfrozenArchive.value.collectionPermissions.canArchiveCollection = [];
+    expect(
+      verifyStandardsCompliance(unfrozenArchive).violations.some(
+        (v) => v.standard === 'Crowdfund' && v.field === 'collectionPermissions.canArchiveCollection'
+      )
+    ).toBe(true);
+
+    const unfrozenApprovals = structuredClone(base);
+    unfrozenApprovals.value.collectionPermissions.canUpdateCollectionApprovals = [];
+    expect(
+      verifyStandardsCompliance(unfrozenApprovals).violations.some(
+        (v) => v.standard === 'Crowdfund' && v.field === 'collectionPermissions.canUpdateCollectionApprovals'
+      )
+    ).toBe(true);
+
+    const refundWithOverride = structuredClone(base);
+    const refund = refundWithOverride.value.collectionApprovals.find((a: any) => a.approvalId === 'refund');
+    refund.approvalCriteria.overridesFromOutgoingApprovals = true;
+    expect(
+      verifyStandardsCompliance(refundWithOverride).violations.some(
+        (v) => v.standard === 'Crowdfund' && /overridesFromOutgoingApprovals/i.test(v.field)
+      )
+    ).toBe(true);
+
+    const mismatchedDenom = structuredClone(base);
+    const success = mismatchedDenom.value.collectionApprovals.find((a: any) => a.approvalId === 'success');
+    success.approvalCriteria.coinTransfers[0].coins[0].denom = 'ubadge';
+    expect(
+      verifyStandardsCompliance(mismatchedDenom).violations.some(
+        (v) => v.standard === 'Crowdfund' && /Success denom must match deposit denom/i.test(v.message)
+      )
+    ).toBe(true);
   });
 });

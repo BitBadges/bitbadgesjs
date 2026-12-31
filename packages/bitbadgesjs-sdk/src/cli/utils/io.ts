@@ -71,17 +71,22 @@ export interface NetworkOptions {
   apiKey?: string;
 }
 
-/**
- * Resolve a network name from a mix of long-form and legacy flags.
- * `--url` always wins; otherwise `--network` > `--local` > `--testnet`
- * > `--mainnet` > env > config > mainnet default.
- */
-export function resolveNetwork(options: NetworkOptions): NetworkName {
+function resolveExplicitNetworkFlag(options: NetworkOptions): NetworkName | undefined {
   if (options.network) return options.network;
   if (options.local) return 'local';
   if (options.testnet) return 'testnet';
   if (options.mainnet) return 'mainnet';
-  return 'mainnet';
+  return undefined;
+}
+
+/**
+ * Resolve the effective network name from flags, environment, and persisted config.
+ * Matches `getApiUrl(options)` precedence:
+ *   `--url` > `BITBADGES_API_URL` > `--network` > `--local` > `--testnet` > `--mainnet`
+ *   > `config.url` > `config.network` > `'mainnet'`.
+ */
+export function resolveNetwork(options: NetworkOptions): NetworkName {
+  return resolveEffectiveNetwork(options);
 }
 
 /**
@@ -109,17 +114,17 @@ export function getApiUrl(options: NetworkOptions): string {
   if (process.env.BITBADGES_API_URL) {
     return normalizeApiRootUrl(process.env.BITBADGES_API_URL);
   }
-  const network = resolveNetwork(options);
-  // Fail fast if the resolved network is currently disabled. Override via
-  // BITBADGES_TESTNET_OFFLINE=false for local dev pointing at a private chain.
-  assertNetworkAvailable(network);
-  if (network === 'local') {
-    return 'http://localhost:3001';
-  }
-  if (network === 'testnet') {
-    return 'https://api-testnet.bitbadges.io';
-  }
-  if (options.network === 'mainnet' || options.mainnet) {
+  const explicitNetwork = resolveExplicitNetworkFlag(options);
+  if (explicitNetwork) {
+    // Fail fast if the resolved network is currently disabled. Override via
+    // BITBADGES_TESTNET_OFFLINE=false for local dev pointing at a private chain.
+    assertNetworkAvailable(explicitNetwork);
+    if (explicitNetwork === 'local') {
+      return 'http://localhost:3001';
+    }
+    if (explicitNetwork === 'testnet') {
+      return 'https://api-testnet.bitbadges.io';
+    }
     return 'https://api.bitbadges.io';
   }
   const configUrl = getConfigBaseUrl();
@@ -127,6 +132,7 @@ export function getApiUrl(options: NetworkOptions): string {
     // Config base URL may include /api/v0 suffix; strip it for getApiUrl callers
     return normalizeApiRootUrl(configUrl);
   }
+  assertNetworkAvailable('mainnet');
   return 'https://api.bitbadges.io';
 }
 

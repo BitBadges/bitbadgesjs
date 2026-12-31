@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getSigningRequestStatus } from './signing-requests.js';
+import { saveConfig } from './config.js';
+import { NETWORK_CONFIGS } from '../../signing/types.js';
 
 jest.mock('../auth/browser-bridge.js', () => ({
   bridgeSign: jest.fn(), resolveFrontendUrl: () => 'https://example.invalid'
@@ -14,9 +16,11 @@ const messages = [{ typeUrl: '/cosmos.bank.v1beta1.MsgSend', value: { fromAddres
 describe('browser broadcast contract', () => {
   let directory: string;
   const original = process.env.BITBADGES_CONFIG_DIR;
+  const originalApiUrl = process.env.BITBADGES_API_URL;
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), 'bb-broadcast-record-'));
     process.env.BITBADGES_CONFIG_DIR = directory;
+    delete process.env.BITBADGES_API_URL;
     jest.clearAllMocks();
     jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
     (bridgeSign as jest.Mock).mockImplementation(async ({ payload }) => ({ requestId: payload.requestId, address: payload.expectedAddress, network: payload.network, chainId: payload.chainId, chain: payload.chain, outcome: 'submitted', hash: 'A'.repeat(64) }));
@@ -24,6 +28,7 @@ describe('browser broadcast contract', () => {
   afterEach(() => {
     jest.restoreAllMocks(); rmSync(directory, { recursive: true, force: true });
     if (original === undefined) delete process.env.BITBADGES_CONFIG_DIR; else process.env.BITBADGES_CONFIG_DIR = original;
+    if (originalApiUrl === undefined) delete process.env.BITBADGES_API_URL; else process.env.BITBADGES_API_URL = originalApiUrl;
   });
   test('pins signer, deployment, chain IDs and finite deadline', async () => {
     const before = Date.now();
@@ -62,5 +67,28 @@ describe('browser broadcast contract', () => {
     await executeDeploy(messages[0], { browser: true, expectedAddress: signer });
     expect(stdout).toHaveBeenCalledWith(expect.stringContaining('"retrySafe": false'));
     expect(exit).toHaveBeenCalledWith(1);
+  });
+  test('inherits persisted config.network and BITBADGES_API_URL without falling back to mainnet', async () => {
+    saveConfig({ network: 'testnet' });
+    await browserBroadcast(messages, { expectedAddress: signer } as any);
+    let call = (bridgeSign as jest.Mock).mock.calls[0][0];
+    expect(call.payload).toMatchObject({
+      network: 'testnet',
+      chainId: NETWORK_CONFIGS.testnet.cosmosChainId,
+      evmChainId: String(NETWORK_CONFIGS.testnet.evmChainId)
+    });
+    expect(call.baseUrl).toBe('https://api-testnet.bitbadges.io');
+
+    jest.clearAllMocks();
+    saveConfig({});
+    process.env.BITBADGES_API_URL = 'http://localhost:3001';
+    await browserBroadcast(messages, { expectedAddress: signer } as any);
+    call = (bridgeSign as jest.Mock).mock.calls[0][0];
+    expect(call.payload).toMatchObject({
+      network: 'local',
+      chainId: NETWORK_CONFIGS.local.cosmosChainId,
+      evmChainId: String(NETWORK_CONFIGS.local.evmChainId)
+    });
+    expect(call.baseUrl).toBe('http://localhost:3001');
   });
 });

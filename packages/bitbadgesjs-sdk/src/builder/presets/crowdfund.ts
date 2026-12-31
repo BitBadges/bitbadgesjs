@@ -14,6 +14,7 @@ import { z } from 'zod';
 import type { Preset, RenderedApproval } from './types.js';
 
 const MAX_UINT64 = '18446744073709551615';
+const MAX_UINT128 = '340282366920938463463374607431768211455';
 const FOREVER = [{ start: '1', end: MAX_UINT64 }];
 const TOKEN_1 = [{ start: '1', end: '1' }];
 const TOKEN_2 = [{ start: '2', end: '2' }];
@@ -34,7 +35,7 @@ function scaledBalances(startBalances: Array<Record<string, unknown>>): Record<s
   return {
     startBalances,
     allowAmountScaling: true,
-    maxScalingMultiplier: MAX_UINT64,
+    maxScalingMultiplier: MAX_UINT128,
     incrementTokenIdsBy: '0',
     incrementOwnershipTimesBy: '0',
     durationFromTimestamp: '0',
@@ -170,7 +171,10 @@ function renderSuccess(p: SettlementParams): RenderedApproval {
         {
           collectionId: '0',
           tokenIds: TOKEN_2,
-          amountRange: { start: p.goalAmount, end: MAX_UINT64 },
+          amountRange: { start: p.goalAmount, end: MAX_UINT128 },
+          ownershipTimes: FOREVER,
+          overrideWithCurrentTime: true,
+          mustSatisfyForAllAssets: true,
           ownershipCheckParty: p.crowdfunderAddress
         }
       ],
@@ -209,8 +213,9 @@ function renderRefund(p: SettlementParams): RenderedApproval {
     customData: '',
     version: '0',
     approvalCriteria: {
-      overridesFromOutgoingApprovals: true,
-      overridesToIncomingApprovals: true,
+      // Holder self-initiates their own refund burn and auto-approves via defaultBalances.
+      overridesFromOutgoingApprovals: false,
+      overridesToIncomingApprovals: false,
       coinTransfers: [
         {
           to: '',
@@ -224,6 +229,9 @@ function renderRefund(p: SettlementParams): RenderedApproval {
           collectionId: '0',
           tokenIds: TOKEN_2,
           amountRange: { start: '0', end: goalMinusOne },
+          ownershipTimes: FOREVER,
+          overrideWithCurrentTime: true,
+          mustSatisfyForAllAssets: true,
           ownershipCheckParty: p.crowdfunderAddress
         }
       ],

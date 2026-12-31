@@ -152,6 +152,28 @@ describe('handleApiError HTTP status (BB-425)', () => {
     expect(e.errorMessage).toBe('BitBadges API request failed with status 503');
     expect(e.body).toBe('<html>503 Service Unavailable</html>');
   });
+
+  it('normalizes empty-body HTTP 429 responses with Retry-After header', async () => {
+    for (const emptyData of ['', undefined]) {
+      const e = await rejectionFor(429, emptyData, { 'retry-after': '15' });
+      expect(e).toBeInstanceOf(Error);
+      expect(e.errorMessage).toBe('BitBadges API request failed with status 429');
+      expect(e.httpStatus).toBe(429);
+      expect(e.status).toBe(429);
+      expect(e.retryAfter).toBe(15);
+    }
+  });
+
+  it('normalizes empty-body HTTP 503 responses', async () => {
+    for (const emptyData of ['', undefined]) {
+      const e = await rejectionFor(503, emptyData);
+      expect(e).toBeInstanceOf(Error);
+      expect(e.errorMessage).toBe('BitBadges API request failed with status 503');
+      expect(e.httpStatus).toBe(503);
+      expect(e.status).toBe(503);
+      expect(e.retryAfter).toBeUndefined();
+    }
+  });
 });
 
 describe('BaseBitBadgesApi credential scoping & accessToken redaction (SDK-H1)', () => {

@@ -14,6 +14,7 @@ import { z } from 'zod';
 import type { Preset, RenderedApproval } from './types.js';
 
 const MAX_UINT64 = '18446744073709551615';
+const MAX_UINT128 = '340282366920938463463374607431768211455';
 const FOREVER: { start: string; end: string }[] = [{ start: '1', end: MAX_UINT64 }];
 const TOKEN_ID_1: { start: string; end: string }[] = [{ start: '1', end: '1' }];
 
@@ -57,7 +58,7 @@ function renderScaled(p: ScaledParams): RenderedApproval {
           recurringOwnershipTimes: { startTime: '0', intervalLength: '0', chargePeriodLength: '0' },
           allowOverrideWithAnyValidToken: false,
           allowAmountScaling: true,
-          maxScalingMultiplier: MAX_UINT64
+          maxScalingMultiplier: MAX_UINT128
         },
         orderCalculationMethod: {
           useOverallNumTransfers: true,

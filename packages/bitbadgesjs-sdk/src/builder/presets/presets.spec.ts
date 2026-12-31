@@ -211,3 +211,94 @@ describe('deepMergeOverrides', () => {
     expect(merged).toEqual({ a: 1, b: null, c: { d: 3, e: 4 } });
   });
 });
+
+describe('preset rendering parity (crowdfund, credit-token, prediction-market)', () => {
+  const MAX_UINT64 = '18446744073709551615';
+  const MAX_UINT128 = '340282366920938463463374607431768211455';
+  const FOREVER = [{ start: '1', end: MAX_UINT64 }];
+  const CROWDFUNDER = 'bb1qypqxpq9qcrsszg2pvxq6rs0zqg3yyc5lzv7xu';
+  const USDC_DENOM = 'ibc/F082B65C88E4B6D5EF1DB243CDA1D331D002759E938A0F5CD3FFDC5D53B3E349';
+
+  it('crowdfund presets require holder-initiated refunds, populate mustOwnTokens fields, and use MAX_UINT128 bounds', () => {
+    const depositRefund = getPreset('crowdfund.deposit-refund')!.render({
+      denom: USDC_DENOM,
+      deadlineMs: '2000000000000',
+      crowdfunderAddress: CROWDFUNDER
+    });
+    const depositProgress = getPreset('crowdfund.deposit-progress')!.render({
+      denom: USDC_DENOM,
+      deadlineMs: '2000000000000',
+      crowdfunderAddress: CROWDFUNDER
+    });
+    const success = getPreset('crowdfund.success-withdraw')!.render({
+      denom: USDC_DENOM,
+      deadlineMs: '2000000000000',
+      crowdfunderAddress: CROWDFUNDER,
+      goalAmount: '1000000'
+    });
+    const refund = getPreset('crowdfund.refund')!.render({
+      denom: USDC_DENOM,
+      deadlineMs: '2000000000000',
+      crowdfunderAddress: CROWDFUNDER,
+      goalAmount: '1000000'
+    });
+
+    for (const approval of [depositRefund, depositProgress, success, refund]) {
+      const ib = (approval.approvalCriteria as any).predeterminedBalances.incrementedBalances;
+      expect(ib.allowAmountScaling).toBe(true);
+      expect(ib.maxScalingMultiplier).toBe(MAX_UINT128);
+    }
+
+    const successMot = (success.approvalCriteria as any).mustOwnTokens[0];
+    expect(successMot).toEqual({
+      collectionId: '0',
+      tokenIds: [{ start: '2', end: '2' }],
+      amountRange: { start: '1000000', end: MAX_UINT128 },
+      ownershipTimes: FOREVER,
+      overrideWithCurrentTime: true,
+      mustSatisfyForAllAssets: true,
+      ownershipCheckParty: CROWDFUNDER
+    });
+
+    expect((refund.approvalCriteria as any).overridesFromOutgoingApprovals).toBe(false);
+    expect((refund.approvalCriteria as any).overridesToIncomingApprovals).toBe(false);
+    const refundMot = (refund.approvalCriteria as any).mustOwnTokens[0];
+    expect(refundMot).toEqual({
+      collectionId: '0',
+      tokenIds: [{ start: '2', end: '2' }],
+      amountRange: { start: '0', end: '999999' },
+      ownershipTimes: FOREVER,
+      overrideWithCurrentTime: true,
+      mustSatisfyForAllAssets: true,
+      ownershipCheckParty: CROWDFUNDER
+    });
+  });
+
+  it('credit-token.scaled preset uses MAX_UINT128 for maxScalingMultiplier', () => {
+    const rendered = getPreset('credit-token.scaled')!.render({
+      paymentDenom: USDC_DENOM,
+      paymentRecipient: CROWDFUNDER,
+      tokensPerUnit: '100'
+    });
+    const ib = (rendered.approvalCriteria as any).predeterminedBalances.incrementedBalances;
+    expect(ib.allowAmountScaling).toBe(true);
+    expect(ib.maxScalingMultiplier).toBe(MAX_UINT128);
+  });
+
+  it('prediction-market scaled presets use MAX_UINT128 for maxScalingMultiplier', () => {
+    const cases: Array<[string, Record<string, string>]> = [
+      ['prediction-market.paired-mint', { usdcDenom: USDC_DENOM }],
+      ['prediction-market.pre-settlement-redeem', { usdcDenom: USDC_DENOM }],
+      ['prediction-market.yes-wins', { usdcDenom: USDC_DENOM, verifierAddress: CROWDFUNDER }],
+      ['prediction-market.no-wins', { usdcDenom: USDC_DENOM, verifierAddress: CROWDFUNDER }],
+      ['prediction-market.push-yes', { usdcDenom: USDC_DENOM, verifierAddress: CROWDFUNDER }],
+      ['prediction-market.push-no', { usdcDenom: USDC_DENOM, verifierAddress: CROWDFUNDER }]
+    ];
+    for (const [presetId, params] of cases) {
+      const rendered = getPreset(presetId)!.render(params);
+      const ib = (rendered.approvalCriteria as any).predeterminedBalances.incrementedBalances;
+      expect(ib.allowAmountScaling).toBe(true);
+      expect(ib.maxScalingMultiplier).toBe(MAX_UINT128);
+    }
+  });
+});
