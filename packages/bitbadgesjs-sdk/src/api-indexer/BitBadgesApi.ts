@@ -1,4 +1,5 @@
 import type { NumberType } from '@/common/string-numbers.js';
+import { syncProtocolVersionFromStatus } from '@/core/protocolVersion.js';
 import { BitBadgesCollection, GetCollectionsSuccessResponse, iGetCollectionsPayload } from './BitBadgesCollection.js';
 
 import type { CollectionId, iAmountTrackerIdDetails } from '@/interfaces/index.js';
@@ -194,7 +195,7 @@ import {
   iGetSignInChallengePayload,
   iGetSignInChallengeSuccessResponse,
   iGetStatusPayload,
-  iGetStatusSuccessResponse,
+  type iGetStatusSuccessResponseInput,
   iGetSwapActivitiesPayload,
   iGetSwapActivitiesSuccessResponse,
   iGetSwapAssetsPayload,
@@ -389,14 +390,38 @@ export class BitBadgesAPI<T extends NumberType = bigint> extends BaseBitBadgesAp
    * console.log(res);
    * ```
    * */
-  public async getStatus(payload?: iGetStatusPayload): Promise<GetStatusSuccessResponse<T>> {
+  public async getStatus(
+    payload?: iGetStatusPayload,
+    options?: { autoSyncProtocolVersion?: boolean }
+  ): Promise<GetStatusSuccessResponse<T>> {
     try {
+      const isBitBadgesChain = payload?.chain === undefined || payload.chain === 'BitBadges';
+      const statusSeq = isBitBadgesChain ? this.nextStatusRequestSeq() : 0;
+
       await assertValidApiPayload('iGetStatusPayload', payload ?? {});
 
-      const response = await this.axios.get<iGetStatusSuccessResponse<string>>(`${this.BACKEND_URL}${BitBadgesApiRoutes.GetStatusRoute()}`, {
-        params: payload
-      });
-      return new GetStatusSuccessResponse(response.data).convert(this.ConvertFunction);
+      const response = await this.axios.get<iGetStatusSuccessResponseInput<string>>(
+        `${this.BACKEND_URL}${BitBadgesApiRoutes.GetStatusRoute()}`,
+        {
+          params: payload
+        }
+      );
+      const result = new GetStatusSuccessResponse(response.data).convert(this.ConvertFunction);
+
+      // Update per-instance BitBadges status tracking with monotonic sequence protection.
+      // Global default syncing is strictly opt-in (`autoSyncProtocolVersion: true`) so
+      // concurrent mainnet/testnet instances and SSR requests never race on shared globals.
+      if (isBitBadgesChain) {
+        const applied = this.recordBitBadgesStatus(statusSeq, result);
+        const shouldAutoSyncGlobal =
+          options?.autoSyncProtocolVersion !== undefined
+            ? options.autoSyncProtocolVersion
+            : this.autoSyncProtocolVersion === true;
+        if (applied && shouldAutoSyncGlobal) {
+          syncProtocolVersionFromStatus(result);
+        }
+      }
+      return result;
     } catch (error) {
       await this.handleApiError(error);
       return Promise.reject(error);

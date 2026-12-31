@@ -4,6 +4,12 @@ import { normalizeApiRootUrl } from '@/common/apiUrl.js';
 import { attachScopedApiKey, redactErrorHeaders } from '@/common/axiosApiKey.js';
 import { BigIntify } from '@/common/string-numbers.js';
 import type { NumberType } from '@/common/string-numbers.js';
+import type { ChainProtocolVersion, PendingUpgradeInfo, ProtocolVersionStatusInput } from '@/core/protocolVersion.js';
+import {
+  DEFAULT_CHAIN_PROTOCOL_VERSION,
+  extractProtocolVersionFromStatus,
+  parsePendingUpgradeInfo
+} from '@/core/protocolVersion.js';
 import type { CollectionId } from '@/interfaces/types/core.js';
 
 import axios from 'axios';
@@ -100,6 +106,23 @@ export interface iBitBadgesApi<T extends NumberType = bigint> {
    * Defaults to {@link DEFAULT_API_TIMEOUT_MS} (30,000 ms). Pass `0` to disable.
    */
   timeout?: number;
+  /**
+   * Controls whether `BitBadgesAPI.getStatus()` also updates the SDK's
+   * module-global default chain protocol version (`getDefaultChainProtocolVersion()`).
+   *
+   * Every `BitBadgesAPI` instance always tracks `api.detectedProtocolVersion`
+   * and `api.pendingUpgrade` locally (isolated per instance, safe for SSR and
+   * concurrent mainnet/testnet clients).
+   *
+   * Global auto-sync is strictly **opt-in**:
+   * - `false` or `undefined` (default): never mutates module-global state;
+   *   read `api.detectedProtocolVersion` or call
+   *   `detectAndSyncChainProtocolVersion(api)` / `syncProtocolVersionFromStatus(res)` explicitly.
+   * - `true`: syncs the module-global default on in-sync BitBadges `getStatus()`
+   *   responses (while still honoring explicit `setDefaultChainProtocolVersion(...)`
+   *   pins, monotonic upgrade protection, and `outOfSync` guards).
+   */
+  autoSyncProtocolVersion?: boolean;
 }
 
 function urlPath(url: unknown, baseURL?: unknown): string | undefined {
@@ -139,6 +162,58 @@ export class BaseBitBadgesApi<T extends NumberType = bigint> {
   apiKey: string | undefined;
   accessToken = '';
   appendedHeaders: Record<string, string> = {};
+  autoSyncProtocolVersion: boolean | undefined;
+  private _detectedProtocolVersion: ChainProtocolVersion | undefined;
+  private _pendingUpgrade: PendingUpgradeInfo | undefined;
+  private _statusRequestSeq = 0;
+  private _lastAppliedStatusSeq = 0;
+
+  /**
+   * Most recent valid BitBadges chain protocol version observed by this API
+   * instance via `getStatus()`. Isolated per `BitBadgesAPI` instance (safe
+   * across concurrent mainnet/testnet clients and SSR requests).
+   */
+  public get detectedProtocolVersion(): ChainProtocolVersion | undefined {
+    return this._detectedProtocolVersion;
+  }
+
+  /**
+   * Most recent pending scheduled on-chain upgrade plan observed by this API
+   * instance via `getStatus()`, if any. Returned as a fresh shallow copy.
+   */
+  public get pendingUpgrade(): PendingUpgradeInfo | undefined {
+    return this._pendingUpgrade ? { ...this._pendingUpgrade } : undefined;
+  }
+
+  protected nextStatusRequestSeq(): number {
+    this._statusRequestSeq += 1;
+    return this._statusRequestSeq;
+  }
+
+  /**
+   * Records BitBadges status protocol metadata on this API instance using a
+   * monotonic request sequence guard so out-of-order responses never overwrite
+   * newer ones. Returns `true` if the response was fresh and in-sync (eligible
+   * for optional global auto-sync), or `false` if stale or out-of-sync.
+   */
+  protected recordBitBadgesStatus(seq: number, status: ProtocolVersionStatusInput): boolean {
+    if (seq < this._lastAppliedStatusSeq) {
+      return false;
+    }
+    if (status.outOfSync === true) {
+      return false;
+    }
+    this._lastAppliedStatusSeq = seq;
+    const parsed = extractProtocolVersionFromStatus(status);
+    if (parsed !== undefined && parsed >= DEFAULT_CHAIN_PROTOCOL_VERSION) {
+      const current = this._detectedProtocolVersion;
+      if (current === undefined || parsed >= current) {
+        this._detectedProtocolVersion = parsed;
+      }
+    }
+    this._pendingUpgrade = parsePendingUpgradeInfo(status.pendingUpgrade);
+    return true;
+  }
 
   constructor(apiDetails: iBitBadgesApi<T> = {}) {
     const details = apiDetails ?? ({} as iBitBadgesApi<T>);
@@ -157,6 +232,7 @@ export class BaseBitBadgesApi<T extends NumberType = bigint> {
     this.ConvertFunction = (details.convertFunction ?? BigIntify) as (num: NumberType) => T;
     this.apiKey = details.apiKey || envApiKey;
     this.appendedHeaders = details.appendedHeaders || {};
+    this.autoSyncProtocolVersion = details.autoSyncProtocolVersion;
     this.axios = axios.create({
       timeout: details.timeout ?? DEFAULT_API_TIMEOUT_MS,
       withCredentials: true,

@@ -339,6 +339,7 @@ export class ProtocolVersionError extends Error {
 // ---------------------------------------------------------------------------
 
 let runtimeDefaultChainProtocolVersion: ChainProtocolVersion = DEFAULT_CHAIN_PROTOCOL_VERSION;
+let runtimeDefaultChainProtocolVersionExplicitlyPinned = false;
 
 function assertValidProtocolVersion(version: number, label = 'protocolVersion'): ChainProtocolVersion {
   if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) {
@@ -365,23 +366,328 @@ export function getDefaultChainProtocolVersion(): ChainProtocolVersion {
 }
 
 /**
- * Updates the runtime global default chain protocol version (e.g. when a
- * frontend or backend flips from `36` to `37` upon chain upgrade).
+ * Returns `true` if the runtime default chain protocol version has been
+ * explicitly pinned by a caller via `setDefaultChainProtocolVersion(...)`.
+ * Explicit pins take precedence over status-based auto-syncing until
+ * `resetDefaultChainProtocolVersion()` is called.
+ *
+ * @category Protocol Version
+ */
+export function isDefaultChainProtocolVersionPinned(): boolean {
+  return runtimeDefaultChainProtocolVersionExplicitlyPinned;
+}
+
+/**
+ * Explicitly sets and pins the runtime global default chain protocol version
+ * (e.g. when an app or test forces `36` or `37`).
+ *
+ * Because this establishes an explicit pin, subsequent calls to
+ * `syncProtocolVersionFromStatus(...)` (and `BitBadgesAPI.getStatus()` auto-sync)
+ * will not overwrite it unless `{ force: true }` is passed or
+ * `resetDefaultChainProtocolVersion()` is called.
  *
  * @category Protocol Version
  */
 export function setDefaultChainProtocolVersion(version: ChainProtocolVersion): void {
   runtimeDefaultChainProtocolVersion = assertValidProtocolVersion(version, 'version');
+  runtimeDefaultChainProtocolVersionExplicitlyPinned = true;
 }
 
 /**
  * Resets the runtime default chain protocol version back to
- * `DEFAULT_CHAIN_PROTOCOL_VERSION` (`36`).
+ * `DEFAULT_CHAIN_PROTOCOL_VERSION` (`36`) and clears any explicit pin.
  *
  * @category Protocol Version
  */
 export function resetDefaultChainProtocolVersion(): void {
   runtimeDefaultChainProtocolVersion = DEFAULT_CHAIN_PROTOCOL_VERSION;
+  runtimeDefaultChainProtocolVersionExplicitlyPinned = false;
+}
+
+// ---------------------------------------------------------------------------
+// Status-Based Protocol Version Detection & Syncing
+// ---------------------------------------------------------------------------
+
+/**
+ * Scheduled Cosmos `x/upgrade` plan metadata surfaced on `GET /api/v0/status`.
+ *
+ * @category Protocol Version
+ */
+export interface PendingUpgradeInfo {
+  /** Cosmos upgrade plan name (e.g. `"v37"`). */
+  name: string;
+  /** Target chain block height at which the upgrade activates. */
+  height: string | number;
+}
+
+/**
+ * Minimal status response shape accepted by `syncProtocolVersionFromStatus` and
+ * `detectAndSyncChainProtocolVersion`. Structurally compatible with
+ * `GetStatusSuccessResponse` and raw `GET /api/v0/status` JSON payloads.
+ *
+ * @category Protocol Version
+ */
+export interface ProtocolVersionStatusInput {
+  protocolVersion?: string | number | null;
+  chainProtocolVersion?: string | number | null;
+  pendingUpgrade?: PendingUpgradeInfo | null;
+  outOfSync?: boolean | null;
+}
+
+/**
+ * Minimal API client interface accepted by `detectAndSyncChainProtocolVersion`.
+ * Structurally compatible with `BitBadgesAPI`.
+ *
+ * @category Protocol Version
+ */
+export interface ProtocolVersionStatusClient {
+  getStatus(
+    payload?: { withOutOfSyncCheck?: boolean; chain?: 'Thorchain' | 'BitBadges' },
+    options?: { autoSyncProtocolVersion?: boolean }
+  ): Promise<ProtocolVersionStatusInput>;
+}
+
+/**
+ * Options for `syncProtocolVersionFromStatus` and `detectAndSyncChainProtocolVersion`.
+ *
+ * @category Protocol Version
+ */
+export interface SyncProtocolVersionOptions {
+  /**
+   * When `true`, overrides an explicit pin previously set via
+   * `setDefaultChainProtocolVersion(...)`, `outOfSync: true` guards,
+   * sub-baseline (`< 36`) floors, and monotonic downgrade guards.
+   * Defaults to `false`.
+   */
+  force?: boolean;
+  /**
+   * When `true`, skips mutating module-global state in server/SSR environments
+   * (`typeof window === 'undefined'`) to prevent cross-request leakage or
+   * hydration mismatches. Defaults to `false` for explicit caller invocations.
+   */
+  clientOnly?: boolean;
+  /**
+   * When `true`, allows lowering the active runtime default protocol version
+   * (e.g. `37 -> 36` when switching networks), while still rejecting
+   * sub-baseline (`< 36`) versions unless `force: true` is also set.
+   * Defaults to `false` so passive polling is monotonic and never flaps
+   * `37 -> 36 -> 37` across nodes during a rolling upgrade.
+   */
+  allowDowngrade?: boolean;
+}
+
+/**
+ * Result returned by `detectAndSyncChainProtocolVersion`.
+ *
+ * @category Protocol Version
+ */
+export interface DetectedChainProtocolVersionResult {
+  /** Effective active SDK runtime default chain protocol version after syncing. */
+  protocolVersion: ChainProtocolVersion;
+  /** Parsed protocol version reported by `/api/v0/status`, if present and valid. */
+  reportedProtocolVersion?: ChainProtocolVersion;
+  /** Normalized pending scheduled on-chain upgrade plan reported by `/api/v0/status`, if any. */
+  pendingUpgrade?: PendingUpgradeInfo;
+  /** Whether a valid status-reported protocol version was applied to the runtime default. */
+  synced: boolean;
+  /** Whether an explicit pin (`setDefaultChainProtocolVersion`) is currently active. */
+  pinned: boolean;
+}
+
+const MAX_UINT64 = 18446744073709551615n;
+const POSITIVE_UINT64_STRING_RE = /^[1-9]\d{0,19}$/;
+
+/**
+ * Validates and clones a `pendingUpgrade` descriptor from `GET /api/v0/status`.
+ * Returns `undefined` when absent, `null`, or malformed without throwing.
+ *
+ * @category Protocol Version
+ */
+export function parsePendingUpgradeInfo(raw: unknown): PendingUpgradeInfo | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return undefined;
+  }
+  const obj = raw as { name?: unknown; height?: unknown };
+  const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+  if (!name) {
+    return undefined;
+  }
+  const rawHeight = obj.height;
+  if (typeof rawHeight === 'number') {
+    if (!Number.isSafeInteger(rawHeight) || rawHeight < 1) {
+      return undefined;
+    }
+    return { name, height: rawHeight };
+  }
+  if (typeof rawHeight === 'string') {
+    const trimmed = rawHeight.trim();
+    if (!POSITIVE_UINT64_STRING_RE.test(trimmed)) {
+      return undefined;
+    }
+    if (BigInt(trimmed) > MAX_UINT64) {
+      return undefined;
+    }
+    return { name, height: trimmed };
+  }
+  return undefined;
+}
+
+/**
+ * Extracts and validates the active chain protocol version from a `/api/v0/status`
+ * payload (`protocolVersion` takes precedence over `chainProtocolVersion`).
+ * Returns `undefined` when absent or invalid without throwing.
+ *
+ * @category Protocol Version
+ */
+export function extractProtocolVersionFromStatus(
+  status: ProtocolVersionStatusInput | null | undefined
+): ChainProtocolVersion | undefined {
+  if (!status || typeof status !== 'object' || Array.isArray(status)) {
+    return undefined;
+  }
+  return (
+    parseChainUpgradeVersion(status.protocolVersion) ??
+    parseChainUpgradeVersion(status.chainProtocolVersion)
+  );
+}
+
+/**
+ * Syncs the SDK's runtime default chain protocol version from a `/api/v0/status`
+ * payload (`status.protocolVersion` or fallback `status.chainProtocolVersion`).
+ *
+ * Safety guarantees:
+ * - **Explicit pin precedence**: if a caller previously called
+ *   `setDefaultChainProtocolVersion(v)`, this is a no-op unless `options.force`
+ *   is `true`.
+ * - **Out-of-sync guard**: skips syncing when `status.outOfSync === true`
+ *   unless `options.force` is `true`.
+ * - **Sub-baseline & monotonic downgrade protection**: rejects status versions
+ *   below `DEFAULT_CHAIN_PROTOCOL_VERSION` (`36`) unless `options.force` is
+ *   `true`, and does not downgrade below the current runtime default unless
+ *   `options.allowDowngrade` or `options.force` is `true`.
+ * - **Safe fallback**: if `status` is `null`/`undefined` or carries no valid
+ *   positive integer version (e.g. legacy indexer), the current default (`36`
+ *   initially) is preserved unchanged.
+ * - **SSR safety**: pass `{ clientOnly: true }` to skip mutating module-global
+ *   state when `typeof window === 'undefined'`.
+ *
+ * Returns the effective active runtime default chain protocol version.
+ *
+ * @category Protocol Version
+ */
+export function syncProtocolVersionFromStatus(
+  status: ProtocolVersionStatusInput | null | undefined,
+  options?: SyncProtocolVersionOptions
+): ChainProtocolVersion {
+  if (options?.clientOnly && typeof window === 'undefined') {
+    return runtimeDefaultChainProtocolVersion;
+  }
+  if (runtimeDefaultChainProtocolVersionExplicitlyPinned && !options?.force) {
+    return runtimeDefaultChainProtocolVersion;
+  }
+  if (!status || typeof status !== 'object' || Array.isArray(status)) {
+    return runtimeDefaultChainProtocolVersion;
+  }
+  if (status.outOfSync === true && !options?.force) {
+    return runtimeDefaultChainProtocolVersion;
+  }
+  const parsed = extractProtocolVersionFromStatus(status);
+  if (parsed === undefined) {
+    return runtimeDefaultChainProtocolVersion;
+  }
+  if (parsed < DEFAULT_CHAIN_PROTOCOL_VERSION && !options?.force) {
+    return runtimeDefaultChainProtocolVersion;
+  }
+  if (parsed < runtimeDefaultChainProtocolVersion && !options?.allowDowngrade && !options?.force) {
+    return runtimeDefaultChainProtocolVersion;
+  }
+  runtimeDefaultChainProtocolVersion = parsed;
+  return runtimeDefaultChainProtocolVersion;
+}
+
+function isProtocolVersionStatusClient(
+  input: ProtocolVersionStatusClient | ProtocolVersionStatusInput
+): input is ProtocolVersionStatusClient {
+  return typeof (input as ProtocolVersionStatusClient).getStatus === 'function';
+}
+
+/**
+ * Detects the active chain protocol version from either a `BitBadgesAPI` client
+ * (via `client.getStatus(undefined, { autoSyncProtocolVersion: false })`) or an
+ * already-fetched status payload, and syncs the SDK's runtime default chain
+ * protocol version while honoring explicit pins, `outOfSync` guards,
+ * monotonic/sub-baseline guards, and optional SSR guards.
+ *
+ * Fail-open: if `client.getStatus()` throws or returns no valid protocol
+ * version, preserves the current default (`36` initially) without throwing
+ * unless `options.throwOnError` is `true`.
+ *
+ * @category Protocol Version
+ */
+export async function detectAndSyncChainProtocolVersion(
+  apiClientOrStatus: ProtocolVersionStatusClient | ProtocolVersionStatusInput | null | undefined,
+  options?: SyncProtocolVersionOptions & { throwOnError?: boolean }
+): Promise<DetectedChainProtocolVersionResult> {
+  let status: ProtocolVersionStatusInput | null | undefined;
+
+  if (Array.isArray(apiClientOrStatus)) {
+    status = undefined;
+  } else if (
+    apiClientOrStatus &&
+    typeof apiClientOrStatus === 'object' &&
+    isProtocolVersionStatusClient(apiClientOrStatus)
+  ) {
+    try {
+      status = await apiClientOrStatus.getStatus(undefined, { autoSyncProtocolVersion: false });
+    } catch (error) {
+      if (options?.throwOnError) {
+        throw error;
+      }
+      return {
+        protocolVersion: runtimeDefaultChainProtocolVersion,
+        synced: false,
+        pinned: runtimeDefaultChainProtocolVersionExplicitlyPinned
+      };
+    }
+  } else {
+    status = apiClientOrStatus;
+  }
+
+  const reportedProtocolVersion = extractProtocolVersionFromStatus(status);
+  const pendingUpgrade =
+    status && typeof status === 'object' && !Array.isArray(status)
+      ? parsePendingUpgradeInfo(status.pendingUpgrade)
+      : undefined;
+  const wasBlockedByClientOnly = Boolean(options?.clientOnly && typeof window === 'undefined');
+  const wasBlockedByPin = runtimeDefaultChainProtocolVersionExplicitlyPinned && !options?.force;
+  const wasBlockedByOutOfSync = Boolean(
+    status && typeof status === 'object' && !Array.isArray(status) && status.outOfSync === true && !options?.force
+  );
+  const wasBlockedBySubBaseline =
+    reportedProtocolVersion !== undefined &&
+    reportedProtocolVersion < DEFAULT_CHAIN_PROTOCOL_VERSION &&
+    !options?.force;
+  const wasBlockedByDowngrade =
+    reportedProtocolVersion !== undefined &&
+    reportedProtocolVersion < runtimeDefaultChainProtocolVersion &&
+    !options?.allowDowngrade &&
+    !options?.force;
+  const effectiveVersion = syncProtocolVersionFromStatus(status, options);
+  const synced =
+    reportedProtocolVersion !== undefined &&
+    !wasBlockedByClientOnly &&
+    !wasBlockedByPin &&
+    !wasBlockedByOutOfSync &&
+    !wasBlockedBySubBaseline &&
+    !wasBlockedByDowngrade;
+
+  return {
+    protocolVersion: effectiveVersion,
+    ...(reportedProtocolVersion !== undefined ? { reportedProtocolVersion } : {}),
+    ...(pendingUpgrade !== undefined ? { pendingUpgrade } : {}),
+    synced,
+    pinned: runtimeDefaultChainProtocolVersionExplicitlyPinned
+  };
 }
 
 // ---------------------------------------------------------------------------

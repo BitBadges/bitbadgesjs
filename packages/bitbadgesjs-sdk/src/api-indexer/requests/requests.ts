@@ -73,6 +73,8 @@ import type { iLiquidityPoolInfoDoc } from '@/gamm/indexer.js';
 import type { iCollectionApproval } from '@/interfaces/types/approvals.js';
 import type { iBatchTokenDetails } from '@/core/batch-utils.js';
 import { VerifySIWBBOptions, iSiwbbChallenge } from '@/core/blockin.js';
+import type { PendingUpgradeInfo } from '@/core/protocolVersion.js';
+import { parseChainUpgradeVersion, parsePendingUpgradeInfo } from '@/core/protocolVersion.js';
 import { UintRangeArray } from '@/core/uintRanges.js';
 import type { CollectionId, iUintRange } from '@/interfaces/index.js';
 import { BroadcastPostBody } from '@/node-rest-api/index.js';
@@ -206,7 +208,38 @@ export interface iGetStatusSuccessResponse<T extends NumberType> {
    * Prices for the assets
    */
   prices?: Record<string, number>;
+
+  /**
+   * Active BitBadges chain protocol version (e.g. `36` or `37`).
+   */
+  protocolVersion?: number;
+
+  /**
+   * Backwards-compatible alias for `protocolVersion` (active chain protocol version).
+   */
+  chainProtocolVersion?: number;
+
+  /**
+   * Pending scheduled on-chain upgrade plan, if one is currently queued.
+   */
+  pendingUpgrade?: PendingUpgradeInfo;
 }
+
+/**
+ * Constructor input accepted by `GetStatusSuccessResponse`.
+ * Allows raw JSON `null` or string protocol version fields in addition to the
+ * normalized `iGetStatusSuccessResponse<T>` shape without requiring casts.
+ *
+ * @category API Requests / Responses
+ */
+export type iGetStatusSuccessResponseInput<T extends NumberType> = Omit<
+  iGetStatusSuccessResponse<T>,
+  'protocolVersion' | 'chainProtocolVersion' | 'pendingUpgrade'
+> & {
+  protocolVersion?: number | string | null;
+  chainProtocolVersion?: number | string | null;
+  pendingUpgrade?: PendingUpgradeInfo | null;
+};
 
 /**
  * @inheritDoc iGetStatusSuccessResponse
@@ -219,12 +252,27 @@ export class GetStatusSuccessResponse<T extends NumberType>
   status: StatusDoc<T>;
   outOfSync?: boolean;
   prices?: Record<string, number>;
+  protocolVersion?: number;
+  chainProtocolVersion?: number;
+  pendingUpgrade?: PendingUpgradeInfo;
 
-  constructor(data: iGetStatusSuccessResponse<T>) {
+  constructor(data: iGetStatusSuccessResponseInput<T>) {
     super();
     this.status = new StatusDoc(data.status);
     this.outOfSync = data.outOfSync;
     this.prices = data.prices;
+    const parsedProtocolVersion = parseChainUpgradeVersion(data.protocolVersion);
+    if (parsedProtocolVersion !== undefined) {
+      this.protocolVersion = parsedProtocolVersion;
+    }
+    const parsedChainProtocolVersion = parseChainUpgradeVersion(data.chainProtocolVersion);
+    if (parsedChainProtocolVersion !== undefined) {
+      this.chainProtocolVersion = parsedChainProtocolVersion;
+    }
+    const normalizedPendingUpgrade = parsePendingUpgradeInfo(data.pendingUpgrade);
+    if (normalizedPendingUpgrade !== undefined) {
+      this.pendingUpgrade = normalizedPendingUpgrade;
+    }
   }
 
   convert<U extends NumberType>(convertFunction: (item: NumberType) => U, options?: ConvertOptions): GetStatusSuccessResponse<U> {
