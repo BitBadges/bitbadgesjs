@@ -23,6 +23,8 @@
 
 import { Command } from 'commander';
 import { emitDeprecation } from './deprecation.js';
+import { normalizeCliArgv } from './argv.js';
+import { emitError, BBErrorCode } from './envelope.js';
 
 export interface DeprecatedAliasSpec {
   /** Old command name as it appears at the CLI top level. */
@@ -58,7 +60,16 @@ export function makeDeprecatedAlias(spec: DeprecatedAliasSpec): Command {
       emitDeprecation(`bb ${spec.oldName}`, spec.newPath);
       const forwarded = spec.forward(argList);
       const target = typeof spec.target === 'function' ? spec.target() : spec.target;
-      await target.parseAsync(forwarded, { from: 'user' });
+      const normalized = normalizeCliArgv(target, forwarded);
+      if (normalized.error) {
+        emitError(new Error(normalized.error.message), {
+          code: BBErrorCode.INVALID_INPUT,
+          hint: normalized.error.hint,
+          condensed: process.argv.includes('--condensed'),
+          exitCode: 1,
+        });
+      }
+      await target.parseAsync(normalized.args, { from: 'user' });
     });
   return cmd;
 }

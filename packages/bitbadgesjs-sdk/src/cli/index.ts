@@ -5,6 +5,7 @@ import { emitDeprecation } from './utils/deprecation.js';
 import { getCliPackageVersion } from './utils/package-version.js';
 import { resolveHelpJsonScope } from './utils/help-json-scope.js';
 import { emitError, BBErrorCode } from './utils/envelope.js';
+import { inspectLeadingArgv, normalizeCliArgv } from './utils/argv.js';
 import { detectUnknownSubcommand, formatUnknownSubcommandError } from './utils/unknown-subcommand.js';
 import { makeDeprecatedAlias } from './utils/deprecated-alias.js';
 import { makeBuildAlias } from './utils/build-alias.js';
@@ -353,19 +354,37 @@ const cliAliasCommand = new Command('cli')
       return;
     }
     emitDeprecation(`bb cli ${args[0]}`, `bb ${args[0]}`);
+    const leadingForwarded = inspectLeadingArgv(args);
+    if (leadingForwarded.error) {
+      emitError(new Error(leadingForwarded.error.message), {
+        code: BBErrorCode.INVALID_INPUT,
+        hint: leadingForwarded.error.hint,
+        condensed: leadingForwarded.condensed || process.argv.includes('--condensed'),
+        exitCode: 1
+      });
+    }
     await loadCommandsForArgv(args);
-    const unknownForwarded = detectUnknownSubcommand(program, args);
+    const normalizedForwarded = normalizeCliArgv(program, args);
+    if (normalizedForwarded.error) {
+      emitError(new Error(normalizedForwarded.error.message), {
+        code: BBErrorCode.INVALID_INPUT,
+        hint: normalizedForwarded.error.hint,
+        condensed: leadingForwarded.condensed || process.argv.includes('--condensed'),
+        exitCode: 1
+      });
+    }
+    const unknownForwarded = detectUnknownSubcommand(program, normalizedForwarded.args);
     if (unknownForwarded) {
       const formatted = formatUnknownSubcommandError(unknownForwarded);
       emitError(new Error(formatted.message), {
         code: BBErrorCode.INVALID_INPUT,
         meta: formatted.details as unknown as Record<string, unknown>,
         hint: formatted.hint,
-        condensed: args.includes('--condensed') || process.argv.includes('--condensed'),
+        condensed: leadingForwarded.condensed || process.argv.includes('--condensed'),
         exitCode: 1
       });
     }
-    await program.parseAsync(args, { from: 'user' });
+    await program.parseAsync(normalizedForwarded.args, { from: 'user' });
   });
 program.addCommand(cliAliasCommand);
 
@@ -495,14 +514,7 @@ function configureCommandErrors(command: Command): void {
 configureCommandErrors(program);
 
 function findFirstPositionalTokens(userArgs: string[]): string[] {
-  const tokens: string[] = [];
-  for (const arg of userArgs) {
-    if (arg === '--') break;
-    if (arg.startsWith('-')) continue;
-    tokens.push(arg);
-    if (tokens.length >= 2) break;
-  }
-  return tokens;
+  return inspectLeadingArgv(userArgs).positionalTokens;
 }
 
 async function loadCommandsForArgv(userArgs: string[]): Promise<void> {
@@ -545,27 +557,7 @@ async function loadCommandsForArgv(userArgs: string[]): Promise<void> {
 
 async function main(): Promise<void> {
   const userArgs = process.argv.slice(2);
-
-  // Fast path: no args or only global --quiet/-q → show grouped help without
-  // loading any of the 45+ command modules.
-  const onlyGlobalFlags = userArgs.every((a) => a === '--quiet' || a === '-q');
-  if (userArgs.length === 0 || onlyGlobalFlags) {
-    program.outputHelp();
-    process.exit(0);
-  }
-
-  // Fast path: root `--help` / `-h` / `--version` / `-V` with no positional command.
-  const positional = findFirstPositionalTokens(userArgs);
-  if (positional.length === 0 && !userArgs.includes('--help-json')) {
-    if (userArgs.includes('-V') || userArgs.includes('--version')) {
-      process.stdout.write(`${cliVersion}\n`);
-      process.exit(0);
-    }
-    if (userArgs.includes('-h') || userArgs.includes('--help')) {
-      program.outputHelp();
-      process.exit(0);
-    }
-  }
+  const leading = inspectLeadingArgv(userArgs);
 
   // --help-json: scoped (`bb vault --help-json`) loads ONLY the target command;
   // any fallback to root serialization (bare `--help-json`, leading flags such
@@ -573,7 +565,7 @@ async function main(): Promise<void> {
   // tokens such as `bb nonexistent --help-json`) loads every command first so
   // unloaded stubs are never emitted.
   if (userArgs.includes('--help-json')) {
-    if (positional.length > 0) {
+    if (leading.positionalTokens.length > 0) {
       await loadCommandsForArgv(userArgs);
     }
     const scope = resolveHelpJsonScope(program, userArgs);
@@ -592,22 +584,66 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
+  // Missing/invalid argument on a leading value-taking global flag (e.g.
+  // `bb --network`, `bb --network --testnet doctor`, `bb --network doctor`).
+  if (leading.error) {
+    emitError(new Error(leading.error.message), {
+      code: BBErrorCode.INVALID_INPUT,
+      hint: leading.error.hint,
+      condensed: leading.condensed,
+      exitCode: 1
+    });
+  }
+
+  // Fast path: no args or only global flags (`-q`, `--testnet`, `--network testnet`, ...)
+  // → show grouped help without loading any of the 45+ command modules.
+  if (userArgs.length === 0 || leading.onlyGlobalFlags) {
+    program.outputHelp();
+    process.exit(0);
+  }
+
+  // Fast path: root `--help` / `-h` / `--version` / `-V` with no positional command
+  // (including when preceded by global flags such as `bb --testnet --help`).
+  if (leading.positionalTokens.length === 0) {
+    if (leading.hasVersion) {
+      process.stdout.write(`${cliVersion}\n`);
+      process.exit(0);
+    }
+    if (leading.hasHelp) {
+      program.outputHelp();
+      process.exit(0);
+    }
+  }
+
   // Normal single-command dispatch: dynamically load ONLY the invoked command.
   await loadCommandsForArgv(userArgs);
 
-  const unknown = detectUnknownSubcommand(program, userArgs);
+  // Relocate any shared global flags placed before or between subcommands so
+  // `bb --testnet api tokens get-collection 7` and `bb --network testnet doctor`
+  // parse identically to placing those flags after the leaf subcommand.
+  const normalized = normalizeCliArgv(program, userArgs);
+  if (normalized.error) {
+    emitError(new Error(normalized.error.message), {
+      code: BBErrorCode.INVALID_INPUT,
+      hint: normalized.error.hint,
+      condensed: leading.condensed,
+      exitCode: 1
+    });
+  }
+
+  const unknown = detectUnknownSubcommand(program, normalized.args);
   if (unknown) {
     const formatted = formatUnknownSubcommandError(unknown);
     emitError(new Error(formatted.message), {
       code: BBErrorCode.INVALID_INPUT,
       meta: formatted.details as unknown as Record<string, unknown>,
       hint: formatted.hint,
-      condensed: userArgs.includes('--condensed'),
+      condensed: leading.condensed,
       exitCode: 1
     });
   }
 
-  await program.parseAsync();
+  await program.parseAsync(normalized.args, { from: 'user' });
 }
 
 main().catch(reportFatal);
