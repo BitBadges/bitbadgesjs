@@ -306,7 +306,7 @@ addOutputFlags(
     .description('Estimate a swap from <from-denom> to <to-denom> for <amount>. Honors source/dest chain overrides. With --execute, sign+broadcast a BitBadges-only result via the deploy signing flags.')
     .argument('<from>', 'Token in denom (e.g. "ubadge")')
     .argument('<to>', 'Token out denom (e.g. "uusdc")')
-    .argument('<amount>', 'Integer amount of token in (e.g. "1000000" for 1 BADGE at 6 decimals)')
+    .argument('<amount>', 'Integer amount of token in (e.g. "1000000000" for 1 BADGE at 9 decimals)')
     .option('--source-chain <id>', 'Source chain ID (defaults to "bitbadges-1")')
     .option('--dest-chain <id>', 'Destination chain ID (defaults to "bitbadges-1")')
     .option(

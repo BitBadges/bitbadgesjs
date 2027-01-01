@@ -83,7 +83,7 @@ export function denomToHuman(denom: string): string {
 
 /**
  * Convert a base-unit amount + denom into a human-readable display amount
- * (e.g., 5000000 ubadge -> "5 BADGE"). Unknown denoms show the raw amount.
+ * (e.g., 5000000000 ubadge -> "5 BADGE"). Unknown denoms show the raw amount.
  */
 export function amountToHuman(amount: bigint, denom: string): string {
   const symbol = denomToHuman(denom);
