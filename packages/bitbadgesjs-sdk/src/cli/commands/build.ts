@@ -582,12 +582,17 @@ sharedOpts(
   buildCommand
     .command('subscription')
     .description('Create a recurring subscription collection. Metadata: pass --uri OR --name + --image + --description.')
-    .requiredOption('--interval <duration>', 'Interval: daily, monthly, annually, or shorthand (30d)')
+    .option('--interval <duration>', 'Interval: daily, monthly, annually, or shorthand (30d). Optional when --plans specifies per-tier intervals.')
     .option('--price <amount>', 'Price per interval (display units) — use with --denom/--recipient')
     .option('--denom <symbol|denom>', 'Payment coin. BADGE, USDC, … or canonical denom (ubadge, ibc/...)')
     .option('--recipient <address>', 'Payout address (bb1...)')
     .option('--payouts <json>', 'Multiple payouts JSON: [{"recipient","amount","denom"}]')
-    .option('--tiers <n>', 'Number of tiers', '1')
+    .option('--tiers <n>', 'Number of uniform v1 tiers', '1')
+    .option('--plans <json>', 'Heterogeneous v2 tier plans JSON: [{"name","price","denom","intervalMs","acceptedCurrencies",...}]')
+    .option('--trial <json>', 'Dedicated trial JSON: {"durationMs","tokenId","price"?,"denom"?}')
+    .option('--coupons <json>', 'Promotional coupons JSON: [{"id","tierTokenId","price","merkleRoot"|"dynamicStoreId",...}]')
+    .option('--addons <json>', 'MustOwnTokens-gated add-ons JSON: [{"name","tokenId","price","denom","requiredBaseTierTokenIds"?}]')
+    .option('--team-seats', 'Enable B2B org-held transferable seat pool approval')
     .option('--transferable', 'Allow post-mint P2P transfers')
     .option(
       '--updatable-mint',
@@ -600,7 +605,7 @@ sharedOpts(
     return;
   }
   const params: any = {
-    interval: opts.interval,
+    ...(opts.interval ? { interval: opts.interval } : {}),
     tiers: parseNumericFlag(opts.tiers, '--tiers', { required: true }),
     transferable: !!opts.transferable,
     updatableMint: !!opts.updatableMint,
@@ -609,6 +614,21 @@ sharedOpts(
     description: opts.description,
     image: opts.image
   };
+  if (opts.plans) {
+    params.plans = JSON.parse(opts.plans);
+  }
+  if (opts.trial) {
+    params.trial = JSON.parse(opts.trial);
+  }
+  if (opts.coupons) {
+    params.coupons = JSON.parse(opts.coupons);
+  }
+  if (opts.addons) {
+    params.addOns = JSON.parse(opts.addons);
+  }
+  if (opts.teamSeats) {
+    params.seatPool = { enabled: true };
+  }
   if (opts.payouts) {
     const payouts = JSON.parse(opts.payouts);
     if (Array.isArray(payouts)) {
@@ -622,10 +642,13 @@ sharedOpts(
       }
     }
     params.payouts = payouts;
-  } else {
+  } else if (!opts.plans) {
+    if (!opts.interval) {
+      throw bbError(BBErrorCode.INVALID_INPUT, 'Missing required --interval <duration> (or pass --plans <json> with per-tier intervals).');
+    }
     params.price = parseNumericFlag(opts.price, '--price', {
       required: true,
-      missingHint: 'Missing required --price <amount> (along with --denom and --recipient), or pass --payouts <json>.'
+      missingHint: 'Missing required --price <amount> (along with --denom and --recipient), or pass --payouts <json> or --plans <json>.'
     });
     if (!opts.denom) {
       throw bbError(BBErrorCode.INVALID_INPUT, 'Missing required --denom <symbol|denom> (along with --price and --recipient), or pass --payouts <json>.');
@@ -634,6 +657,8 @@ sharedOpts(
       throw bbError(BBErrorCode.INVALID_INPUT, 'Missing required --recipient <address> (along with --price and --denom), or pass --payouts <json>.');
     }
     params.denom = requireBbDenom(opts.denom, '--denom');
+    params.recipient = requireBb1AddressStrict(opts.recipient, '--recipient');
+  } else if (opts.recipient) {
     params.recipient = requireBb1AddressStrict(opts.recipient, '--recipient');
   }
   emit(buildSubscription(params), opts);

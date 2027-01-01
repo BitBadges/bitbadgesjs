@@ -10,7 +10,18 @@
 // ── Collection builders ──────────────────────────────────────────────────────
 
 export { buildVault, type VaultParams } from './vault.js';
-export { buildSubscription, type SubscriptionParams, type SubscriptionPayout } from './subscription.js';
+export {
+  buildSubscription,
+  type SubscriptionParams,
+  type SubscriptionPayout,
+  type SubscriptionCurrencyOption,
+  type SubscriptionTierMetadata,
+  type SubscriptionTierConfig,
+  type SubscriptionTrialConfig,
+  type SubscriptionCouponConfig,
+  type SubscriptionAddOnConfig,
+  type SubscriptionSeatPoolConfig
+} from './subscription.js';
 export { buildBounty, type BountyParams } from './bounty.js';
 export { buildPaymentRequest, type PaymentRequestParams } from './payment-request.js';
 export { buildCrowdfund, type CrowdfundParams } from './crowdfund.js';

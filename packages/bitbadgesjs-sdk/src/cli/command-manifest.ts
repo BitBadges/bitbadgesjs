@@ -236,7 +236,7 @@ export function createHelpGroups(program: Command): HelpGroupManifest[] {
         {
           name: 'subscriptions',
           term: 'subscriptions',
-          description: 'End-user surface for the Subscriptions standard — list tiers, check status, claim, enable / cancel renewal. Build new via `bb build subscription`.',
+          description: 'End-user surface for the Subscriptions standard (v1 + v2) — list tiers, check status, verify access, claim/gift, enable/cancel renewal, schedule plan changes, and assign B2B team seats. Build new via `bb build subscription`.',
           load: async () => (await import('./commands/subscriptions.js')).subscriptionsCommand
         },
         {
