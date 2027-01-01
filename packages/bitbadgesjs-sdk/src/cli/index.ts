@@ -353,15 +353,35 @@ const cliAliasCommand = new Command('cli')
       program.outputHelp();
       return;
     }
-    emitDeprecation(`bb cli ${args[0]}`, `bb ${args[0]}`);
     const leadingForwarded = inspectLeadingArgv(args);
+    const deprecationTarget = leadingForwarded.positionalTokens[0];
+    emitDeprecation(
+      deprecationTarget ? `bb cli ${deprecationTarget}` : 'bb cli',
+      deprecationTarget ? `bb ${deprecationTarget}` : 'bb <cmd>'
+    );
+    const condensed =
+      leadingForwarded.condensed || inspectLeadingArgv(process.argv.slice(2)).condensed;
     if (leadingForwarded.error) {
       emitError(new Error(leadingForwarded.error.message), {
         code: BBErrorCode.INVALID_INPUT,
         hint: leadingForwarded.error.hint,
-        condensed: leadingForwarded.condensed || process.argv.includes('--condensed'),
+        condensed,
         exitCode: 1
       });
+    }
+    if (leadingForwarded.onlyGlobalFlags) {
+      program.outputHelp();
+      return;
+    }
+    if (leadingForwarded.positionalTokens.length === 0) {
+      if (leadingForwarded.hasVersion) {
+        process.stdout.write(`${cliVersion}\n`);
+        return;
+      }
+      if (leadingForwarded.hasHelp) {
+        program.outputHelp();
+        return;
+      }
     }
     await loadCommandsForArgv(args);
     const normalizedForwarded = normalizeCliArgv(program, args);
@@ -369,7 +389,7 @@ const cliAliasCommand = new Command('cli')
       emitError(new Error(normalizedForwarded.error.message), {
         code: BBErrorCode.INVALID_INPUT,
         hint: normalizedForwarded.error.hint,
-        condensed: leadingForwarded.condensed || process.argv.includes('--condensed'),
+        condensed,
         exitCode: 1
       });
     }
@@ -380,7 +400,7 @@ const cliAliasCommand = new Command('cli')
         code: BBErrorCode.INVALID_INPUT,
         meta: formatted.details as unknown as Record<string, unknown>,
         hint: formatted.hint,
-        condensed: leadingForwarded.condensed || process.argv.includes('--condensed'),
+        condensed,
         exitCode: 1
       });
     }
@@ -498,7 +518,7 @@ function reportFatal(err: unknown): void {
   if (process.env.BB_DEBUG === '1' && err instanceof Error && err.stack) {
     process.stderr.write(err.stack + '\n');
   }
-  emitError(err, { condensed: process.argv.includes('--condensed') });
+  emitError(err, { condensed: inspectLeadingArgv(process.argv.slice(2)).condensed });
 }
 process.on('uncaughtException', reportFatal);
 process.on('unhandledRejection', reportFatal);
@@ -507,7 +527,10 @@ function configureCommandErrors(command: Command): void {
   command.configureOutput({ writeErr: () => {} });
   command.exitOverride((err) => {
     if (err.exitCode === 0) process.exit(0);
-    emitError(err, { code: 'invalid_input', condensed: process.argv.includes('--condensed') });
+    emitError(err, {
+      code: 'invalid_input',
+      condensed: inspectLeadingArgv(process.argv.slice(2)).condensed
+    });
   });
   for (const child of command.commands) configureCommandErrors(child);
 }

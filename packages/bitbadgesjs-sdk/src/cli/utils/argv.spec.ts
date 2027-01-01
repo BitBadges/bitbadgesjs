@@ -599,5 +599,42 @@ describe('CLI global flag positioning end-to-end', () => {
       const apiCheck = env.data.find((c: any) => String(c.name).startsWith('API key'));
       expect(apiCheck.name).toBe('API key (testnet)');
     }
+
+    for (const helpArgs of [
+      ['--testnet', 'cli'],
+      ['cli', '--testnet'],
+      ['cli', '--network', 'testnet', '--help'],
+    ]) {
+      const res = runCli(helpArgs);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('Usage:');
+    }
+  });
+
+  it('never treats hoisted value-flag arguments as unknown subcommands or echoes secrets', () => {
+    // Parent command --help with leading value-taking global flag
+    const apiHelp = runCli(['--network', 'testnet', 'api', '--help']);
+    expect(apiHelp.status).toBe(0);
+    expect(apiHelp.stdout).toContain('Usage:');
+
+    // Leading --api-key before parent --help must succeed and NEVER echo the secret
+    const vaultHelp = runCli(['--api-key', 'mysecret', 'vault', '--help']);
+    expect(vaultHelp.status).toBe(0);
+    expect(vaultHelp.stdout).toContain('Usage:');
+    expect(vaultHelp.stdout).not.toContain('mysecret');
+    expect(vaultHelp.stderr).not.toContain('mysecret');
+
+    // `bb --network testnet help` must not report `Unknown subcommand 'testnet'`
+    const helpRes = runCli(['--network', 'testnet', 'help']);
+    expect(helpRes.stdout).not.toContain("Unknown subcommand 'testnet'");
+
+    // `bb --network testnet --unknown-flag` must report `--unknown-flag`, not `Unknown subcommand 'testnet'`
+    const unknownFlagRes = runCli(['--network', 'testnet', '--unknown-flag']);
+    expect(unknownFlagRes.status).toBe(1);
+    const unknownEnv = JSON.parse(unknownFlagRes.stdout);
+    expect(unknownEnv.ok).toBe(false);
+    expect(unknownEnv.error.code).toBe('invalid_input');
+    expect(unknownEnv.error.message).toContain('--unknown-flag');
+    expect(unknownEnv.error.message).not.toContain("Unknown subcommand 'testnet'");
   });
 });

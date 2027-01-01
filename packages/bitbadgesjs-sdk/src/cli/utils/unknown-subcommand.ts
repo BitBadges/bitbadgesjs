@@ -15,6 +15,7 @@
  *      provides no structured `details` for JSON / agent consumers.
  */
 import type { Command } from 'commander';
+import { RELOCATABLE_VALUE_FLAGS } from './argv.js';
 
 export interface UnknownSubcommandMatch {
   /** Command on which the unknown subcommand token was encountered. */
@@ -199,6 +200,11 @@ export function detectUnknownSubcommand(root: Command, userArgs: string[]): Unkn
         const next = userArgs[i + 1];
         if (next !== undefined && (opt.required || !next.startsWith('-'))) {
           i++; // consume option value (e.g. `bb api --search account`)
+        }
+      } else if (!opt && RELOCATABLE_VALUE_FLAGS.has(token)) {
+        const next = userArgs[i + 1];
+        if (next !== undefined && next !== '--' && !next.startsWith('-')) {
+          i++; // skip value of hoisted global flag (e.g. `bb --api-key secret vault --help`)
         }
       }
       continue;
