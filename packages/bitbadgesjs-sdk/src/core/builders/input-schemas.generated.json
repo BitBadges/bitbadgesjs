@@ -788,11 +788,12 @@
       "additionalProperties": false,
       "properties": {
         "interval": {
-          "type": "string"
+          "type": "string",
+          "description": "Default billing interval: \"daily\", \"monthly\", \"annually\", or duration shorthand (e.g. \"30d\"). Individual plans[] entries may override via intervalMs/interval."
         },
         "price": {
           "type": "number",
-          "description": "Single payout — use this OR payouts[]"
+          "description": "Single payout — use this OR payouts[] OR plans[]"
         },
         "denom": {
           "type": "string"
@@ -807,13 +808,16 @@
             "additionalProperties": false,
             "properties": {
               "recipient": {
-                "type": "string"
+                "type": "string",
+                "description": "Payout address (bb1...)."
               },
               "amount": {
-                "type": "number"
+                "type": "number",
+                "description": "Display units per interval."
               },
               "denom": {
-                "type": "string"
+                "type": "string",
+                "description": "Coin symbol or denom (e.g. USDC, BADGE)."
               }
             },
             "required": [
@@ -825,10 +829,476 @@
           "description": "Multiple payouts per interval — use this OR price/denom/recipient"
         },
         "tiers": {
-          "type": "number"
+          "type": "number",
+          "description": "Number of uniform v1 tiers, default 1 (ignored when plans[] is provided)"
+        },
+        "plans": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Human-readable tier name (e.g. \"Starter\", \"Pro\", \"Enterprise\")."
+              },
+              "price": {
+                "type": "number",
+                "description": "Base price in display units (use this OR payouts)."
+              },
+              "denom": {
+                "type": "string",
+                "description": "Coin symbol or canonical denom (e.g. USDC, BADGE)."
+              },
+              "recipient": {
+                "type": "string",
+                "description": "Payout address (defaults to collection-level recipient)."
+              },
+              "payouts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "recipient": {
+                      "type": "string",
+                      "description": "Payout address (bb1...)."
+                    },
+                    "amount": {
+                      "type": "number",
+                      "description": "Display units per interval."
+                    },
+                    "denom": {
+                      "type": "string",
+                      "description": "Coin symbol or denom (e.g. USDC, BADGE)."
+                    }
+                  },
+                  "required": [
+                    "recipient",
+                    "amount",
+                    "denom"
+                  ]
+                },
+                "description": "Optional split payouts per interval (must all share one denom)."
+              },
+              "intervalMs": {
+                "type": "number",
+                "description": "Per-tier billing interval in milliseconds."
+              },
+              "interval": {
+                "type": "string",
+                "description": "Per-tier duration shorthand (e.g. \"monthly\", \"annually\", \"30d\")."
+              },
+              "tokenId": {
+                "type": "number",
+                "description": "Explicit positive token ID for this tier (defaults to sequential 1..N)."
+              },
+              "metadata": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "uri": {
+                    "type": "string",
+                    "description": "Pre-hosted metadata URI for this token."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Display name for this token."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "Description for this token."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Image URI for this token."
+                  }
+                },
+                "required": [],
+                "description": "Optional per-tier token metadata."
+              },
+              "acceptedCurrencies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "price": {
+                      "type": "number",
+                      "description": "Price in display units for this accepted currency."
+                    },
+                    "denom": {
+                      "type": "string",
+                      "description": "Coin symbol or canonical denom (e.g. USDC, BADGE, ATOM, ibc/...)."
+                    },
+                    "recipient": {
+                      "type": "string",
+                      "description": "Optional payout recipient override (defaults to tier/collection recipient)."
+                    },
+                    "payouts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "recipient": {
+                            "type": "string",
+                            "description": "Payout address (bb1...)."
+                          },
+                          "amount": {
+                            "type": "number",
+                            "description": "Display units per interval."
+                          },
+                          "denom": {
+                            "type": "string",
+                            "description": "Coin symbol or denom (e.g. USDC, BADGE)."
+                          }
+                        },
+                        "required": [
+                          "recipient",
+                          "amount",
+                          "denom"
+                        ]
+                      },
+                      "description": "Optional split payouts for this currency (must share one denom)."
+                    }
+                  },
+                  "required": [
+                    "price",
+                    "denom"
+                  ]
+                },
+                "description": "Additional accepted payment currencies (emits parallel single-denom Mint approvals with mustPrioritize: true)."
+              },
+              "maxSupply": {
+                "type": "number",
+                "description": "Optional overall max mint cap for this tier."
+              },
+              "maxPerAddress": {
+                "type": "number",
+                "description": "Optional per-recipient mint cap for this tier."
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "description": "Heterogeneous v2 multi-tier plan definitions with independent pricing, intervals, metadata, and acceptedCurrencies."
+        },
+        "acceptedCurrencies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "price": {
+                "type": "number",
+                "description": "Price in display units for this accepted currency."
+              },
+              "denom": {
+                "type": "string",
+                "description": "Coin symbol or canonical denom (e.g. USDC, BADGE, ATOM, ibc/...)."
+              },
+              "recipient": {
+                "type": "string",
+                "description": "Optional payout recipient override (defaults to tier/collection recipient)."
+              },
+              "payouts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "recipient": {
+                      "type": "string",
+                      "description": "Payout address (bb1...)."
+                    },
+                    "amount": {
+                      "type": "number",
+                      "description": "Display units per interval."
+                    },
+                    "denom": {
+                      "type": "string",
+                      "description": "Coin symbol or denom (e.g. USDC, BADGE)."
+                    }
+                  },
+                  "required": [
+                    "recipient",
+                    "amount",
+                    "denom"
+                  ]
+                },
+                "description": "Optional split payouts for this currency (must share one denom)."
+              }
+            },
+            "required": [
+              "price",
+              "denom"
+            ]
+          },
+          "description": "Additional accepted currencies for v1 single/uniform tier mode (parallel Mint approvals with mustPrioritize: true)."
+        },
+        "trial": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "durationMs": {
+              "type": "number",
+              "description": "Trial duration in milliseconds."
+            },
+            "price": {
+              "type": "number",
+              "description": "Optional trial price in display units (defaults to 0 = free trial)."
+            },
+            "denom": {
+              "type": "string",
+              "description": "Coin symbol or canonical denom (required when price > 0)."
+            },
+            "recipient": {
+              "type": "string",
+              "description": "Payout recipient (defaults to collection recipient when price > 0)."
+            },
+            "tokenId": {
+              "type": "number",
+              "description": "Dedicated Trial Token ID (must be distinct from all paid tier and add-on token IDs)."
+            },
+            "metadata": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "uri": {
+                  "type": "string",
+                  "description": "Pre-hosted metadata URI for this token."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Display name for this token."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Description for this token."
+                },
+                "image": {
+                  "type": "string",
+                  "description": "Image URI for this token."
+                }
+              },
+              "required": [],
+              "description": "Optional trial token metadata."
+            }
+          },
+          "required": [
+            "durationMs",
+            "tokenId"
+          ],
+          "description": "First-class dedicated trial plan (separate Trial Token ID + perToAddressMaxNumTransfers: 1)."
+        },
+        "coupons": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Unique coupon identifier (used in approvalId and amountTrackerId)."
+              },
+              "tierTokenId": {
+                "type": "number",
+                "description": "Target paid tier token ID this coupon mints."
+              },
+              "price": {
+                "type": "number",
+                "description": "Discounted price in display units (0 for 100% off)."
+              },
+              "denom": {
+                "type": "string",
+                "description": "Coin symbol or canonical denom (required when price > 0)."
+              },
+              "recipient": {
+                "type": "string",
+                "description": "Payout recipient (defaults to target tier recipient)."
+              },
+              "intervalMs": {
+                "type": "number",
+                "description": "Optional interval override in milliseconds (defaults to target tier interval)."
+              },
+              "merkleRoot": {
+                "type": "string",
+                "description": "Static allowlist/coupon Merkle root hex string (emits merkleChallenges)."
+              },
+              "dynamicStoreId": {
+                "type": "string",
+                "description": "Dynamic store ID for dynamic coupon redemption (emits dynamicStoreChallenges)."
+              },
+              "challengeTrackerId": {
+                "type": "string",
+                "description": "Optional custom challengeTrackerId for Merkle challenges."
+              },
+              "maxRedemptions": {
+                "type": "number",
+                "description": "Optional overall maximum coupon redemptions (0 = unlimited)."
+              },
+              "maxPerAddress": {
+                "type": "number",
+                "description": "Maximum redemptions per recipient address (defaults to 1)."
+              },
+              "expiresAtMs": {
+                "type": "number",
+                "description": "Optional expiration Unix timestamp in milliseconds."
+              }
+            },
+            "required": [
+              "id",
+              "tierTokenId",
+              "price"
+            ]
+          },
+          "description": "First-class promotional coupons gated by merkleChallenges / dynamicStoreChallenges + perToAddressMaxNumTransfers: 1."
+        },
+        "addOns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Human-readable add-on name (e.g. \"Priority Support\", \"Extra Seats\")."
+              },
+              "tokenId": {
+                "type": "number",
+                "description": "Dedicated Token ID for this add-on (must be distinct from paid tier and trial token IDs)."
+              },
+              "price": {
+                "type": "number",
+                "description": "Price per interval in display units."
+              },
+              "denom": {
+                "type": "string",
+                "description": "Coin symbol or canonical denom."
+              },
+              "recipient": {
+                "type": "string",
+                "description": "Optional payout recipient (defaults to collection recipient)."
+              },
+              "intervalMs": {
+                "type": "number",
+                "description": "Interval duration in milliseconds (defaults to top-level or first tier interval)."
+              },
+              "requiredBaseTierTokenIds": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "description": "Base tier token IDs required to mint this add-on via MustOwnTokens (defaults to all paid tiers)."
+              },
+              "acceptedCurrencies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "price": {
+                      "type": "number",
+                      "description": "Price in display units for this accepted currency."
+                    },
+                    "denom": {
+                      "type": "string",
+                      "description": "Coin symbol or canonical denom (e.g. USDC, BADGE, ATOM, ibc/...)."
+                    },
+                    "recipient": {
+                      "type": "string",
+                      "description": "Optional payout recipient override (defaults to tier/collection recipient)."
+                    },
+                    "payouts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "recipient": {
+                            "type": "string",
+                            "description": "Payout address (bb1...)."
+                          },
+                          "amount": {
+                            "type": "number",
+                            "description": "Display units per interval."
+                          },
+                          "denom": {
+                            "type": "string",
+                            "description": "Coin symbol or denom (e.g. USDC, BADGE)."
+                          }
+                        },
+                        "required": [
+                          "recipient",
+                          "amount",
+                          "denom"
+                        ]
+                      },
+                      "description": "Optional split payouts for this currency (must share one denom)."
+                    }
+                  },
+                  "required": [
+                    "price",
+                    "denom"
+                  ]
+                },
+                "description": "Additional accepted payment currencies for this add-on (parallel Mint approvals with mustPrioritize: true)."
+              },
+              "metadata": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "uri": {
+                    "type": "string",
+                    "description": "Pre-hosted metadata URI for this token."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Display name for this token."
+                  },
+                  "description": {
+                    "type": "string",
+                    "description": "Description for this token."
+                  },
+                  "image": {
+                    "type": "string",
+                    "description": "Image URI for this token."
+                  }
+                },
+                "required": [],
+                "description": "Optional per-add-on token metadata."
+              }
+            },
+            "required": [
+              "name",
+              "tokenId",
+              "price",
+              "denom"
+            ]
+          },
+          "description": "First-class add-on tokens gated by MustOwnTokens on active base tier."
+        },
+        "seatPool": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "orgAddress": {
+              "type": "string",
+              "description": "Optional organization address (bb1...) restricted to reassigning seats; omit to allow any holder to assign seats."
+            },
+            "enabled": {
+              "type": "boolean",
+              "description": "Allow org/holder to transfer seats to employees post-mint (defaults to true)."
+            }
+          },
+          "required": [],
+          "description": "B2B org-held transferable seat pool configuration (emits org-scoped or open seat assignment approval)."
         },
         "transferable": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Allow post-mint P2P transfers of subscription tokens"
         },
         "updatableMint": {
           "type": "boolean",

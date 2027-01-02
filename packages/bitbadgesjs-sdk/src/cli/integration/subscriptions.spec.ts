@@ -13,9 +13,9 @@
  *   5. fundPersona charlie with USDC
  *   6. `bb subscriptions claim` → MsgTransferTokens → deploy → chain code 0
  *   7. status flips to isSubscribed:true (allow pending if indexer lag > 30s)
- *   8. `bb subscriptions enable-renewal` → MsgUpdateUserApprovals → deploy → code 0
+ *   8. `bb subscriptions enable-renewal` → MsgSetIncomingApproval → deploy → code 0
  *   9. status reports hasFutureApproval:true
- *  10. `bb subscriptions cancel` → MsgUpdateUserApprovals → deploy → code 0
+ *  10. `bb subscriptions cancel` → MsgDeleteIncomingApproval → deploy → code 0
  *  11. `bb subscriptions charge-due --dry-run` returns 0 due entries (fresh sub)
  *
  * Skipped automatically when preflight fails.
@@ -38,6 +38,7 @@ describe('subscriptions integration', () => {
   let ready = false;
   let collectionId: string | undefined;
   let approvalId: string | undefined;
+  const PINNED_RENEWAL_ID = 'pinned-renewal-0427';
 
   beforeAll(async () => {
     ready = (await preflightIntegration()).ok;
@@ -155,10 +156,8 @@ describe('subscriptions integration', () => {
     if (!ready || !collectionId || !approvalId) return;
     const subscriber = charlie();
 
-    // #0427: pin the recurring-approval id via --approval-id and prove it
-    // flows through to the emitted MsgUpdateUserApprovals (the point of
-    // #0418 — without a pin the id is random and not replayable).
-    const PINNED_RENEWAL_ID = 'pinned-renewal-0427';
+    // Pin the recurring-approval id via --approval-id and verify it flows
+    // through to the granular MsgSetIncomingApproval.
     const msg = runCli([
       'subscriptions', 'enable-renewal', collectionId,
       '--creator', subscriber.address,
@@ -166,13 +165,10 @@ describe('subscriptions integration', () => {
       '--approval-id', PINNED_RENEWAL_ID,
       '--local'
     ]);
-    expect(msg.json.typeUrl).toBe('/tokenization.MsgUpdateUserApprovals');
-    expect(msg.json.value.updateIncomingApprovals).toBe(true);
-    expect(Array.isArray(msg.json.value.incomingApprovals)).toBe(true);
-    expect(msg.json.value.incomingApprovals.length).toBeGreaterThan(0);
-    expect(
-      msg.json.value.incomingApprovals.some((a: any) => a.approvalId === PINNED_RENEWAL_ID)
-    ).toBe(true);
+    expect(msg.json.typeUrl).toBe('/tokenization.MsgSetIncomingApproval');
+    expect(msg.json.value.collectionId).toBe(collectionId);
+    expect(msg.json.value.approval).toBeDefined();
+    expect(msg.json.value.approval.approvalId).toBe(PINNED_RENEWAL_ID);
 
     const tmp = writeMsgToTmp(msg.json, 'sub-enable');
     const tx = await deployMsgViaKeyring(tmp, subscriber.name);
@@ -198,15 +194,7 @@ describe('subscriptions integration', () => {
     expect([true, false]).toContain(hasFuture);
   }, 90000);
 
-  // SKIP: real bug — `subscriptions cancel` re-reads existing user incoming
-  // approvals from the indexer and forwards them back in MsgUpdateUserApprovals.
-  // Originally skipped because the indexer ships FE-enrichment fields
-  // (`initiatedByList`, `fromList`, `details`) on user incoming approvals
-  // — those aren't on the chain's `UserIncomingApproval` proto, so a
-  // direct round-trip via cancel hit `unknown field "initiatedByList"`.
-  // FIX: `cli/commands/subscriptions.ts` now strips those fields via
-  // `stripFeEnrichmentFromApproval` before emitting.
-  it('cancel → code 0 (emits MsgUpdateUserApprovals without the recurring)', async () => {
+  it('cancel → code 0 (emits granular MsgDeleteIncomingApproval)', async () => {
     if (!ready || !collectionId || !approvalId) return;
     const subscriber = charlie();
 
@@ -216,12 +204,9 @@ describe('subscriptions integration', () => {
       '--tier', approvalId,
       '--local'
     ]);
-    expect(msg.json.typeUrl).toBe('/tokenization.MsgUpdateUserApprovals');
-    expect(msg.json.value.updateIncomingApprovals).toBe(true);
-    // Should NOT contain a recurring approval for this faucet — i.e. the
-    // remaining list is shorter than the enable-renewal list (or empty
-    // entirely if no other approvals exist).
-    expect(Array.isArray(msg.json.value.incomingApprovals)).toBe(true);
+    expect(msg.json.typeUrl).toBe('/tokenization.MsgDeleteIncomingApproval');
+    expect(msg.json.value.collectionId).toBe(collectionId);
+    expect(msg.json.value.approvalId).toBe(PINNED_RENEWAL_ID);
 
     const tmp = writeMsgToTmp(msg.json, 'sub-cancel');
     const tx = await deployMsgViaKeyring(tmp, subscriber.name);

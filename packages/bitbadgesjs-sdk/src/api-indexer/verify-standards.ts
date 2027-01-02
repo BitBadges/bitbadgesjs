@@ -15,7 +15,13 @@ import { CollectionDoc } from './docs-types/docs.js';
 import { validateBountyCollection } from '../core/bounties.js';
 import { validateCrowdfundCollection } from '../core/crowdfunds.js';
 import { validatePaymentRequestCollection } from '../core/payment-requests.js';
-import { doesCollectionFollowSubscriptionProtocol } from '../core/subscriptions.js';
+import {
+  doesCollectionFollowSubscriptionProtocol,
+  isSubscriptionAddOnApproval,
+  isSubscriptionCouponApproval,
+  isSubscriptionFaucetApproval,
+  isSubscriptionTrialApproval
+} from '../core/subscriptions.js';
 import { validatePaymentRequestV2Collection } from '../core/payment-requests-v2.js';
 import { inspectSpendableCredit } from '../core/spendable-credits.js';
 import { normalizeForReview } from '../core/review-normalize.js';
@@ -216,17 +222,6 @@ function verifySubscription(value: any): StandardViolation[] {
   const violations: StandardViolation[] = [];
   const std = 'Subscription';
 
-  // validTokenIds must start at 1 (one range, supports multi-tier)
-  const vt = value.validTokenIds;
-  if (!Array.isArray(vt) || vt.length !== 1 || vt[0]?.start !== 1n) {
-    violations.push({
-      standard: std,
-      field: 'validTokenIds',
-      message: 'Subscription collections MUST have validTokenIds starting at 1 (e.g. [{ start: "1", end: "1" }] for single tier, or [{ start: "1", end: "3" }] for 3 tiers).',
-      fix: 'Set validTokenIds to [{ "start": "1", "end": "<numTiers>" }].'
-    });
-  }
-
   // Must have at least one subscription faucet approval
   const mintApprovals = getMintApprovals(value);
   if (mintApprovals.length === 0) {
@@ -238,9 +233,109 @@ function verifySubscription(value: any): StandardViolation[] {
     return violations; // Can't check further without approvals
   }
 
+  const collectionLike = buildCollectionDocLike(value);
+  const typedMintApprovals: any[] = collectionLike
+    ? (collectionLike.collectionApprovals ?? []).filter((a: any) => a.fromListId === 'Mint')
+    : [];
+  const typedById = new Map<string, any>(typedMintApprovals.map((a: any) => [a.approvalId, a]));
+
+  const hasDedicatedV2TokenIds = typedMintApprovals.some(
+    (a: any) => isSubscriptionTrialApproval(a) || isSubscriptionAddOnApproval(a)
+  );
+
+  // validTokenIds must start at 1 (single range for v1, or sorted ranges starting at 1 when dedicated trial/add-on IDs are used)
+  const vt = value.validTokenIds;
+  const vtValid =
+    Array.isArray(vt) &&
+    vt.length >= 1 &&
+    vt[0]?.start === 1n &&
+    (hasDedicatedV2TokenIds || vt.length === 1);
+  if (!vtValid) {
+    violations.push({
+      standard: std,
+      field: 'validTokenIds',
+      message: 'Subscription collections MUST have validTokenIds starting at 1 (e.g. [{ start: "1", end: "1" }] for single tier, or [{ start: "1", end: "3" }] for 3 tiers).',
+      fix: 'Set validTokenIds to [{ "start": "1", "end": "<numTiers>" }].'
+    });
+  }
+
+  // Track parallel Mint approvals, paid faucet denoms per tokenId, and trial/add-on/base token IDs
+  const allMintApprovalsByTokenId = new Map<string, any[]>();
+  const paidNonTrialDenomsByTokenId = new Map<string, Map<string, string>>();
+  const trialTokenIds = new Set<string>();
+  const paidBaseTokenIds = new Set<string>();
+  const addOnTokenIds = new Set<string>();
+
   for (const approval of mintApprovals) {
     const ac = approval.approvalCriteria || {};
     const prefix = `collectionApprovals[${approval.approvalId}]`;
+    const typed = typedById.get(approval.approvalId);
+    const isTrial = typed ? isSubscriptionTrialApproval(typed) : false;
+    const isCoupon = typed ? isSubscriptionCouponApproval(typed) : false;
+    const isAddOn = typed ? isSubscriptionAddOnApproval(typed) : false;
+    const isFaucet = typed ? isSubscriptionFaucetApproval(typed) : false;
+
+    // Must NOT override recipient incoming approvals
+    if (ac.overridesToIncomingApprovals === true || ac.overridesToIncomingApprovals === 'true') {
+      violations.push({
+        standard: std,
+        field: `${prefix}.approvalCriteria.overridesToIncomingApprovals`,
+        message: `Subscription Mint approval "${approval.approvalId}" MUST have overridesToIncomingApprovals: false.`,
+        fix: 'Set overridesToIncomingApprovals: false.'
+      });
+    }
+
+    // Fail closed if ANY Mint approval fails to classify as a valid subscription faucet, trial, or coupon
+    if (!typed || (!isTrial && !isCoupon && !isFaucet)) {
+      violations.push({
+        standard: std,
+        field: prefix,
+        message: `Mint approval "${approval.approvalId}" is not a valid subscription faucet, trial, or coupon. Every Mint approval in a Subscriptions collection must conform to the subscription protocol.`
+      });
+    }
+
+    const firstTokenId = approval.tokenIds?.[0]?.start != null ? String(approval.tokenIds[0].start) : null;
+    if (firstTokenId !== null) {
+      const allList = allMintApprovalsByTokenId.get(firstTokenId) ?? [];
+      allList.push(approval);
+      allMintApprovalsByTokenId.set(firstTokenId, allList);
+
+      if (isTrial) {
+        trialTokenIds.add(firstTokenId);
+      } else if (isFaucet && !isCoupon) {
+        if (isAddOn) {
+          addOnTokenIds.add(firstTokenId);
+        } else {
+          paidBaseTokenIds.add(firstTokenId);
+        }
+
+        const ctList = Array.isArray(ac.coinTransfers) ? ac.coinTransfers : [];
+        let denom: string | null = null;
+        for (const coin of ctList) {
+          for (const c of coin.coins ?? []) {
+            if (c?.denom) {
+              denom = String(c.denom);
+              break;
+            }
+          }
+          if (denom) break;
+        }
+        if (denom) {
+          const denomMap = paidNonTrialDenomsByTokenId.get(firstTokenId) ?? new Map<string, string>();
+          if (denomMap.has(denom)) {
+            violations.push({
+              standard: std,
+              field: `${prefix}.approvalCriteria.coinTransfers`,
+              message: `Duplicate subscription faucet denom "${denom}" for token ID ${firstTokenId} (conflicts with approval "${denomMap.get(denom)}"). Each parallel Mint faucet per token ID must use a distinct denom.`,
+              fix: 'Remove the duplicate currency approval or assign a distinct denom.'
+            });
+          } else {
+            denomMap.set(denom, approval.approvalId);
+          }
+          paidNonTrialDenomsByTokenId.set(firstTokenId, denomMap);
+        }
+      }
+    }
 
     // Must have overridesFromOutgoingApprovals: true
     if (ac.overridesFromOutgoingApprovals !== true && ac.overridesFromOutgoingApprovals !== 'true') {
@@ -334,9 +429,10 @@ function verifySubscription(value: any): StandardViolation[] {
       });
     }
 
-    // coinTransfers validation
+    // coinTransfers validation (single denom per approval; empty allowed for dedicated Trial or Coupon)
     const ct = ac.coinTransfers;
     if (Array.isArray(ct) && ct.length > 0) {
+      const denoms = new Set<string>();
       for (const coin of ct) {
         if (coin.overrideFromWithApproverAddress === true || coin.overrideFromWithApproverAddress === 'true') {
           violations.push({
@@ -352,14 +448,63 @@ function verifySubscription(value: any): StandardViolation[] {
             message: `Subscription approval "${approval.approvalId}" coinTransfers MUST have overrideToWithInitiator: false.`
           });
         }
+        for (const c of coin.coins ?? []) {
+          if (c?.denom) denoms.add(c.denom);
+        }
       }
+      if (denoms.size > 1) {
+        violations.push({
+          standard: std,
+          field: `${prefix}.approvalCriteria.coinTransfers`,
+          message: `Subscription approval "${approval.approvalId}" mixes multiple denoms (${Array.from(denoms).join(', ')}). Use separate parallel single-denom Mint approvals with mustPrioritize: true for multi-currency support.`,
+          fix: 'Split currencies into parallel single-denom Mint approvals with mustPrioritize: true.'
+        });
+      }
+    }
+  }
+
+  // Require at least 1 paid base tier
+  if (paidBaseTokenIds.size === 0) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Subscription collections MUST define at least one paid base tier faucet approval (not only trials, coupons, or add-ons).',
+      fix: 'Add at least one paid subscription base tier faucet approval.'
+    });
+  }
+
+  // ALL parallel Mint approvals targeting the same tokenId must set mustPrioritize: true
+  for (const [tokenId, parallelApprovals] of allMintApprovalsByTokenId.entries()) {
+    if (parallelApprovals.length > 1) {
+      for (const appr of parallelApprovals) {
+        const ac = appr.approvalCriteria || {};
+        if (ac.mustPrioritize !== true && ac.mustPrioritize !== 'true') {
+          violations.push({
+            standard: std,
+            field: `collectionApprovals[${appr.approvalId}].approvalCriteria.mustPrioritize`,
+            message: `Parallel subscription Mint approval "${appr.approvalId}" for token ${tokenId} MUST set mustPrioritize: true.`,
+            fix: 'Set mustPrioritize: true on all parallel Mint approvals sharing a token ID.'
+          });
+        }
+      }
+    }
+  }
+
+  // Dedicated Trial Token IDs must never collide with paid base tier OR add-on Token IDs
+  for (const tid of trialTokenIds) {
+    if (paidBaseTokenIds.has(tid) || addOnTokenIds.has(tid)) {
+      violations.push({
+        standard: std,
+        field: 'collectionApprovals',
+        message: `Trial token ID ${tid} collides with a paid subscription tier or add-on token ID. Use a dedicated Trial Token ID separate from paid tier and add-on IDs.`,
+        fix: 'Assign the trial approval a distinct tokenId not used by any paid tier or add-on.'
+      });
     }
   }
 
   // Final check: use SDK's canonical doesCollectionFollowSubscriptionProtocol
   // This is the same function the frontend/indexer uses to determine protocol compliance
   try {
-    const collectionLike = buildCollectionDocLike(value);
     if (collectionLike && !doesCollectionFollowSubscriptionProtocol(collectionLike as any)) {
       violations.push({
         standard: std,
