@@ -257,8 +257,12 @@ export async function burnerBroadcast(
   return { payload, result };
 }
 
+export type DeployablePayload =
+  | { typeUrl: string; value: any }
+  | { messages: { typeUrl: string; value: any }[] };
+
 export async function executeDeploy(
-  builtMsg: { typeUrl: string; value: any },
+  builtMsg: DeployablePayload,
   opts: DeployOpts,
   ctx: { expectedAddress?: string } = {}
 ): Promise<void> {
@@ -267,9 +271,11 @@ export async function executeDeploy(
     process.exit(2);
   }
 
+  const messages = 'messages' in builtMsg ? builtMsg.messages : [builtMsg];
+
   if (opts.browser) {
     try {
-      const { payload } = await browserBroadcast([builtMsg], opts, ctx);
+      const { payload } = await browserBroadcast(messages, opts, ctx);
       process.stdout.write('\n' + JSON.stringify(payload, null, 2) + '\n');
       process.exit(payload.success ? 0 : 1);
     } catch (err: any) {
@@ -279,6 +285,12 @@ export async function executeDeploy(
   }
 
   if (opts.burner) {
+    if (messages.length !== 1) {
+      process.stderr.write(
+        '\nError: --burner only supports single-message collection creation. Use --browser or pipe to `bb deploy` for multi-message transactions.\n'
+      );
+      process.exit(2);
+    }
     if (!opts.manager) {
       process.stderr.write(
         '\nError: --burner requires --manager <bb1...>. The burner is a throwaway signer; the manager address captures lasting collection ownership.\n'
@@ -286,7 +298,7 @@ export async function executeDeploy(
       process.exit(2);
     }
     try {
-      const { payload, result } = await burnerBroadcast(builtMsg, opts);
+      const { payload, result } = await burnerBroadcast(messages[0], opts);
       process.stdout.write('\n' + JSON.stringify(payload, null, 2) + '\n');
       if (!result.success && !result.paused) process.exit(1);
       process.exit(0);
@@ -300,12 +312,13 @@ export async function executeDeploy(
 /**
  * Emit the msg as JSON (default; keeps `| bb deploy` working) UNLESS a
  * deploy flag was passed, in which case broadcast inline. For commands
- * whose only output is the tx msg. Commands that emit a richer envelope
- * (e.g. `bb build`) should call `isDeployRequested` + `executeDeploy`
- * themselves so they keep emitting their envelope first.
+ * whose only output is the tx msg (single or `{ messages: [...] }`).
+ * Commands that emit a richer envelope (e.g. `bb build`) should call
+ * `isDeployRequested` + `executeDeploy` themselves so they keep emitting
+ * their envelope first.
  */
 export async function runEmitOrDeploy(
-  builtMsg: { typeUrl: string; value: any },
+  builtMsg: DeployablePayload,
   opts: DeployOpts,
   ctx: { emit: (msg: any) => void; expectedAddress?: string }
 ): Promise<void> {

@@ -259,10 +259,12 @@ function verifySubscription(value: any): StandardViolation[] {
     });
   }
 
-  // Track parallel multi-currency approvals per tokenId and trial vs paid token IDs
-  const paidMintApprovalsByTokenId = new Map<string, any[]>();
+  // Track parallel Mint approvals, paid faucet denoms per tokenId, and trial/add-on/base token IDs
+  const allMintApprovalsByTokenId = new Map<string, any[]>();
+  const paidNonTrialDenomsByTokenId = new Map<string, Map<string, string>>();
   const trialTokenIds = new Set<string>();
   const paidBaseTokenIds = new Set<string>();
+  const addOnTokenIds = new Set<string>();
 
   for (const approval of mintApprovals) {
     const ac = approval.approvalCriteria || {};
@@ -273,17 +275,65 @@ function verifySubscription(value: any): StandardViolation[] {
     const isAddOn = typed ? isSubscriptionAddOnApproval(typed) : false;
     const isFaucet = typed ? isSubscriptionFaucetApproval(typed) : false;
 
+    // Must NOT override recipient incoming approvals
+    if (ac.overridesToIncomingApprovals === true || ac.overridesToIncomingApprovals === 'true') {
+      violations.push({
+        standard: std,
+        field: `${prefix}.approvalCriteria.overridesToIncomingApprovals`,
+        message: `Subscription Mint approval "${approval.approvalId}" MUST have overridesToIncomingApprovals: false.`,
+        fix: 'Set overridesToIncomingApprovals: false.'
+      });
+    }
+
+    // Fail closed if ANY Mint approval fails to classify as a valid subscription faucet, trial, or coupon
+    if (!typed || (!isTrial && !isCoupon && !isFaucet)) {
+      violations.push({
+        standard: std,
+        field: prefix,
+        message: `Mint approval "${approval.approvalId}" is not a valid subscription faucet, trial, or coupon. Every Mint approval in a Subscriptions collection must conform to the subscription protocol.`
+      });
+    }
+
     const firstTokenId = approval.tokenIds?.[0]?.start != null ? String(approval.tokenIds[0].start) : null;
     if (firstTokenId !== null) {
+      const allList = allMintApprovalsByTokenId.get(firstTokenId) ?? [];
+      allList.push(approval);
+      allMintApprovalsByTokenId.set(firstTokenId, allList);
+
       if (isTrial) {
         trialTokenIds.add(firstTokenId);
       } else if (isFaucet && !isCoupon) {
-        if (!isAddOn) {
+        if (isAddOn) {
+          addOnTokenIds.add(firstTokenId);
+        } else {
           paidBaseTokenIds.add(firstTokenId);
         }
-        const list = paidMintApprovalsByTokenId.get(firstTokenId) ?? [];
-        list.push(approval);
-        paidMintApprovalsByTokenId.set(firstTokenId, list);
+
+        const ctList = Array.isArray(ac.coinTransfers) ? ac.coinTransfers : [];
+        let denom: string | null = null;
+        for (const coin of ctList) {
+          for (const c of coin.coins ?? []) {
+            if (c?.denom) {
+              denom = String(c.denom);
+              break;
+            }
+          }
+          if (denom) break;
+        }
+        if (denom) {
+          const denomMap = paidNonTrialDenomsByTokenId.get(firstTokenId) ?? new Map<string, string>();
+          if (denomMap.has(denom)) {
+            violations.push({
+              standard: std,
+              field: `${prefix}.approvalCriteria.coinTransfers`,
+              message: `Duplicate subscription faucet denom "${denom}" for token ID ${firstTokenId} (conflicts with approval "${denomMap.get(denom)}"). Each parallel Mint faucet per token ID must use a distinct denom.`,
+              fix: 'Remove the duplicate currency approval or assign a distinct denom.'
+            });
+          } else {
+            denomMap.set(denom, approval.approvalId);
+          }
+          paidNonTrialDenomsByTokenId.set(firstTokenId, denomMap);
+        }
       }
     }
 
@@ -413,8 +463,18 @@ function verifySubscription(value: any): StandardViolation[] {
     }
   }
 
-  // Parallel multi-currency Mint approvals targeting the same tokenId must set mustPrioritize: true
-  for (const [tokenId, parallelApprovals] of paidMintApprovalsByTokenId.entries()) {
+  // Require at least 1 paid base tier
+  if (paidBaseTokenIds.size === 0) {
+    violations.push({
+      standard: std,
+      field: 'collectionApprovals',
+      message: 'Subscription collections MUST define at least one paid base tier faucet approval (not only trials, coupons, or add-ons).',
+      fix: 'Add at least one paid subscription base tier faucet approval.'
+    });
+  }
+
+  // ALL parallel Mint approvals targeting the same tokenId must set mustPrioritize: true
+  for (const [tokenId, parallelApprovals] of allMintApprovalsByTokenId.entries()) {
     if (parallelApprovals.length > 1) {
       for (const appr of parallelApprovals) {
         const ac = appr.approvalCriteria || {};
@@ -422,22 +482,22 @@ function verifySubscription(value: any): StandardViolation[] {
           violations.push({
             standard: std,
             field: `collectionApprovals[${appr.approvalId}].approvalCriteria.mustPrioritize`,
-            message: `Parallel multi-currency subscription Mint approval "${appr.approvalId}" for token ${tokenId} MUST set mustPrioritize: true.`,
-            fix: 'Set mustPrioritize: true on all parallel multi-currency Mint approvals sharing a token ID.'
+            message: `Parallel subscription Mint approval "${appr.approvalId}" for token ${tokenId} MUST set mustPrioritize: true.`,
+            fix: 'Set mustPrioritize: true on all parallel Mint approvals sharing a token ID.'
           });
         }
       }
     }
   }
 
-  // Dedicated Trial Token IDs must never collide with paid base tier Token IDs
+  // Dedicated Trial Token IDs must never collide with paid base tier OR add-on Token IDs
   for (const tid of trialTokenIds) {
-    if (paidBaseTokenIds.has(tid)) {
+    if (paidBaseTokenIds.has(tid) || addOnTokenIds.has(tid)) {
       violations.push({
         standard: std,
         field: 'collectionApprovals',
-        message: `Trial token ID ${tid} collides with a paid subscription tier token ID. Use a dedicated Trial Token ID separate from paid tier IDs.`,
-        fix: 'Assign the trial approval a distinct tokenId not used by any paid tier.'
+        message: `Trial token ID ${tid} collides with a paid subscription tier or add-on token ID. Use a dedicated Trial Token ID separate from paid tier and add-on IDs.`,
+        fix: 'Assign the trial approval a distinct tokenId not used by any paid tier or add-on.'
       });
     }
   }

@@ -32,6 +32,7 @@ import { verifyStandardsCompliance } from '../api-indexer/verify-standards.js';
 import { SUBSCRIPTION_PRESETS } from '../builder/presets/subscription.js';
 import { subscriptionsCommand } from '../cli/commands/subscriptions.js';
 import * as indexer from '../cli/utils/indexer-options.js';
+import * as deployOptions from '../cli/utils/deploy-options.js';
 import { UintRangeArray } from './uintRanges.js';
 import { convertToBitBadgesAddress } from '../address-converter/converter.js';
 
@@ -40,6 +41,16 @@ jest.mock('../cli/utils/indexer-options.js', () => ({
   callIndexer: jest.fn(),
   emitIndexerResult: jest.fn(),
   emitIndexerError: jest.fn()
+}));
+
+jest.mock('../cli/utils/deploy-options.js', () => ({
+  ...jest.requireActual('../cli/utils/deploy-options.js'),
+  runEmitOrDeploy: jest.fn(async (msg: any, opts: any, ctx: any) => {
+    const actual = jest.requireActual('../cli/utils/deploy-options.js');
+    if (!actual.isDeployRequested(opts)) {
+      ctx.emit(msg);
+    }
+  })
 }));
 
 const CREATOR = convertToBitBadgesAddress('0x1111111111111111111111111111111111111111');
@@ -156,7 +167,8 @@ describe('Subscriptions v2 — buildSubscription & verifyStandards', () => {
     // Verify B2B team seat pool approval
     const seatApproval = val.collectionApprovals.find((a: any) => a.approvalId === 'team-seat-assignment');
     expect(seatApproval).toBeDefined();
-    expect(seatApproval.fromListId).toBe(CREATOR);
+    expect(seatApproval.fromListId).toBe('!Mint');
+    expect(seatApproval.initiatedByListId).toBe(CREATOR);
 
     // Passes SDK protocol predicate + verifyStandards with zero violations!
     const normalized = normalizeForReview(msg);
@@ -218,6 +230,174 @@ describe('Subscriptions v2 — buildSubscription & verifyStandards', () => {
     const verification = verifyStandardsCompliance(msg);
     expect(verification.valid).toBe(false);
     expect(verification.violations.some((v) => v.message.includes('mustPrioritize: true'))).toBe(true);
+    expect(doesCollectionFollowSubscriptionProtocol(normalizeForReview(msg))).toBe(false);
+  });
+
+  it('rejects rogue Mint approvals (unclassifiable or overridesToIncomingApprovals: true) in both verifyStandards and doesCollectionFollowSubscriptionProtocol', () => {
+    const baseMsg = buildSubscription({
+      interval: 'monthly',
+      recipient: CREATOR,
+      ...META,
+      plans: [{ name: 'Pro', price: 10, denom: 'USDC', intervalMs: MONTH_MS, tokenId: 1 }]
+    });
+
+    // 1. Rogue Mint approval with arbitrary free mint (no predeterminedBalances)
+    const withRogue = JSON.parse(JSON.stringify(baseMsg));
+    withRogue.value.collectionApprovals.push({
+      fromListId: 'Mint',
+      toListId: 'All',
+      initiatedByListId: 'All',
+      approvalId: 'rogue-free-mint',
+      transferTimes: [{ start: '1', end: '18446744073709551615' }],
+      tokenIds: [{ start: '1', end: '1' }],
+      ownershipTimes: [{ start: '1', end: '18446744073709551615' }],
+      version: '0',
+      approvalCriteria: {
+        overridesFromOutgoingApprovals: true,
+        overridesToIncomingApprovals: false
+      }
+    });
+    expect(doesCollectionFollowSubscriptionProtocol(normalizeForReview(withRogue))).toBe(false);
+    const vRogue = verifyStandardsCompliance(withRogue);
+    expect(vRogue.valid).toBe(false);
+    expect(vRogue.violations.some((v) => v.message.includes('rogue-free-mint'))).toBe(true);
+
+    // 2. Mint approval with overridesToIncomingApprovals: true
+    const withOverride = JSON.parse(JSON.stringify(baseMsg));
+    withOverride.value.collectionApprovals[0].approvalCriteria.overridesToIncomingApprovals = true;
+    expect(doesCollectionFollowSubscriptionProtocol(normalizeForReview(withOverride))).toBe(false);
+    const vOverride = verifyStandardsCompliance(withOverride);
+    expect(vOverride.valid).toBe(false);
+    expect(vOverride.violations.some((v) => v.field.includes('overridesToIncomingApprovals'))).toBe(true);
+  });
+
+  it('rejects duplicate denoms per tokenId in both verifyStandards and doesCollectionFollowSubscriptionProtocol', () => {
+    const msg = buildSubscription({
+      interval: 'monthly',
+      recipient: CREATOR,
+      ...META,
+      plans: [
+        {
+          name: 'Pro',
+          price: 10,
+          denom: 'USDC',
+          intervalMs: MONTH_MS,
+          tokenId: 1,
+          acceptedCurrencies: [{ price: 25, denom: 'BADGE' }]
+        }
+      ]
+    });
+    // Mutate second parallel faucet to duplicate the first faucet's denom
+    const primaryDenom = msg.value.collectionApprovals[0].approvalCriteria.coinTransfers[0].coins[0].denom;
+    msg.value.collectionApprovals[1].approvalCriteria.coinTransfers[0].coins[0].denom = primaryDenom;
+    expect(doesCollectionFollowSubscriptionProtocol(normalizeForReview(msg))).toBe(false);
+    const verification = verifyStandardsCompliance(msg);
+    expect(verification.valid).toBe(false);
+    expect(verification.violations.some((v) => v.message.includes('Duplicate subscription faucet denom'))).toBe(true);
+  });
+
+  it('rejects collections with 0 paid base tiers (trial-only or addon-only) and trial/addon tokenId collisions', () => {
+    const full = buildSubscription({
+      interval: 'monthly',
+      recipient: CREATOR,
+      ...META,
+      plans: [{ name: 'Pro', price: 10, denom: 'USDC', intervalMs: MONTH_MS, tokenId: 1 }],
+      trial: { durationMs: WEEK_MS, tokenId: 2 },
+      addOns: [{ name: 'Support', tokenId: 3, price: 5, denom: 'USDC', intervalMs: MONTH_MS, requiredBaseTierTokenIds: [1] }]
+    });
+
+    // 1. Trial-only / addon-only (remove base tier faucet)
+    const noBase = JSON.parse(JSON.stringify(full));
+    noBase.value.collectionApprovals = noBase.value.collectionApprovals.filter(
+      (a: any) => a.approvalId !== 'subscription-tier-1'
+    );
+    noBase.value.validTokenIds = [{ start: '2', end: '3' }];
+    expect(doesCollectionFollowSubscriptionProtocol(normalizeForReview(noBase))).toBe(false);
+    expect(verifyStandardsCompliance(noBase).valid).toBe(false);
+
+    // 2. Trial tokenId colliding with add-on tokenId
+    const trialHitsAddon = JSON.parse(JSON.stringify(full));
+    const trialAppr = trialHitsAddon.value.collectionApprovals.find((a: any) => a.approvalId === 'subscription-trial-2');
+    trialAppr.tokenIds = [{ start: '3', end: '3' }];
+    trialAppr.approvalCriteria.predeterminedBalances.incrementedBalances.startBalances[0].tokenIds = [
+      { start: '3', end: '3' }
+    ];
+    trialHitsAddon.value.validTokenIds = [
+      { start: '1', end: '1' },
+      { start: '3', end: '3' }
+    ];
+    expect(doesCollectionFollowSubscriptionProtocol(normalizeForReview(trialHitsAddon))).toBe(false);
+    expect(verifyStandardsCompliance(trialHitsAddon).valid).toBe(false);
+
+    // 3. isSubscriptionAddOnApproval requires collectionId === '0', ownershipCheckParty === 'recipient', overrideWithCurrentTime === true
+    const colNorm = normalizeForReview(full);
+    const addonNorm = colNorm.collectionApprovals.find((a: any) => a.approvalId === 'subscription-addon-3')!;
+    expect(isSubscriptionAddOnApproval(addonNorm)).toBe(true);
+    const wrongCol = JSON.parse(JSON.stringify(full));
+    wrongCol.value.collectionApprovals.find((a: any) => a.approvalId === 'subscription-addon-3').approvalCriteria.mustOwnTokens[0].collectionId = '99';
+    expect(
+      isSubscriptionAddOnApproval(
+        normalizeForReview(wrongCol).collectionApprovals.find((a: any) => a.approvalId === 'subscription-addon-3')!
+      )
+    ).toBe(false);
+    const wrongParty = JSON.parse(JSON.stringify(full));
+    wrongParty.value.collectionApprovals.find((a: any) => a.approvalId === 'subscription-addon-3').approvalCriteria.mustOwnTokens[0].ownershipCheckParty = 'initiator';
+    expect(
+      isSubscriptionAddOnApproval(
+        normalizeForReview(wrongParty).collectionApprovals.find((a: any) => a.approvalId === 'subscription-addon-3')!
+      )
+    ).toBe(false);
+  });
+
+  it('enforces contiguous 1..=N token IDs in buildSubscription', () => {
+    expect(() =>
+      buildSubscription({
+        interval: 'monthly',
+        recipient: CREATOR,
+        ...META,
+        plans: [{ name: 'Pro', price: 10, denom: 'USDC', intervalMs: MONTH_MS, tokenId: 1 }],
+        trial: { durationMs: WEEK_MS, tokenId: 5 }
+      })
+    ).toThrow(/contiguous 1\.\.=2/i);
+  });
+
+  it('rejects buildTeamSeatMintAndAssignMsgs mixing distinct creator and orgAddress unless allowSeparateSigners is set, and honors seatApprovalVersion', () => {
+    const v2Msg = buildSubscription({
+      interval: 'monthly',
+      recipient: CREATOR,
+      ...META,
+      plans: [{ name: 'Pro', price: 30, denom: 'USDC', intervalMs: MONTH_MS, tokenId: 1 }],
+      seatPool: { orgAddress: BENEFICIARY }
+    });
+    const faucet = normalizeForReview(v2Msg).collectionApprovals[0];
+
+    expect(() =>
+      buildTeamSeatMintAndAssignMsgs({
+        creator: CREATOR,
+        collectionId: '42',
+        faucetApproval: faucet,
+        orgAddress: BENEFICIARY,
+        employeeAddresses: [EMP_A],
+        seatTransferApprovalId: 'team-seat-assignment'
+      })
+    ).toThrow(/single-signer/i);
+
+    const separate = buildTeamSeatMintAndAssignMsgs({
+      creator: CREATOR,
+      collectionId: '42',
+      faucetApproval: faucet,
+      orgAddress: BENEFICIARY,
+      employeeAddresses: [EMP_A],
+      seatTransferApprovalId: 'team-seat-assignment',
+      seatApprovalVersion: 3,
+      allowSeparateSigners: true
+    });
+    expect(separate.requiresSeparateSigners).toBe(true);
+    expect(separate.messages).toEqual([]);
+    expect(separate.signerLegs).toHaveLength(2);
+    expect(separate.signerLegs[0].signer).toBe(CREATOR);
+    expect(separate.signerLegs[1].signer).toBe(BENEFICIARY);
+    expect((separate.orgToEmployees!.value.transfers as any[])[0].prioritizedApprovals[0].version).toBe('3');
   });
 });
 
@@ -519,5 +699,74 @@ describe('Subscriptions v2 — CLI verbs & presets', () => {
     expect(teamSeats.messages).toHaveLength(2);
     expect(teamSeats.messages[0].value.transfers).toHaveLength(2);
     expect(teamSeats.messages[1].value.transfers[0].toAddresses).toEqual([EMP_A, EMP_B]);
+
+    // 5. multi-msg enable-renewal and cancel route through runEmitOrDeploy / executeDeploy when --browser is set
+    jest.clearAllMocks();
+    const secondConsent = userRecurringApproval({
+      subscriptionApproval: starterFaucet,
+      firstIntervalStartTime: 2000n,
+      ubadgeTipAmount: 0n,
+      transferTimes: UintRangeArray.FullRanges(),
+      approvalId: 'existing-starter-2',
+      tokenIds: starterFaucet.tokenIds,
+      denom: starterFaucet.approvalCriteria.coinTransfers[0].coins[0].denom
+    });
+    (indexer.callIndexer as jest.Mock).mockImplementation(async (_method, path) =>
+      path.includes('/balance/')
+        ? {
+            balances: [{ amount: '1', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: '1000', end: '9000' }] }],
+            incomingApprovals: [existingConsent, secondConsent]
+          }
+        : col
+    );
+    await subscriptionsCommand.parseAsync(
+      ['enable-renewal', '1', '--creator', CREATOR, '--tier', 'subscription-tier-1', '--browser'],
+      { from: 'user' }
+    );
+    expect(indexer.emitIndexerError).not.toHaveBeenCalled();
+    expect(deployOptions.runEmitOrDeploy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: expect.arrayContaining([
+          expect.objectContaining({ typeUrl: '/tokenization.MsgDeleteIncomingApproval' }),
+          expect.objectContaining({ typeUrl: '/tokenization.MsgSetIncomingApproval' })
+        ])
+      }),
+      expect.objectContaining({ browser: true }),
+      expect.objectContaining({ expectedAddress: CREATOR })
+    );
+
+    jest.clearAllMocks();
+    await subscriptionsCommand.parseAsync(
+      ['cancel', '1', '--creator', CREATOR, '--tier', 'subscription-tier-1', '--browser'],
+      { from: 'user' }
+    );
+    expect(indexer.emitIndexerError).not.toHaveBeenCalled();
+    expect(deployOptions.runEmitOrDeploy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: expect.arrayContaining([
+          expect.objectContaining({ typeUrl: '/tokenization.MsgDeleteIncomingApproval' })
+        ])
+      }),
+      expect.objectContaining({ browser: true }),
+      expect.objectContaining({ expectedAddress: CREATOR })
+    );
+
+    // 6. change-plan fetches user balances only ONCE (no redundant fetchIncomingApprovals call)
+    jest.clearAllMocks();
+    (indexer.callIndexer as jest.Mock).mockImplementation(async (_method, path) =>
+      path.includes('/balance/')
+        ? {
+            balances: [{ amount: '1', tokenIds: [{ start: '1', end: '1' }], ownershipTimes: [{ start: '1000', end: '9000' }] }],
+            incomingApprovals: [existingConsent]
+          }
+        : col
+    );
+    await subscriptionsCommand.parseAsync(
+      ['change-plan', '1', '--creator', CREATOR, '--from-tier', 'subscription-tier-1', '--to-tier', 'subscription-tier-2'],
+      { from: 'user' }
+    );
+    expect(indexer.emitIndexerError).not.toHaveBeenCalled();
+    const balanceCalls = (indexer.callIndexer as jest.Mock).mock.calls.filter((c) => String(c[1]).includes('/balance/'));
+    expect(balanceCalls).toHaveLength(1);
   });
 });

@@ -314,7 +314,8 @@ export const isSubscriptionCouponApproval = (approval: iCollectionApproval<bigin
 
 /**
  * Returns true if `approval` is a v2 Add-On approval:
- * paid subscription faucet gated by `mustOwnTokens` (`overrideWithCurrentTime: true`) on an active base tier.
+ * paid subscription faucet gated by `mustOwnTokens` (`collectionId === '0'`,
+ * `overrideWithCurrentTime: true`, `ownershipCheckParty === 'recipient'`) on an active base tier.
  */
 export const isSubscriptionAddOnApproval = (approval: iCollectionApproval<bigint>): boolean => {
   if (!isSubscriptionFaucetApproval(approval)) {
@@ -324,16 +325,26 @@ export const isSubscriptionAddOnApproval = (approval: iCollectionApproval<bigint
   if (mustOwn.length === 0) {
     return false;
   }
-  return mustOwn.some((req) => req.overrideWithCurrentTime === true);
+  return mustOwn.some(
+    (req) =>
+      String(req.collectionId) === '0' &&
+      req.overrideWithCurrentTime === true &&
+      req.ownershipCheckParty === 'recipient'
+  );
 };
+
+function getSingleDenomFromApproval(approval: iCollectionApproval<bigint>): string | null {
+  const coinTransfers = approval.approvalCriteria?.coinTransfers ?? [];
+  for (const ct of coinTransfers) {
+    for (const c of ct.coins ?? []) {
+      if (c.denom) return c.denom;
+    }
+  }
+  return null;
+}
 
 export const doesCollectionFollowSubscriptionProtocol = (collection?: Readonly<iCollectionDoc<bigint>>) => {
   if (!collection) {
-    return false;
-  }
-
-  const paidFaucets = collection.collectionApprovals.filter((approval) => isSubscriptionFaucetApproval(approval));
-  if (paidFaucets.length < 1) {
     return false;
   }
 
@@ -344,24 +355,97 @@ export const doesCollectionFollowSubscriptionProtocol = (collection?: Readonly<i
     return false;
   }
 
-  const trialApprovals = collection.collectionApprovals.filter((approval) => isSubscriptionTrialApproval(approval));
-  const couponApprovals = collection.collectionApprovals.filter((approval) => isSubscriptionCouponApproval(approval));
-  const addOnApprovals = paidFaucets.filter((approval) => isSubscriptionAddOnApproval(approval));
-  const baseTierFaucets = paidFaucets.filter((approval) => !isSubscriptionAddOnApproval(approval) && !isSubscriptionTrialApproval(approval));
+  // Fail closed: EVERY Mint approval must disable overridesToIncomingApprovals and
+  // classify as a valid subscription faucet, trial, or coupon (no rogue Mint approvals).
+  const mintApprovals = collection.collectionApprovals.filter((approval) => approval.fromListId === 'Mint');
+  if (mintApprovals.length < 1) {
+    return false;
+  }
 
-  // Enforce dedicated Trial Token IDs separate from paid tier token IDs
-  if (trialApprovals.length > 0 && baseTierFaucets.length > 0) {
-    const paidTierTokenIds = new Set<bigint>();
-    for (const faucet of baseTierFaucets) {
-      for (const r of faucet.tokenIds) {
-        paidTierTokenIds.add(BigInt(r.start));
+  const paidFaucets: iCollectionApproval<bigint>[] = [];
+  const trialApprovals: iCollectionApproval<bigint>[] = [];
+  const couponApprovals: iCollectionApproval<bigint>[] = [];
+  const addOnApprovals: iCollectionApproval<bigint>[] = [];
+  const baseTierFaucets: iCollectionApproval<bigint>[] = [];
+  const allMintApprovalsByTokenId = new Map<bigint, iCollectionApproval<bigint>[]>();
+  const paidNonTrialDenomsByTokenId = new Map<bigint, Set<string>>();
+
+  for (const approval of mintApprovals) {
+    if (approval.approvalCriteria?.overridesToIncomingApprovals) {
+      return false;
+    }
+
+    const isTrial = isSubscriptionTrialApproval(approval);
+    const isCoupon = isSubscriptionCouponApproval(approval);
+    const isFaucet = isSubscriptionFaucetApproval(approval);
+
+    if (!isTrial && !isCoupon && !isFaucet) {
+      return false;
+    }
+
+    const tid = BigInt(approval.tokenIds[0].start);
+    const mintList = allMintApprovalsByTokenId.get(tid) ?? [];
+    mintList.push(approval);
+    allMintApprovalsByTokenId.set(tid, mintList);
+
+    if (isTrial) {
+      trialApprovals.push(approval);
+    } else if (isCoupon) {
+      couponApprovals.push(approval);
+    } else if (isFaucet) {
+      paidFaucets.push(approval);
+      if (isSubscriptionAddOnApproval(approval)) {
+        addOnApprovals.push(approval);
+      } else {
+        baseTierFaucets.push(approval);
+      }
+
+      const denom = getSingleDenomFromApproval(approval);
+      if (!denom) {
+        return false;
+      }
+      const seenDenoms = paidNonTrialDenomsByTokenId.get(tid) ?? new Set<string>();
+      if (seenDenoms.has(denom)) {
+        return false;
+      }
+      seenDenoms.add(denom);
+      paidNonTrialDenomsByTokenId.set(tid, seenDenoms);
+    }
+  }
+
+  // Require at least 1 paid base tier (collections with only trials/add-ons/coupons fail closed)
+  const paidBaseTokenIds = new Set<bigint>();
+  for (const faucet of baseTierFaucets) {
+    for (const r of faucet.tokenIds) {
+      paidBaseTokenIds.add(BigInt(r.start));
+    }
+  }
+  if (paidBaseTokenIds.size === 0) {
+    return false;
+  }
+
+  const addOnTokenIds = new Set<bigint>();
+  for (const addOn of addOnApprovals) {
+    for (const r of addOn.tokenIds) {
+      addOnTokenIds.add(BigInt(r.start));
+    }
+  }
+
+  // Enforce dedicated Trial Token IDs separate from BOTH paid base tier and add-on token IDs
+  for (const trial of trialApprovals) {
+    for (const r of trial.tokenIds) {
+      const tid = BigInt(r.start);
+      if (paidBaseTokenIds.has(tid) || addOnTokenIds.has(tid)) {
+        return false;
       }
     }
-    for (const trial of trialApprovals) {
-      for (const r of trial.tokenIds) {
-        if (paidTierTokenIds.has(BigInt(r.start))) {
-          return false;
-        }
+  }
+
+  // Enforce mustPrioritize === true on ALL parallel Mint approvals sharing a tokenId
+  for (const parallelGroup of allMintApprovalsByTokenId.values()) {
+    if (parallelGroup.length > 1) {
+      if (parallelGroup.some((appr) => appr.approvalCriteria?.mustPrioritize !== true)) {
+        return false;
       }
     }
   }
@@ -933,10 +1017,20 @@ export function buildTeamSeatMintAndAssignMsgs(args: {
   startTimeMs?: bigint;
   /** Optional approvalId for the org -> employee seat transfer (e.g. `'team-seat-assignment'`). */
   seatTransferApprovalId?: string;
+  /** Optional version of `seatTransferApprovalId` (defaults to `'0'` for newly created approvals). */
+  seatApprovalVersion?: string | bigint | number;
+  /**
+   * Explicitly opt into returning separate signer legs when `creator !== orgAddress` and
+   * `employeeAddresses` is non-empty. Without this flag, mixing two distinct signers is rejected
+   * so callers cannot accidentally submit a dual-signer batch to a single-signer broadcast flow.
+   */
+  allowSeparateSigners?: boolean;
   memo?: string;
 }): {
   mintToOrg: GranularMsgEnvelope<'/tokenization.MsgTransferTokens'>;
   orgToEmployees: GranularMsgEnvelope<'/tokenization.MsgTransferTokens'> | null;
+  requiresSeparateSigners: boolean;
+  signerLegs: Array<{ signer: string; messages: GranularMsgEnvelope<'/tokenization.MsgTransferTokens'>[] }>;
   messages: GranularMsgEnvelope<'/tokenization.MsgTransferTokens'>[];
   ownershipWindow: { start: string; end: string };
 } {
@@ -960,6 +1054,7 @@ export function buildTeamSeatMintAndAssignMsgs(args: {
   const startMs = args.startTimeMs ?? BigInt(Date.now());
   const endMs = startMs + durationMs - 1n;
   const version = String(args.faucetApproval.version ?? '0');
+  const seatVersion = String(args.seatApprovalVersion ?? '0');
   const tokenIds = args.faucetApproval.tokenIds.map((r) => ({
     start: BigInt(r.start).toString(),
     end: BigInt(r.end).toString()
@@ -1011,7 +1106,7 @@ export function buildTeamSeatMintAndAssignMsgs(args: {
             approvalId: args.seatTransferApprovalId,
             approvalLevel: 'collection',
             approverAddress: '',
-            version: '0'
+            version: seatVersion
           }
         ]
       : [];
@@ -1042,10 +1137,31 @@ export function buildTeamSeatMintAndAssignMsgs(args: {
     };
   }
 
-  const messages = orgToEmployees ? [mintToOrg, orgToEmployees] : [mintToOrg];
+  const requiresSeparateSigners = Boolean(orgToEmployees && args.creator !== args.orgAddress);
+  if (requiresSeparateSigners && !args.allowSeparateSigners) {
+    throw new Error(
+      `Cannot combine distinct payer (${args.creator}) and orgAddress (${args.orgAddress}) into a single-signer messages wrapper. Pass allowSeparateSigners: true and broadcast signerLegs separately (Leg 1 signed by ${args.creator}, Leg 2 signed by ${args.orgAddress}).`
+    );
+  }
+
+  const signerLegs = requiresSeparateSigners
+    ? [
+        { signer: args.creator, messages: [mintToOrg] },
+        { signer: args.orgAddress, messages: [orgToEmployees!] }
+      ]
+    : [{ signer: args.creator, messages: orgToEmployees ? [mintToOrg, orgToEmployees] : [mintToOrg] }];
+
+  const messages = requiresSeparateSigners
+    ? []
+    : orgToEmployees
+      ? [mintToOrg, orgToEmployees]
+      : [mintToOrg];
+
   return {
     mintToOrg,
     orgToEmployees,
+    requiresSeparateSigners,
+    signerLegs,
     messages,
     ownershipWindow: { start: startMs.toString(), end: endMs.toString() }
   };
@@ -1053,6 +1169,8 @@ export function buildTeamSeatMintAndAssignMsgs(args: {
 
 /**
  * Reassign an existing team seat from one address (org pool or departing employee) to another.
+ * Note: Because subscription collections enforce `noForcefulPostMintTransfers: true`, reassigning a
+ * seat held by an employee requires either self-initiation or an outgoing approval from `fromAddress`.
  */
 export function buildTeamSeatReassignMsg(args: {
   creator: string;
@@ -1063,16 +1181,19 @@ export function buildTeamSeatReassignMsg(args: {
   ownershipTimes: Array<{ start: string | bigint | number; end: string | bigint | number }>;
   amount?: string | bigint | number;
   seatTransferApprovalId?: string;
+  /** Optional version of `seatTransferApprovalId` (defaults to `'0'` for newly created approvals). */
+  seatApprovalVersion?: string | bigint | number;
   memo?: string;
 }): GranularMsgEnvelope<'/tokenization.MsgTransferTokens'> {
   const tid = String(args.tokenId);
+  const seatVersion = String(args.seatApprovalVersion ?? '0');
   const prioritizedApprovals = args.seatTransferApprovalId
     ? [
         {
           approvalId: args.seatTransferApprovalId,
           approvalLevel: 'collection',
           approverAddress: '',
-          version: '0'
+          version: seatVersion
         }
       ]
     : [];

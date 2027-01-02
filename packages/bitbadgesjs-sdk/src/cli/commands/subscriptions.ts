@@ -69,9 +69,7 @@ async function fetchUserBalances(collectionId: string, address: string, opts: Ne
   return callApi('POST', path, opts, {});
 }
 
-async function fetchIncomingApprovals(collectionId: string, address: string, opts: NetworkFlags): Promise<any[]> {
-  const balances = await fetchUserBalances(collectionId, address, opts);
-  const approvals = balances?.balance?.incomingApprovals ?? balances?.incomingApprovals;
+function validateIncomingApprovals(approvals: unknown): any[] {
   if (!Array.isArray(approvals)) {
     throw new Error('Balance response omitted incoming approval state. Retry the lookup before changing recurring consent.');
   }
@@ -103,6 +101,12 @@ async function fetchIncomingApprovals(collectionId: string, address: string, opt
     identities.add(approval.approvalId);
   }
   return approvals;
+}
+
+async function fetchIncomingApprovals(collectionId: string, address: string, opts: NetworkFlags): Promise<any[]> {
+  const balances = await fetchUserBalances(collectionId, address, opts);
+  const approvals = balances?.balance?.incomingApprovals ?? balances?.incomingApprovals;
+  return validateIncomingApprovals(approvals);
 }
 
 const validateOrExit = createCollectionPredicateValidator(doesCollectionFollowSubscriptionProtocol, 'Subscriptions');
@@ -449,11 +453,8 @@ addDeployOptions(
           approval: newApproval
         });
 
-        if (deleteMsgs.length > 0) {
-          emit({ messages: [...deleteMsgs, setMsg] }, opts);
-        } else {
-          await runEmitOrDeploy(setMsg, opts, { emit: (m) => emit(m, opts), expectedAddress: creator });
-        }
+        const payload = deleteMsgs.length > 0 ? { messages: [...deleteMsgs, setMsg] } : setMsg;
+        await runEmitOrDeploy(payload, opts, { emit: (m) => emit(m, opts), expectedAddress: creator });
       } catch (err) {
         emitError(err);
       }
@@ -523,11 +524,8 @@ addDeployOptions(
             approvalId: a.approvalId
           })
         );
-        if (deleteMsgs.length === 1) {
-          await runEmitOrDeploy(deleteMsgs[0], opts, { emit: (m) => emit(m, opts), expectedAddress: creator });
-        } else {
-          emit({ messages: deleteMsgs }, opts);
-        }
+        const payload = deleteMsgs.length === 1 ? deleteMsgs[0] : { messages: deleteMsgs };
+        await runEmitOrDeploy(payload, opts, { emit: (m) => emit(m, opts), expectedAddress: creator });
       } catch (err) {
         emitError(err);
       }
@@ -582,12 +580,7 @@ addOutputFlags(
 
         const response = await fetchUserBalances(String(collectionId), creator, opts);
         const state = response?.balance ?? response;
-        const rawApprovals = state?.incomingApprovals;
-        if (!Array.isArray(rawApprovals)) {
-          throw new Error('Balance response omitted incoming approval state. Retry the lookup before changing plan.');
-        }
-        // Validate existing approvals
-        await fetchIncomingApprovals(String(collectionId), creator, opts);
+        const rawApprovals = validateIncomingApprovals(state?.incomingApprovals);
         const parsedApprovals = rawApprovals.map((a: any) => new UserIncomingApproval(a).convert(BigIntify));
 
         let currentApproval: any | undefined;
@@ -808,9 +801,12 @@ addOutputFlags(
         validateOrExit(collection, 'subscriptions team-seats');
         const faucet = pickFaucet(listFaucets(collection), opts.tier, 'subscriptions team-seats');
 
-        const autoSeatApproval = (collection.collectionApprovals ?? []).find(
-          (a: any) => a.approvalId === 'team-seat-assignment' || a.approvalId === 'free-transfer'
-        )?.approvalId;
+        const seatApprovalObj = (collection.collectionApprovals ?? []).find(
+          (a: any) =>
+            opts.seatApprovalId
+              ? a.approvalId === opts.seatApprovalId
+              : a.approvalId === 'team-seat-assignment' || a.approvalId === 'free-transfer'
+        );
 
         const built = buildTeamSeatMintAndAssignMsgs({
           creator,
@@ -819,20 +815,24 @@ addOutputFlags(
           orgAddress,
           employeeAddresses,
           seatCount,
-          seatTransferApprovalId: opts.seatApprovalId ?? autoSeatApproval
+          seatTransferApprovalId: opts.seatApprovalId ?? seatApprovalObj?.approvalId,
+          seatApprovalVersion: seatApprovalObj?.version,
+          allowSeparateSigners: creator !== orgAddress
         });
 
-        emit(
-          {
-            collectionId: String(collectionId),
-            orgAddress,
-            seatCount,
-            employees: employeeAddresses,
-            ownershipWindow: built.ownershipWindow,
-            messages: built.messages
-          },
-          opts
-        );
+        const output: Record<string, unknown> = {
+          collectionId: String(collectionId),
+          orgAddress,
+          seatCount,
+          employees: employeeAddresses,
+          ownershipWindow: built.ownershipWindow,
+          requiresSeparateSigners: built.requiresSeparateSigners,
+          signerLegs: built.signerLegs
+        };
+        if (!built.requiresSeparateSigners) {
+          output.messages = built.messages;
+        }
+        emit(output, opts);
       } catch (err) {
         emitError(err);
       }

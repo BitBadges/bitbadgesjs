@@ -501,6 +501,8 @@ export function buildSubscription(params: SubscriptionParams): any {
           acceptedCurrencies: params.acceptedCurrencies
         }));
 
+  const couponTargetTokenIds = new Set<number>((params.coupons ?? []).map((c) => c.tierTokenId));
+
   let nextAutoTokenId = 1;
   for (let i = 0; i < resolvedPlans.length; i++) {
     const plan = resolvedPlans[i];
@@ -565,7 +567,7 @@ export function buildSubscription(params: SubscriptionParams): any {
         tokenId,
         intervalMs: tierIntervalMs,
         payouts: primary.payouts,
-        mustPrioritize: isMultiCurrency,
+        mustPrioritize: isMultiCurrency || couponTargetTokenIds.has(tokenId),
         maxNumTransfers: tierMaxNumTransfers
       })
     );
@@ -907,10 +909,14 @@ export function buildSubscription(params: SubscriptionParams): any {
       approvalCriteria: {}
     });
   } else if (params.seatPool && params.seatPool.enabled !== false) {
-    const orgListId = params.seatPool.orgAddress?.trim() || '!Mint';
+    // Use `fromListId: '!Mint'` so both initial Org -> Employee seat distribution and
+    // Org-initiated seat reassignment are authorized by the collection approval.
+    // When `orgAddress` is configured, `initiatedByListId` restricts initiation strictly to the org
+    // (while `invariants.noForcefulPostMintTransfers: true` still requires the departing holder's
+    // outgoing approval before reclaiming a seat).
     const initiatorListId = params.seatPool.orgAddress?.trim() || 'All';
     collectionApprovals.push({
-      fromListId: orgListId,
+      fromListId: '!Mint',
       toListId: 'All',
       initiatedByListId: initiatorListId,
       approvalId: reserveApprovalId('team-seat-assignment'),
@@ -927,6 +933,15 @@ export function buildSubscription(params: SubscriptionParams): any {
   }
 
   const validTokenIds = mergeTokenIdRanges(Array.from(usedTokenIds));
+  if (
+    validTokenIds.length !== 1 ||
+    validTokenIds[0].start !== '1' ||
+    validTokenIds[0].end !== String(usedTokenIds.size)
+  ) {
+    throw new Error(
+      `Subscription token IDs must be contiguous 1..=${usedTokenIds.size} for on-chain VerifiedStandards compatibility (got ranges: ${validTokenIds.map((r) => `${r.start}-${r.end}`).join(', ')}).`
+    );
+  }
 
   return buildMsg({
     creator: normalizeCreatorAddress(params.creator),
